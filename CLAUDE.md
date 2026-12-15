@@ -35,6 +35,12 @@ toast bar and 20 s clipboard clear; Unlock is still a TEMPORARY placeholder). Ro
 - SQL must use parameterized queries (`sqlite3_bind_*`). Never build SQL by string concatenation.
 - Test data must be synthetic. Never use real passwords or real credentials.
 
+## UI design
+- Layout: the images in `docs/design/reference/` are the target design; the layout there is the one
+  VAULT uses. Look at them (start with `vault-main.png`) before any UI/UX change and match them closely.
+- Colour palette: `docs/design/palette.md` is the source of truth. Read it before any UI/UX change.
+- Use only palette colours, by their palette names; no other hex values in `src/ui/`.
+
 ## Code conventions
 - C++17, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`).
 - Code must compile cleanly with `-Wall -Wextra -Wpedantic`.
