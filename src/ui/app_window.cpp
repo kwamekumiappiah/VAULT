@@ -2,6 +2,7 @@
 
 #include <QStackedWidget>
 
+#include "core/demo_data.h"
 #include "ui/screens/unlock_screen.h"
 #include "ui/screens/vault_screen.h"
 
@@ -25,6 +26,8 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
 }
 
 void AppWindow::showVault() {
+    // TEMPORARY: demo data until real storage and unlock (M14/M16).
+    vaultScreen_->loadVault(core::demo_categories(), core::demo_entries());
     stack_->setCurrentWidget(vaultScreen_);
 }
 

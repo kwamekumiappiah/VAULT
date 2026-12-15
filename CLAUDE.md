@@ -2,8 +2,8 @@
 
 Local-first Windows password manager in C++17.
 Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
-Current state: Milestone 5 (AppWindow with stacked Unlock (TEMPORARY placeholder, no auth) and
-Vault placeholder screens; one dark theme; vault_core + CTest). Roadmap: `docs/roadmap.md`.
+Current state: Milestone 6 (3-pane vault: sidebar, searchable list, read-only detail, on TEMPORARY
+synthetic demo data; Unlock is still a TEMPORARY placeholder, no auth). Roadmap: `docs/roadmap.md`.
 
 ## Environment
 - Windows 11, MSYS2 UCRT64 toolchain: g++, CMake, Ninja (in `C:\msys64\ucrt64\bin`).

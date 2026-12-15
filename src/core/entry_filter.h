@@ -1,0 +1,21 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "core/entry.h"
+
+namespace vault::core {
+
+struct EntryFilter {
+    std::optional<std::int64_t> category_id;  // empty = All items
+    std::string query;                        // empty = no search
+};
+
+// True if the entry should be listed for this filter.
+// Search is case-insensitive (ASCII letters only for now) and looks at the
+// title, username and URL. It never looks at the password or the notes.
+[[nodiscard]] bool matches(const Entry& entry, const EntryFilter& filter);
+
+}  // namespace vault::core

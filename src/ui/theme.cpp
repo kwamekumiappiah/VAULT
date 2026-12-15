@@ -16,6 +16,16 @@ QPushButton:hover  { background: #34373c; }
 QPushButton#primaryButton          { background: #4f8cff; border: none; color: #ffffff; font-weight: 600; }
 QPushButton#primaryButton:hover    { background: #6a9dff; }
 QPushButton#primaryButton:disabled { background: #2b2d31; color: #6b6f76; }
+QWidget#sidebarPanel  { background-color: #232428; }
+QLabel#sidebarTitle   { font-size: 14pt; font-weight: 600; padding: 6px 4px; }
+QLabel#detailTitle    { font-size: 18pt; font-weight: 600; }
+QLabel#fieldName      { color: #9aa0a6; }
+QListView, QListWidget              { background: transparent; border: none; outline: 0; }
+QListView::item, QListWidget::item  { padding: 8px 10px; border-radius: 6px; }
+QListView::item:hover:!selected, QListWidget::item:hover:!selected { background: #2b2d31; }
+QListView::item:selected, QListWidget::item:selected { background: #2f3b55; color: #ffffff; }
+QSplitter::handle     { background: #2b2d31; }
+QSplitter::handle:horizontal { width: 1px; }
 )";
 }  // namespace
 

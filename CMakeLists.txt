@@ -30,6 +30,10 @@ add_library(vault_core STATIC
   src/core/entry.h
   src/core/init.h
   src/core/init.cpp
+  src/core/demo_data.h
+  src/core/demo_data.cpp
+  src/core/entry_filter.h
+  src/core/entry_filter.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -44,6 +48,10 @@ add_executable(vault
   src/ui/app_window.cpp
   src/ui/theme.h
   src/ui/theme.cpp
+  src/ui/entry_list_model.h
+  src/ui/entry_list_model.cpp
+  src/ui/widgets/entry_detail.h
+  src/ui/widgets/entry_detail.cpp
   src/ui/screens/unlock_screen.h
   src/ui/screens/unlock_screen.cpp
   src/ui/screens/vault_screen.h
