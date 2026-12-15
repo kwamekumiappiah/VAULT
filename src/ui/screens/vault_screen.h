@@ -33,8 +33,14 @@ public:
     // Clear-on-lock rule: removes all vault data from this screen's widgets.
     void clearSensitiveData();
 
+    // Hides a revealed password (used when VAULT stops being the active app).
+    void hideRevealedPassword();
+
 signals:
     void lockRequested();
+    // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
+    // `what` is a non-secret name for messages, e.g. "Username".
+    void copyRequested(const QString& text, bool sensitive, const QString& what);
 
 private slots:
     void onCategoryRowChanged(int row);
@@ -43,6 +49,7 @@ private slots:
 
 private:
     void applyFilter();
+    const core::Entry* currentEntry() const;
     QString categoryName(std::optional<std::int64_t> id) const;
 
     QListWidget* sidebar_ = nullptr;

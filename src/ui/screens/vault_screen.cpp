@@ -83,6 +83,27 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
             this, &VaultScreen::onCurrentEntryChanged);
     connect(lockButton, &QPushButton::clicked, this, &VaultScreen::lockRequested);
 
+    connect(detail_, &EntryDetail::copyUsernameRequested, this, [this] {
+        if (const core::Entry* e = currentEntry()) {
+            emit copyRequested(QString::fromStdString(e->username), false, "Username");
+        }
+    });
+    connect(detail_, &EntryDetail::copyPasswordRequested, this, [this] {
+        if (const core::Entry* e = currentEntry()) {
+            emit copyRequested(QString::fromStdString(e->password), true, "Password");
+        }
+    });
+    connect(detail_, &EntryDetail::copyUrlRequested, this, [this] {
+        if (const core::Entry* e = currentEntry()) {
+            emit copyRequested(QString::fromStdString(e->url), false, "Website");
+        }
+    });
+    connect(detail_, &EntryDetail::revealPasswordRequested, this, [this] {
+        if (const core::Entry* e = currentEntry()) {
+            detail_->revealPassword(QString::fromStdString(e->password));
+        }
+    });
+
     auto* findShortcut = new QShortcut(QKeySequence::Find, this);
     connect(findShortcut, &QShortcut::activated, this, [this] {
         search_->setFocus();
@@ -125,6 +146,10 @@ void VaultScreen::clearSensitiveData() {
     listStack_->setCurrentWidget(list_);
 }
 
+void VaultScreen::hideRevealedPassword() {
+    detail_->hidePassword();
+}
+
 void VaultScreen::onCategoryRowChanged(int row) {
     const QListWidgetItem* item = sidebar_->item(row);
     if (item == nullptr) {
@@ -160,6 +185,10 @@ void VaultScreen::applyFilter() {
     } else {
         listStack_->setCurrentWidget(list_);
     }
+}
+
+const core::Entry* VaultScreen::currentEntry() const {
+    return model_->entryAt(list_->currentIndex().row());
 }
 
 QString VaultScreen::categoryName(std::optional<std::int64_t> id) const {

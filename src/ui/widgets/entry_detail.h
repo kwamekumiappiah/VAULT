@@ -5,12 +5,17 @@
 #include "core/entry.h"
 
 class QLabel;
+class QPropertyAnimation;
+class QPushButton;
 class QStackedWidget;
 
 namespace vault::ui {
 
-// Read-only view of one entry. Never displays or keeps the password text:
-// it shows a fixed mask. Reveal/copy arrive in M7.
+class CountdownBar;
+
+// View of one entry with copy and show/hide buttons. It never fetches or keeps the
+// password itself: it shows a mask until revealPassword() is called, and hides it
+// again after 30 seconds (a small bar shows the time left), on hidePassword() or on clear().
 class EntryDetail : public QWidget {
     Q_OBJECT
 
@@ -18,9 +23,20 @@ public:
     explicit EntryDetail(QWidget* parent = nullptr);
 
     void showEntry(const core::Entry& entry, const QString& categoryName);
-    void clear();  // empties every field and shows the "select an item" message
+    void clear();  // empties every field, hides a revealed password, shows "select an item"
+
+    void revealPassword(const QString& password);  // shows it for 30 s, then hides it again
+    void hidePassword();
+
+signals:
+    void copyUsernameRequested();
+    void copyPasswordRequested();
+    void copyUrlRequested();
+    void revealPasswordRequested();
 
 private:
+    void resetCopyButtons();
+
     QStackedWidget* stack_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
     QWidget* content_ = nullptr;
@@ -30,6 +46,16 @@ private:
     QLabel* password_ = nullptr;
     QLabel* url_ = nullptr;
     QLabel* notes_ = nullptr;
+
+    QPushButton* copyUsername_ = nullptr;
+    QPushButton* copyPassword_ = nullptr;
+    QPushButton* showPassword_ = nullptr;
+    QPushButton* copyUrl_ = nullptr;
+
+    CountdownBar* revealBar_ = nullptr;              // time left before the password hides
+    QPropertyAnimation* revealAnimation_ = nullptr;  // drains revealBar_; hides when finished
+    bool hasPassword_ = false;
+    bool revealed_ = false;
 };
 
 }  // namespace vault::ui

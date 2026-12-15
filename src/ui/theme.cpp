@@ -26,6 +26,10 @@ QListView::item:hover:!selected, QListWidget::item:hover:!selected { background:
 QListView::item:selected, QListWidget::item:selected { background: #2f3b55; color: #ffffff; }
 QSplitter::handle     { background: #2b2d31; }
 QSplitter::handle:horizontal { width: 1px; }
+QFrame#toast            { background: #2b2d31; border: 1px solid #3c3f45; border-radius: 10px; }
+QFrame#toast QLabel     { background: transparent; }
+QPushButton#smallButton { padding: 4px 10px; font-size: 9pt; }
+QLabel#passwordValue    { font-family: "Consolas", monospace; }
 )";
 }  // namespace
 
