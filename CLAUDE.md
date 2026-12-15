@@ -1,0 +1,38 @@
+# VAULT
+
+Local-first Windows password manager in C++17.
+Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
+Current state: Milestone 1 (CMake skeleton printing "VAULT starting..."); no dependencies yet.
+
+## Environment
+- Windows 11, MSYS2 UCRT64 toolchain: g++, CMake, Ninja (in `C:\msys64\ucrt64\bin`).
+- Commands run from PowerShell. `C:\msys64\ucrt64\bin` must be on PATH, or `vault.exe`
+  fails to start (missing `libstdc++-6.dll`).
+
+## Build
+- Configure: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug`
+- Build: `cmake --build build`
+- Run: `.\build\vault.exe`
+- All build output goes in `build/`, which is git-ignored. Never commit build artifacts.
+
+## How to work with me
+- I'm a CS student learning C++ and Claude Code. Explain unfamiliar concepts before using them.
+- Work in small milestones; finish and verify one before starting the next.
+- Plan before editing multi-file changes; show the plan and wait for approval.
+- Never add a dependency (library, CMake package, submodule) without asking first.
+- Never commit or push unless I ask.
+- Don't run build commands unless I ask; give me the exact commands and I'll run them.
+
+## Security rules
+- Never store the master password or credential passwords in plaintext, in memory
+  longer than needed, on disk, or in the database.
+- Never invent or hand-roll cryptography. Use libsodium only:
+  Argon2id for key derivation, XChaCha20-Poly1305 for encryption.
+- Never log, print or include secrets in error messages (passwords, keys, plaintext entries).
+- SQL must use parameterized queries (`sqlite3_bind_*`). Never build SQL by string concatenation.
+- Test data must be synthetic. Never use real passwords or real credentials.
+
+## Code conventions
+- C++17, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`).
+- Code must compile cleanly with `-Wall -Wextra -Wpedantic`.
+- Sources in `src/`.
