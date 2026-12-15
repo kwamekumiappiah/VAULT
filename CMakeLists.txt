@@ -5,6 +5,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Warning flags shared by every target in this project.
+set(VAULT_WARNING_FLAGS -Wall -Wextra -Wpedantic)
+
 # --- Dependencies ---
 find_package(Qt6 COMPONENTS Widgets)
 if(NOT Qt6Widgets_FOUND)
@@ -22,7 +25,17 @@ if(NOT SQLite3_FOUND)
   message(FATAL_ERROR "SQLite3 not found. Install it with: pacman -S mingw-w64-ucrt-x86_64-sqlite3")
 endif()
 
-# --- Program ---
+# --- Core library: plain C++17, libsodium, SQLite. No Qt. ---
+add_library(vault_core STATIC
+  src/core/entry.h
+  src/core/init.h
+  src/core/init.cpp
+)
+target_include_directories(vault_core PUBLIC src)
+target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
+target_link_libraries(vault_core PRIVATE PkgConfig::SODIUM SQLite3::SQLite3)
+
+# --- App: Qt Widgets UI, links the core ---
 set(CMAKE_AUTOMOC ON)
 
 add_executable(vault
@@ -31,5 +44,9 @@ add_executable(vault
   src/ui/main_window.cpp
 )
 target_include_directories(vault PRIVATE src)
-target_compile_options(vault PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(vault PRIVATE Qt6::Widgets PkgConfig::SODIUM SQLite3::SQLite3)
+target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})
+target_link_libraries(vault PRIVATE Qt6::Widgets vault_core)
+
+# --- Tests ---
+enable_testing()
+add_subdirectory(tests)

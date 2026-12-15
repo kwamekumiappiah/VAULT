@@ -3,22 +3,21 @@
 
 #include <QApplication>
 #include <QtGlobal>
-#include <sodium.h>
-#include <sqlite3.h>
 
+#include "core/init.h"
 #include "ui/main_window.h"
 
 int main(int argc, char* argv[]) {
     std::cout << "VAULT starting...\n";
 
-    if (sodium_init() < 0) {
+    if (!vault::core::initialize()) {
         std::cerr << "Error: libsodium failed to initialize\n";
         return EXIT_FAILURE;
     }
 
     std::cout << "Qt:        " << qVersion() << '\n';
-    std::cout << "libsodium: " << sodium_version_string() << '\n';
-    std::cout << "SQLite:    " << sqlite3_libversion() << std::endl;
+    std::cout << "libsodium: " << vault::core::sodium_version() << '\n';
+    std::cout << "SQLite:    " << vault::core::sqlite_version() << std::endl;
 
     QApplication app(argc, argv);
 

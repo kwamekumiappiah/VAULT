@@ -2,8 +2,8 @@
 
 Local-first Windows password manager in C++17.
 Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
-Current state: Milestone 3 (first Qt window; `src/ui/main_window.*` is a TEMPORARY signals/slots demo,
-to be replaced by the real UI; no database or crypto code yet).
+Current state: Milestone 4 (vault_core static library + CTest tests; UI is still the TEMPORARY
+demo window `src/ui/main_window.*`). Roadmap: `docs/roadmap.md`.
 
 ## Environment
 - Windows 11, MSYS2 UCRT64 toolchain: g++, CMake, Ninja (in `C:\msys64\ucrt64\bin`).
@@ -14,6 +14,7 @@ to be replaced by the real UI; no database or crypto code yet).
 - Configure: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug`
 - Build: `cmake --build build`
 - Run: `.\build\vault.exe`
+- Test: `ctest --test-dir build --output-on-failure`
 - All build output goes in `build/`, which is git-ignored. Never commit build artifacts.
 
 ## How to work with me
@@ -21,6 +22,7 @@ to be replaced by the real UI; no database or crypto code yet).
 - Work in small milestones; finish and verify one before starting the next.
 - Plan before editing multi-file changes; show the plan and wait for approval.
 - Never add a dependency (library, CMake package, submodule) without asking first.
+- Each milestone is done on its own branch from `main` (e.g. `m4-core-library`); I merge it myself.
 - Never commit or push unless I ask.
 - Don't run build commands unless I ask; give me the exact commands and I'll run them.
 
@@ -36,4 +38,5 @@ to be replaced by the real UI; no database or crypto code yet).
 ## Code conventions
 - C++17, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`).
 - Code must compile cleanly with `-Wall -Wextra -Wpedantic`.
-- Sources in `src/`.
+- `src/core/` (library `vault_core`): plain C++17, no Qt. Only code that includes `sodium.h`/`sqlite3.h`.
+- `src/ui/`: Qt Widgets. Logic goes in core with tests in `tests/` (`CHECK` macro); widgets only display it.
