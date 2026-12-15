@@ -23,6 +23,13 @@ if(NOT SQLite3_FOUND)
 endif()
 
 # --- Program ---
-add_executable(vault src/main.cpp)
+set(CMAKE_AUTOMOC ON)
+
+add_executable(vault
+  src/main.cpp
+  src/ui/main_window.h
+  src/ui/main_window.cpp
+)
+target_include_directories(vault PRIVATE src)
 target_compile_options(vault PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(vault PRIVATE Qt6::Widgets PkgConfig::SODIUM SQLite3::SQLite3)
