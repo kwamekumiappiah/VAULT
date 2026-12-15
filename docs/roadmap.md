@@ -71,8 +71,8 @@ docs/       roadmap.md, search-design.md (before M14)
 | #  | Milestone | Done when |
 |----|-----------|-----------|
 | 1–3 | CMake skeleton; Qt 6, libsodium and SQLite linked; TEMPORARY signals/slots demo window | Done |
-| 4  | **Core library + tests:** `vault_core` (entry.h, init.*), `tests/check.h`, `test_init`, CTest | App runs as before; `ctest` passes; only core includes sodium.h/sqlite3.h |
-| 5  | **App shell:** AppWindow + QStackedWidget: Unlock (TEMPORARY placeholder) and Vault (placeholder); one dark QSS; demo MainWindow removed | Unlock goes to Vault; nothing typed is stored; dark theme applied |
+| 4  | **Core library + tests:** `vault_core` (entry.h, init.*), `tests/check.h`, `test_init`, CTest | Done |
+| 5  | **App shell:** AppWindow + QStackedWidget: Unlock (TEMPORARY placeholder) and Vault (placeholder); one dark QSS; demo MainWindow removed | Done |
 | 6  | **Vault 3-pane** with synthetic entries and default categories; search; read-only detail; Lock with clear-on-lock | Browse, search and filter; Lock leaves no entry data in the widgets |
 | 7  | **Toast + clipboard guard**, reveal/copy | Copy, countdown, clipboard clears |
 | 8  | **Entry editor + category management** (add/edit/delete, Undo toast) on the in-memory model | Full add/edit/delete on demo data and categories |

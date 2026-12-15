@@ -5,7 +5,8 @@
 #include <QtGlobal>
 
 #include "core/init.h"
-#include "ui/main_window.h"
+#include "ui/app_window.h"
+#include "ui/theme.h"
 
 int main(int argc, char* argv[]) {
     std::cout << "VAULT starting...\n";
@@ -20,8 +21,9 @@ int main(int argc, char* argv[]) {
     std::cout << "SQLite:    " << vault::core::sqlite_version() << std::endl;
 
     QApplication app(argc, argv);
+    vault::ui::applyDarkTheme(app);
 
-    MainWindow window;
+    vault::ui::AppWindow window;
     window.show();
 
     return app.exec();

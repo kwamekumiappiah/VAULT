@@ -40,8 +40,14 @@ set(CMAKE_AUTOMOC ON)
 
 add_executable(vault
   src/main.cpp
-  src/ui/main_window.h
-  src/ui/main_window.cpp
+  src/ui/app_window.h
+  src/ui/app_window.cpp
+  src/ui/theme.h
+  src/ui/theme.cpp
+  src/ui/screens/unlock_screen.h
+  src/ui/screens/unlock_screen.cpp
+  src/ui/screens/vault_screen.h
+  src/ui/screens/vault_screen.cpp
 )
 target_include_directories(vault PRIVATE src)
 target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})
