@@ -8,15 +8,14 @@
 #include <QToolButton>
 
 #include "ui/icons.h"
+#include "ui/layout_metrics.h"
 #include "ui/palette.h"
 
 namespace vault::ui {
 
 namespace {
 
-constexpr int kHeight = 56;
 constexpr int kIconSize = 16;
-constexpr int kSearchHeight = 40;
 
 QToolButton* makeWindowButton(const QString& iconName, const QString& tooltip, QWidget* parent) {
     auto* button = new QToolButton(parent);
@@ -35,14 +34,14 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
     setObjectName("titleBar");
     // A custom QWidget subclass only paints its stylesheet background with this attribute.
     setAttribute(Qt::WA_StyledBackground);
-    setFixedHeight(kHeight);
+    setFixedHeight(layout::kTopBarHeight);
 
     search_ = new QLineEdit(this);
     search_->setObjectName("globalSearch");
     search_->setPlaceholderText("Search vault...   (Ctrl+K)");
     search_->setClearButtonEnabled(true);
     search_->addAction(icon("search", QColor(palette::kTextMuted), kIconSize), QLineEdit::LeadingPosition);
-    search_->setFixedHeight(kSearchHeight);
+    search_->setFixedHeight(layout::kSearchHeight);
     search_->setMinimumWidth(320);
     search_->setMaximumWidth(560);
 
@@ -53,7 +52,8 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
     closeButton->setObjectName("closeButton");
 
     auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(16, 0, 8, 0);
+    // The search box floats 16 px below the window's top; the window buttons stay level with it.
+    layout->setContentsMargins(16, layout::kSearchTop, 8, layout::kTopBarHeight - layout::kSearchTop - layout::kSearchHeight);
     layout->setSpacing(4);
     layout->addStretch(1);
     layout->addWidget(search_, 2);
@@ -79,7 +79,7 @@ TitleBar::Hit TitleBar::hitTest(const QPoint& pos) const {
 }
 
 int TitleBar::contentTop() {
-    return (kHeight - kSearchHeight) / 2;  // the search box is centred in the bar
+    return layout::kSearchTop;
 }
 
 void TitleBar::setSearchEnabled(bool enabled) {

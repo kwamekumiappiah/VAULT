@@ -42,6 +42,8 @@
 #include <utility>
 
 #include "ui/icons.h"
+#include "ui/layout_metrics.h"
+#include "ui/glass.h"
 #include "ui/motion.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
@@ -327,8 +329,8 @@ private:
 
 Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     setObjectName("sidebarPanel");
-    setAttribute(Qt::WA_StyledBackground);  // paint the stylesheet background
     setFixedWidth(kWidth);
+    makeGlass(this);  // a see-through glass card
 
     // --- Logo ---
     header_ = new QWidget(this);
@@ -506,16 +508,20 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     // No right margin: the scroll area reaches the edge so its lane is the sidebar's right
     // margin. Everything outside the scroll area keeps the same 16 px margin itself.
-    layout->setContentsMargins(16, 22, 0, 16);
-    layout->setSpacing(4);
+    layout->setContentsMargins(16, layout::kSidebarTopPadding, 0, 16);
+    layout->setSpacing(layout::kSidebarSpacing);
     auto* headerLayout = new QVBoxLayout(header_);
     headerLayout->setContentsMargins(0, 0, kGutter, 0);  // stays centred over the rows
     headerLayout->setSpacing(4);
+    headerLayout->addStretch(1);  // spare height: a third above the logo, two thirds below
     headerLayout->addWidget(logo);
     headerLayout->addSpacing(4);
     headerLayout->addWidget(wordmark);
     headerLayout->addWidget(tagline);
-    headerLayout->addSpacing(20);
+    headerLayout->addStretch(2);
+    // Exactly this tall, so the Vault button below lines up with the tops of the list and
+    // detail cards (layout_metrics.h).
+    header_->setFixedHeight(layout::kSidebarHeader);
     layout->addWidget(header_);
     layout->addWidget(navScroll_, 1);
     layout->addSpacing(12);
@@ -1009,8 +1015,20 @@ void Sidebar::requestMove(qlonglong categoryId, int position, Qt::FocusReason fo
 }
 
 void Sidebar::startCategoryDrag(QWidget* item, qlonglong categoryId) {
-    // What follows the mouse: a see-through picture of the row.
-    const QPixmap row = item->grab();
+    // What follows the mouse: a slightly see-through picture of the row, on a solid rounded
+    // backing (grab() would put Qt's default, light window colour behind the glass).
+    const qreal ratio = item->devicePixelRatioF();
+    QPixmap row(item->size() * ratio);
+    row.setDevicePixelRatio(ratio);
+    row.fill(Qt::transparent);
+    {
+        QPainter backing(&row);
+        backing.setRenderHint(QPainter::Antialiasing);
+        backing.setPen(Qt::NoPen);
+        backing.setBrush(QColor(palette::kBgElevated));
+        backing.drawRoundedRect(QRectF(QPointF(0, 0), QSizeF(item->size())), 10, 10);
+    }
+    item->render(&row, QPoint(), QRegion(), QWidget::DrawChildren);
     QPixmap ghost(row.size());
     ghost.setDevicePixelRatio(row.devicePixelRatio());
     ghost.fill(Qt::transparent);

@@ -13,6 +13,7 @@
 #include <QButtonGroup>
 #include <QColor>
 #include <QDateTime>
+#include <QLocale>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
@@ -46,6 +47,8 @@
 #include "ui/dialogs/confirm_dialog.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
+#include "ui/layout_metrics.h"
+#include "ui/glass.h"
 #include "ui/motion.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
@@ -92,27 +95,61 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     // --- Sidebar (logo, filters, status card) ---
     sidebar_ = new Sidebar(this);
 
-    // --- Page header ("My Vault"); the banner image arrives in R4 ---
+    // --- "My Vault" strip: sits right on the banner (painted behind it by the window) ---
     auto* header = new QWidget(this);
     header->setObjectName("pageHeader");
-    header->setFixedHeight(110);
+    header->setFixedHeight(layout::kHeroHeight);
 
     auto* pageTitle = new QLabel("My Vault", header);
     pageTitle->setObjectName("pageTitle");
     auto* pageSubtitle = new QLabel("Welcome back.", header);
     pageSubtitle->setObjectName("pageSubtitle");
 
-    auto* headerLayout = new QVBoxLayout(header);
-    headerLayout->setContentsMargins(28, 18, 28, 18);
-    headerLayout->setSpacing(2);
-    headerLayout->addStretch();
-    headerLayout->addWidget(pageTitle);
-    headerLayout->addWidget(pageSubtitle);
-    headerLayout->addStretch();
+    auto* titles = new QVBoxLayout;
+    titles->setSpacing(2);
+    titles->addStretch();
+    titles->addWidget(pageTitle);
+    titles->addWidget(pageSubtitle);
+    titles->addStretch();
+
+    // Date and time, above the dashboard column (as in the design).
+    clock_ = new QWidget(header);
+    clock_->setFixedWidth(kDashboardWidth);
+    auto* calendar = new QLabel(clock_);
+    calendar->setPixmap(iconPixmap("calendar", QColor(palette::kColorSky), 22));
+    clockDate_ = new QLabel(clock_);
+    clockDate_->setObjectName("heroDate");
+    clockTime_ = new QLabel(clock_);
+    clockTime_->setObjectName("heroTime");
+    auto* clockText = new QVBoxLayout;
+    clockText->setSpacing(2);
+    clockText->addStretch();
+    clockText->addWidget(clockDate_);
+    clockText->addWidget(clockTime_);
+    clockText->addStretch();
+    auto* clockLayout = new QHBoxLayout(clock_);
+    clockLayout->setContentsMargins(20, 0, 0, 0);
+    clockLayout->setSpacing(14);
+    clockLayout->addWidget(calendar, 0, Qt::AlignVCenter);
+    clockLayout->addLayout(clockText);
+    clockLayout->addStretch();
+    updateClock();
+    auto* clockTimer = new QTimer(this);
+    clockTimer->setInterval(1000);  // checks each second, changes text once a minute
+    connect(clockTimer, &QTimer::timeout, this, &VaultScreen::updateClock);
+    clockTimer->start();
+
+    auto* headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(16, 0, 0, layout::kGap);
+    headerLayout->setSpacing(layout::kGap);
+    headerLayout->addLayout(titles, 1);
+    headerLayout->addWidget(clock_);
 
     // --- List card: tabs + sort, search + filter, list, footer ---
     auto* listCard = new QFrame(this);
-    listCard->setObjectName("listCard");  // darker than the other cards; the rows sit lighter on it
+    listCard->setObjectName("listCard");
+    listCard_ = listCard;
+    makeGlass(listCard);
     listCard->setMinimumWidth(340);
 
     listTabBar_ = new QWidget(listCard);
@@ -130,6 +167,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
         parts.iconName = tabSpecs[i].icon;
         parts.button = new QPushButton(tabBar);
         parts.button->setObjectName("listTab");
+        parts.button->setFocusPolicy(Qt::TabFocus);  // a click doesn't leave a focus ring; Tab still reaches it
         parts.button->setCheckable(true);
         parts.button->setCursor(Qt::PointingHandCursor);
         parts.button->setAccessibleName(tabSpecs[i].text);
@@ -162,8 +200,8 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     tabHighlight_->setAttribute(Qt::WA_StyledBackground);
     tabHighlight_->setAttribute(Qt::WA_TransparentForMouseEvents);
     auto* tabGlow = new QGraphicsDropShadowEffect(tabHighlight_);
-    tabGlow->setColor(QColor(palette::kColorPrimary));
-    tabGlow->setBlurRadius(18);
+    tabGlow->setColor(glass::tint(palette::kColorPrimary, 0.45));  // a soft halo, like the panels' glow
+    tabGlow->setBlurRadius(16);
     tabGlow->setOffset(0, 0);
     tabHighlight_->setGraphicsEffect(tabGlow);
     tabHighlight_->lower();
@@ -303,7 +341,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
 
     // --- Detail card ---
     QFrame* detailCard = makeCard(this);
-    detailCard->setObjectName("detailCard");  // dark, like the list card
+    detailCard->setObjectName("detailCard");
+    detailCard_ = detailCard;
+    makeGlass(detailCard);
     detailCard->setMinimumWidth(380);
     detail_ = new EntryDetail(detailCard);
     auto* detailLayout = new QVBoxLayout(detailCard);
@@ -316,31 +356,30 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     auto* dashboardLayout = new QVBoxLayout(dashboard_);
     dashboardLayout->setContentsMargins(0, 0, 0, 0);
     dashboardLayout->setSpacing(16);
-    dashboardLayout->addWidget(makePlaceholderCard("Vault Health", dashboard_), 3);
-    dashboardLayout->addWidget(makePlaceholderCard("Quick Actions", dashboard_), 2);
-    dashboardLayout->addWidget(makePlaceholderCard("Insights", dashboard_), 2);
+    for (const auto& [title, stretch] : {std::pair<const char*, int>{"Vault Health", 3}, {"Quick Actions", 2}, {"Insights", 2}}) {
+        QFrame* card = makePlaceholderCard(title, dashboard_);
+        makeGlass(card);
+        dashboardCards_.push_back(card);
+        dashboardLayout->addWidget(card, stretch);
+    }
 
-    // --- Assemble: sidebar | (header over list + detail) | dashboard ---
+    // --- Assemble: the "My Vault" strip across the top, then list | detail | dashboard, all
+    // with the same top and bottom (the sidebar is placed beside this screen by AppWindow) ---
     auto* columns = new QHBoxLayout;
-    columns->setSpacing(16);
+    columns->setSpacing(layout::kGap);
     columns->addWidget(listCard, 5);
     columns->addWidget(detailCard, 6);
+    columns->addWidget(dashboard_);
 
-    auto* centre = new QVBoxLayout;
-    centre->setSpacing(16);
-    centre->addWidget(header);
-    centre->addLayout(columns, 1);
-
-    auto* mainArea = new QHBoxLayout;
-    mainArea->setContentsMargins(20, 20, 20, 20);
-    mainArea->setSpacing(16);
-    mainArea->addLayout(centre, 1);
-    mainArea->addWidget(dashboard_);
-
-    auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(layout::kEdge, 0, layout::kEdge, layout::kEdge);
     layout->setSpacing(0);
-    layout->addLayout(mainArea, 1);  // the sidebar is placed by AppWindow
+    layout->addWidget(header);
+    layout->addLayout(columns, 1);
+
+    // The banner follows the cards as the window changes size.
+    listCard->installEventFilter(this);
+    dashboard_->installEventFilter(this);
 
     // --- Wiring ---
     connect(sidebar_, &Sidebar::selectionChanged, this, &VaultScreen::applySelection);
@@ -412,7 +451,35 @@ void VaultScreen::setGlobalSearch(const QString& text) {
 
 void VaultScreen::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
-    dashboard_->setVisible(event->size().width() >= kShowDashboardFrom);
+    const bool wide = event->size().width() >= kShowDashboardFrom;
+    dashboard_->setVisible(wide);
+    clock_->setVisible(wide);
+}
+
+QList<QWidget*> VaultScreen::glassPanels() const {
+    QList<QWidget*> panels{listCard_, detailCard_};
+    panels.append(dashboardCards_);
+    return panels;
+}
+
+QRect VaultScreen::bannerArea() const {
+    // Across the list and detail cards, fading out before the date and the dashboard column
+    // (so they sit on the dark sky, as in the design).
+    const int bottom = listCard_->y() + 40;  // a little way behind the cards' tops, fading out
+    const int right = detailCard_->geometry().right() + 60;
+    return QRect(QPoint(listCard_->x() - 40, 0), QPoint(std::min(right, width() - 1), bottom));
+}
+
+void VaultScreen::updateClock() {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString date = QLocale(QLocale::English).toString(now.date(), "ddd, MMM d, yyyy");
+    const QString time = QLocale(QLocale::English).toString(now.time(), "h:mm AP");
+    if (clockDate_->text() != date) {
+        clockDate_->setText(date);
+    }
+    if (clockTime_->text() != time) {
+        clockTime_->setText(time);
+    }
 }
 
 void VaultScreen::applySelection(const SidebarSelection& selection) {
@@ -512,7 +579,7 @@ core::EntryFilter VaultScreen::currentFilter() const {
 
 void VaultScreen::applyFilter(bool fade) {
     if (fade) {
-        crossFade(listStack_, QColor(palette::kBgDeep));  // the old rows fade into the new ones
+        crossFade(listStack_);  // the old rows fade into the new ones
     }
     const std::int64_t keep = detail_->shownId();
     model_->setView(currentFilter(), tab_, sort_);  // resets the model, dropping the selection
@@ -879,10 +946,15 @@ void VaultScreen::placeSearchExtras() {
     search_->setTextMargins(0, 0, showKeycap ? cap.width() + 8 : 0, 0);
 }
 
+void VaultScreen::focusList() {
+    list_->setFocus(Qt::OtherFocusReason);
+}
+
 void VaultScreen::fitListToWholeRows() {
-    const int row = std::max(1, list_->sizeHintForRow(0) > 0 ? list_->sizeHintForRow(0) : 72);
-    const int space = listHolder_->height();
-    list_->setFixedHeight(std::max(row, (space / row) * row));
+    // The list fills all the room down to "Showing N of M". (Snapping it to whole rows left up
+    // to a row's height empty above the footer.) A row cut off at the bottom keeps rounded
+    // corners: the rows are drawn inside a rounded frame (entry_row_delegate.cpp).
+    list_->setFixedHeight(std::max(1, listHolder_->height()));
 }
 
 bool VaultScreen::canRearrange(QString* why) const {
@@ -1062,6 +1134,10 @@ bool VaultScreen::eventFilter(QObject* watched, QEvent* event) {
     // set on the tab row), before the list exists: nothing to do until it does.
     if (list_ == nullptr) {
         return QWidget::eventFilter(watched, event);
+    }
+    if ((watched == listCard_ || watched == dashboard_)
+        && (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
+        emit bannerAreaChanged();
     }
     if (watched == list_ && event->type() == QEvent::KeyPress && handleListKey(static_cast<QKeyEvent*>(event))) {
         return true;

@@ -35,7 +35,9 @@ private slots:
 
 private:
     void toggleMaximized();
+    void placeBanner();  // the banner sits behind the vault's "My Vault" strip, up to the window's top
 
+    class AmbientBackground* ambient_ = nullptr;
     TitleBar* titleBar_ = nullptr;
     QWidget* sidebarHost_ = nullptr;  // the vault's sidebar card; shown only while unlocked
     QStackedWidget* stack_ = nullptr;

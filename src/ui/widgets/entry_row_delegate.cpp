@@ -13,6 +13,7 @@
 #include <algorithm>
 
 #include "ui/entry_list_model.h"
+#include "ui/glass.h"
 #include "ui/icons.h"
 #include "ui/motion.h"
 #include "ui/painting.h"
@@ -39,13 +40,6 @@ constexpr int kChipIcon = 16;
 constexpr qreal kChipColumn = 0.5;  // chips start half way along the card, in one column
 constexpr int kMinTextWidth = 120;  // narrower than this with the chip: the chip is left out
 constexpr qreal kPopScale = 1.35;   // the star grows to this when clicked, then settles
-
-// `colour` mixed `amount` (0..1) of the way towards `towards`.
-QColor mix(const QColor& colour, const QColor& towards, qreal amount) {
-    return QColor::fromRgbF(colour.redF() + (towards.redF() - colour.redF()) * amount,
-                            colour.greenF() + (towards.greenF() - colour.greenF()) * amount,
-                            colour.blueF() + (towards.blueF() - colour.blueF()) * amount);
-}
 
 // The hot spot under the mouse, so it can be drawn highlighted.
 bool hovered(const QStyleOptionViewItem& option, const QRectF& spot) {
@@ -181,16 +175,16 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         painter->setOpacity(0.35);  // its picture follows the mouse; this is where it was
     }
 
-    // The card sits a step lighter than the list card. Hover and the keyboard cursor lift it
-    // one more step (the cursor adds a dashed cyan outline). The chosen row is a see-through
-    // blue with a bright blue outline that glows.
-    const QColor base(palette::kBgSecondary);
+    // The card is a frosted layer on the glass list card (see-through, so the light behind
+    // shows). Hover and the keyboard cursor make it more opaque (the cursor adds a dashed cyan
+    // outline). The chosen row is see-through blue with a bright blue outline that glows.
+    const QColor base = glass::swatch("glass-inner");
     const QColor blue(palette::kColorPrimary);
-    QColor fill = hover || cursor ? QColor(palette::kBgPanel) : base;
-    QPen edge(QColor(palette::kBorderSubtle), 1.0);
+    QColor fill = hover || cursor ? glass::swatch("glass-hover") : base;
+    QPen edge(glass::swatch("glass-line"), 1.0);
     const QRectF card = parts.card.adjusted(0.75, 0.75, -0.75, -0.75);
     if (selected) {
-        fill = mix(base, blue, 0.20);
+        fill = glass::tint(palette::kColorPrimary, 0.20);
         edge = QPen(blue, 1.5);
         painter->setBrush(Qt::NoBrush);
         const qreal glow[] = {0.30, 0.16, 0.07};  // rings fading outwards (stays inside the row)
@@ -230,7 +224,7 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     // Category chip: icon + name in a full pill (left out on narrow rows; the detail still shows it).
     if (!parts.chip.isEmpty()) {
         painter->setPen(Qt::NoPen);
-        painter->setBrush(selected ? QColor(palette::kColorDeepBlue) : QColor(palette::kBgElevated));
+        painter->setBrush(selected ? QColor(palette::kColorDeepBlue) : glass::swatch("glass-raised"));
         painter->drawRoundedRect(parts.chip, kChipHeight / 2.0, kChipHeight / 2.0);
         const qreal iconLeft = parts.chipIconOnly ? parts.chip.center().x() - kChipIcon / 2.0 : parts.chip.left() + 12;
         const QRectF iconRect(iconLeft, parts.chip.center().y() - kChipIcon / 2.0, kChipIcon, kChipIcon);
@@ -301,6 +295,13 @@ QPixmap EntryRowDelegate::rowPicture(const QStyleOptionViewItem& option, const Q
     picture.setDevicePixelRatio(ratio);
     picture.fill(Qt::transparent);
     QPainter painter(&picture);
+    // A solid backing under the see-through card, so a row being dragged or slid doesn't let
+    // the rows it passes over show through it.
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(palette::kBgSecondary));
+    painter.drawRoundedRect(QRectF(QPointF(0, 0), QSizeF(option.rect.size())).adjusted(kInsetX + 0.75, kInsetY + 0.75,
+                                                                                      -kInsetX - 0.75, -kInsetY - 0.75), 12, 12);
     QStyleOptionViewItem copy(option);
     copy.rect = QRect(QPoint(0, 0), option.rect.size());
     copy.widget = nullptr;  // no clipping, hover or slide state: just the card

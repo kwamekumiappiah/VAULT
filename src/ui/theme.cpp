@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/text_template.h"
+#include "ui/glass.h"
 #include "ui/palette.h"
 #include "ui/typography.h"
 
@@ -21,7 +22,7 @@ namespace {
 // (palette.h) and type from docs/design/typography.md (typography.h: @size-*, @weight-*,
 // @font-mono). applyTheme() fills them in. No hex colours or font sizes written here.
 const char* const kStyleTemplate = R"(
-QMainWindow#appWindow, QWidget#appRoot { background-color: @bg-main; }
+QMainWindow#appWindow { background-color: @bg-main; }  /* appRoot paints the lit background itself */
 QWidget  { color: @text-primary; }
 /* Tooltips and menus: Windows rounds them and draws their outline (see native_window.cpp). */
 QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; padding: 2px 6px;
@@ -29,7 +30,7 @@ QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; p
 
 /* Title bar */
 QWidget#titleBar          { background: transparent; }  /* no bar: the search sits right on the window */
-QLineEdit#globalSearch    { background-color: @bg-secondary; border-radius: 10px; padding: 8px 12px;
+QLineEdit#globalSearch    { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; padding: 8px 12px;
                             font-size: @size-subtitle; font-weight: @weight-subtitle; }
 QToolButton#windowButton, QToolButton#closeButton { background: transparent; border: none; border-radius: 6px; }
 QToolButton#windowButton:hover, QToolButton#windowButton[hovered="true"] { background-color: @bg-elevated; }
@@ -46,18 +47,17 @@ QLabel#fieldName     { color: @text-secondary; font-size: @size-secondary; font-
 QLabel#passwordValue { font-family: @font-mono; font-size: @size-body; }
 
 /* Panels and cards */
-QWidget#sidebarPanel { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 14px; }
-QWidget#pageHeader   { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
-                                                   stop: 0 @bg-secondary, stop: 1 @color-deep-blue);
-                       border: 1px solid @border-default; border-radius: 14px; }
-QFrame#card          { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+/* The sidebar, list, detail, dashboard and unlock cards are glass, painted in code (glass.cpp). */
+QWidget#pageHeader   { background: transparent; }  /* "My Vault" sits right on the banner */
+QLabel#heroDate      { color: @text-secondary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#heroTime      { font-size: @size-card; font-weight: @weight-card; }
 
 /* Sidebar navigation */
 QScrollArea#navScroll, QWidget#navContent { background: transparent; border: none; }
 /* outline: none switches off Fusion's square focus frame; these rows draw their own rounded one. */
 QPushButton#navItem, QPushButton#navHeader { background: transparent; border: none; border-radius: 10px; padding: 0; outline: none; }
 /* Hover: a step lighter than the sidebar card (@bg-secondary) so it shows */
-QPushButton#navItem:hover:enabled:!checked, QPushButton#navHeader:hover { background-color: @bg-elevated; }
+QPushButton#navItem:hover:enabled:!checked, QPushButton#navHeader:hover { background-color: @glass-hover; }
 QPushButton#navItem[menuOpen="true"]:!checked { background-color: @bg-elevated; }  /* its menu is open */
 QPushButton#navItem[sliding="true"]:!checked  { background-color: @bg-elevated; }  /* moving to a new place */
 QPushButton#navItem:checked  { background-color: @color-deep-blue; }  /* selected navigation: blue */
@@ -78,13 +78,13 @@ QLabel#countBadge[active="true"] { background-color: @color-primary; color: @tex
 QFrame#divider               { background-color: @border-subtle; border: none; }
 
 /* Sidebar status card */
-QFrame#statusCard         { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+QFrame#statusCard         { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 14px; }
 QFrame#statusCard QLabel  { background: transparent; }
 QLabel#statusTitle        { font-size: @size-body; font-weight: @weight-body; }
 QFrame#statusCard QLabel#hint { font-size: @size-caption; font-weight: @weight-caption; color: @text-secondary; }
 QLabel#shortcutHint       { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QPushButton#lockButton    { padding: 0; }
-QToolButton#powerButton   { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 10px; }
+QToolButton#powerButton   { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }
 QToolButton#powerButton:hover { background-color: @bg-card; }
 
 QPushButton#navAction            { background: transparent; border: none; border-radius: 10px; padding: 0; }
@@ -171,29 +171,29 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 
 /* Entry list card (R3), measured from the reference: a dark card, the rows a step lighter */
-QFrame#listCard, QFrame#detailCard { background-color: @bg-deep; border: 1px solid @border-subtle; border-radius: 14px; }
+/* listCard and detailCard: glass, painted in code */
 /* Tabs are pills: [icon] name [count]. The chosen one is blue (and glows, set in code). */
 QPushButton#listTab          { background: transparent; border: 1px solid transparent; border-radius: 10px;
                                padding: 0; outline: none; }
-QPushButton#listTab:hover:!checked { background-color: @bg-secondary; }
+QPushButton#listTab:hover:!checked { background-color: @glass-hover; }
 QPushButton#listTab:checked  { background: transparent; }  /* the sliding pill behind it shows through */
 QWidget#tabHighlight         { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                                           stop: 0 @color-blue, stop: 1 @color-deep-blue);
-                               border: 1px solid @color-primary; border-radius: 10px; }
+                                                           stop: 0 @glass-accent-top, stop: 1 @glass-accent-bottom);
+                               border: 1px solid @glass-accent-line; border-radius: 10px; }  /* blue-tinted glass */
 QPushButton#listTab:focus    { border-color: @color-cyan; }
 QLabel#tabText               { background: transparent; color: @text-secondary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#tabText[active="true"] { color: @text-primary; }
 QLabel#tabBadge              { background-color: @bg-elevated; border-radius: 8px; padding: 1px 0px; color: @text-primary;
                                font-size: @size-label; font-weight: @weight-label; }
-QLabel#tabBadge[active="true"] { background-color: @color-deep-blue; }
+QLabel#tabBadge[active="true"] { background-color: @glass-accent-bottom; }
 /* Search: taller, with a 20 px icon (a child label) and a "Ctrl + F" key-cap at the right */
-QLineEdit#listSearch         { padding-left: 44px; padding-right: 10px; background-color: @bg-secondary;
-                               border-color: @border-subtle; font-size: @size-subtitle; font-weight: @weight-subtitle; }
-QLineEdit#listSearch:focus   { border-color: @color-cyan; background-color: @bg-panel; }
+QLineEdit#listSearch         { padding-left: 44px; padding-right: 10px; background-color: @glass-raised;
+                               border-color: @glass-line; font-size: @size-subtitle; font-weight: @weight-subtitle; }
+QLineEdit#listSearch:focus   { border-color: @color-cyan; background-color: @glass-hover; }
 QLabel#keycap                { background-color: @bg-elevated; border-radius: 7px; padding: 3px 9px;
                                color: @text-secondary; font-size: @size-label; font-weight: @weight-caption; }
-QToolButton#listTool         { background-color: @bg-secondary; border: 1px solid transparent; border-radius: 10px; }
-QToolButton#listTool:hover   { background-color: @bg-elevated; }
+QToolButton#listTool         { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }  /* like the search box */
+QToolButton#listTool:hover   { background-color: @glass-hover; }
 QToolButton#listTool:focus   { border-color: @color-cyan; }
 QToolButton#listTool:disabled { background-color: transparent; }
 QToolButton#listTool[active="true"] { background-color: @color-primary; }
@@ -209,23 +209,23 @@ QScrollBar#overlayScroll::add-page:vertical, QScrollBar#overlayScroll::sub-page:
 QLabel#listFooter            { color: @text-secondary; font-size: @size-subtitle; font-weight: @weight-subtitle; }
 
 /* Entry detail (R3): header card, tabs, field cards, footer */
-QFrame#detailHeader          { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#detailHeader          { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
 QFrame#detailHeader QLabel   { background: transparent; }
 QLabel#detailSubtitle        { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
-QFrame#actionBar             { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 10px; }
+QFrame#actionBar             { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }
 QToolButton#actionButton, QToolButton#fieldButton { background: transparent; border: none; border-radius: 8px; outline: none; }
 QToolButton#actionButton:hover:enabled, QToolButton#fieldButton:hover:enabled { background-color: @bg-card; }
 QToolButton#actionButton:focus, QToolButton#fieldButton:focus { border: 1px solid @color-cyan; }
 QToolButton#actionButton:disabled, QToolButton#fieldButton:disabled { background: transparent; }
 QPushButton#detailTab        { background: transparent; border: none; border-radius: 8px; padding: 8px 6px;
                                color: @text-secondary; font-size: @size-nav; font-weight: @weight-nav; outline: none; }
-QPushButton#detailTab:hover  { background-color: @bg-elevated; color: @text-primary; }
+QPushButton#detailTab:hover  { background-color: @glass-hover; color: @text-primary; }
 QPushButton#detailTab:checked { color: @text-primary; }
 QPushButton#detailTab:focus  { border: 1px solid @color-cyan; }
 QFrame#tabLine               { background-color: @border-default; border: none; }
 QWidget#tabUnderline         { background-color: @color-primary; border-radius: 1px; }
 QScrollArea#detailScroll, QScrollArea#detailScroll > QWidget > QWidget { background: transparent; border: none; }
-QFrame#fieldCard             { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#fieldCard             { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
 QFrame#fieldCard QLabel      { background: transparent; }
 QLabel#fieldValue            { font-size: @size-body; font-weight: @weight-body; }
 QLabel#fieldValue[empty="true"] { color: @text-muted; }
@@ -237,7 +237,7 @@ QLabel#tagPill               { background-color: @color-deep-blue; border-radius
 QFrame#fieldCard QLabel#tagPill { background-color: @color-deep-blue; }
 QToolButton#addTag           { background: transparent; border: 1px dashed @border-default; border-radius: 9px;
                                padding: 2px 10px; color: @text-disabled; font-size: @size-caption; font-weight: @weight-caption; }
-QFrame#detailFooter          { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#detailFooter          { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
 QFrame#detailFooter QLabel   { background: transparent; }
 QLabel#footerText            { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }
 
@@ -286,6 +286,11 @@ void applyTheme(QApplication& app) {
         values.emplace_back(std::string("weight-") + level.name, std::to_string(level.weight));
     }
     values.emplace_back("font-mono", std::string("\"") + type::kFamilyMono + "\"");
+    for (const glass::Swatch& swatch : glass::kAll) {  // palette colours with transparency
+        const QColor colour = glass::tint(swatch.colour, swatch.opacity);
+        values.emplace_back(swatch.name, QString("rgba(%1, %2, %3, %4)").arg(colour.red()).arg(colour.green())
+                                             .arg(colour.blue()).arg(swatch.opacity, 0, 'f', 3).toStdString());
+    }
     const core::TemplateResult result = core::fill_template(kStyleTemplate, values);
     for (const std::string& name : result.unknown) {
         std::cerr << "VAULT: stylesheet uses unknown name @" << name << '\n';

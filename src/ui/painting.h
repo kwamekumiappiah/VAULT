@@ -35,8 +35,8 @@ QPixmap starPixmap(bool filled, const QColor& colour, int side, qreal devicePixe
 
 // Cross-fade: covers `widget` with a picture of how it looks now and fades that picture
 // out, so whatever the widget shows next appears to fade in. Call it just before changing
-// the widget's contents. `background` fills the picture behind see-through parts (the card
-// colour). Does nothing when motion is off or the widget is hidden.
-void crossFade(QWidget* widget, const QColor& background);
+// the widget's contents. The picture is what is on screen there, glass and light included.
+// Does nothing when motion is off or the widget is hidden.
+void crossFade(QWidget* widget);
 
 }  // namespace vault::ui

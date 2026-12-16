@@ -21,8 +21,11 @@
 #include "core/entry_list.h"
 #include "ui/native_window.h"
 #include "ui/screens/unlock_screen.h"
+#include "ui/glass.h"
+#include "ui/layout_metrics.h"
 #include "ui/screens/vault_screen.h"
 #include "ui/services/clipboard_guard.h"
+#include "ui/widgets/ambient_background.h"
 #include "ui/widgets/sidebar.h"
 #include "ui/widgets/title_bar.h"
 #include "ui/widgets/toast.h"
@@ -34,7 +37,6 @@ constexpr int kDesignWidth = 1600;   // default size, from docs/design/reference
 constexpr int kDesignHeight = 940;
 constexpr int kMinWidth = 1100;
 constexpr int kMinHeight = 700;
-constexpr int kPanelGap = 20;  // window edge to the sidebar card; the same as between the panels
 }  // namespace
 
 AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
@@ -44,7 +46,10 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     // must be set up before Qt first prepares a menu (see native_window.cpp).
     roundAllPopups(this);
 
-    auto* root = new QWidget(this);
+    // The window's background: deep navy with soft blue light, the banner and the panels'
+    // glow. The glass panels are see-through, so this shows through them.
+    ambient_ = new AmbientBackground(this);
+    QWidget* root = ambient_;
     root->setObjectName("appRoot");
 
     titleBar_ = new TitleBar(this, root);
@@ -58,7 +63,7 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     // to level with the panels' bottom; the top bar and the screens sit to its right.
     sidebarHost_ = new QWidget(root);
     auto* sidebarLayout = new QVBoxLayout(sidebarHost_);
-    sidebarLayout->setContentsMargins(kPanelGap, TitleBar::contentTop(), 0, kPanelGap);
+    sidebarLayout->setContentsMargins(layout::kEdge, TitleBar::contentTop(), 0, layout::kEdge);
     sidebarLayout->addWidget(vaultScreen_->sidebar());
     sidebarHost_->hide();  // only while the vault is unlocked
 
@@ -74,6 +79,14 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     layout->addWidget(sidebarHost_);
     layout->addLayout(right, 1);
     setCentralWidget(root);
+
+    // The glass panels glow softly into the background, and the banner follows the vault's
+    // layout as the window changes size.
+    for (QWidget* panel : vaultScreen_->glassPanels()) {
+        ambient_->addGlowPanel(panel);
+    }
+    ambient_->addGlowPanel(vaultScreen_->sidebar());
+    connect(vaultScreen_, &VaultScreen::bannerAreaChanged, this, &AppWindow::placeBanner);
 
     // The toast floats on top of the content (not in the layout).
     toast_ = new Toast(root);
@@ -144,6 +157,20 @@ void AppWindow::showVault() {
     titleBar_->setSearchEnabled(true);
     stack_->setCurrentWidget(vaultScreen_);
     sidebarHost_->show();
+    placeBanner();
+    vaultScreen_->focusList();
+}
+
+void AppWindow::placeBanner() {
+    if (stack_->currentWidget() != vaultScreen_) {
+        ambient_->setBannerRect({});
+        return;
+    }
+    // From the window's top (behind the search row) down to just past the cards' tops.
+    QRect area = vaultScreen_->bannerArea();
+    area.translate(vaultScreen_->mapTo(ambient_, QPoint(0, 0)));
+    area.setTop(0);
+    ambient_->setBannerRect(area);
 }
 
 void AppWindow::lock() {
@@ -153,6 +180,7 @@ void AppWindow::lock() {
     sidebarHost_->hide();
     unlockScreen_->reset();
     stack_->setCurrentWidget(unlockScreen_);
+    placeBanner();  // no banner while locked
 }
 
 void AppWindow::onCopyRequested(const QString& text, bool sensitive, const QString& what) {

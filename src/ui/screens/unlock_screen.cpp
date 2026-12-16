@@ -7,6 +7,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include "ui/glass.h"
 #include "ui/icons.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
@@ -17,6 +18,7 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     auto* card = new QFrame(this);
     card->setObjectName("card");
     card->setFixedWidth(400);
+    makeGlass(card);
 
     auto* logo = new QLabel(card);
     logo->setPixmap(iconPixmap("shield", QColor(palette::kColorCyan), 64));

@@ -61,6 +61,25 @@ Defined by the project owner (2026-12-15). Change colours here first, then in co
   effect (`QGraphicsDropShadowEffect`, which is part of Qt) using `glow-blue` or `glow-cyan`. Use it
   sparingly, for focus and primary actions.
 
+## Glass (L2)
+VAULT's panels are see-through glass over a lit background, as in the reference.
+- **Transparency is allowed, but only on palette colours.** The named glass fills live in
+  `src/ui/glass.h` (each one a palette colour plus an opacity) and are used by name: in the
+  stylesheet as `@glass-panel`, `@glass-inner`, `@glass-raised`, `@glass-hover`, `@glass-line`,
+  `@glass-rim`, `@glass-sheen`, `@glass-accent-top`, `@glass-accent-bottom`, `@glass-accent-line`; in code with `glass::swatch("glass-…")` or `glass::tint(colour, opacity)`.
+- **The background** (`widgets/ambient_background.*`): `bg-deep` fading to `bg-main`, with soft pools
+  of `glow-blue`, `glow-cyan` and `color-deep-blue` light, the banner behind the "My Vault" strip
+  (its edges fade into the window) and a faint `glow-blue` glow around the main panels.
+- **Main panels** (sidebar, list, detail, dashboard, unlock card): `glass-panel` with a `glass-sheen`
+  at the top and an outline that is `glass-rim` along the top edge, fading to `glass-line` and
+  `border-subtle` (`makeGlass()` in `glass.cpp`).
+- **Inside a panel**: rows, field cards and the header use `glass-inner`; search boxes, the list's
+  sort and filter buttons and the action bar `glass-raised` with a `glass-line` outline; hover `glass-hover`.
+- **Chosen pill** (the list's All Items / Favorites / Recent tab): blue-tinted glass,
+  `glass-accent-top` to `glass-accent-bottom`, with a `glass-accent-line` outline and a soft blue halo.
+- **Pictures of see-through things** (drag ghosts, sliding rows, cross-fades) need a solid backing or
+  an on-screen snapshot, never `grab()`'s default light background.
+
 ## Open questions (to settle with the reference UI image)
 - `--favorite` exists, but Favorites were removed from the roadmap. Keep it unused, or bring
   Favorites back?

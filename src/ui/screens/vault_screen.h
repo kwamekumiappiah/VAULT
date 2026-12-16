@@ -12,6 +12,7 @@
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
 class QAction;
+class QFrame;
 class QButtonGroup;
 class QPropertyAnimation;
 class QTimer;
@@ -50,14 +51,25 @@ public:
     // Clear-on-lock rule: removes all vault data from this screen's widgets.
     void clearSensitiveData();
 
+    // Puts the keyboard focus on the item list (after unlocking), so the arrow keys work at once
+    // and no tab or button starts with a focus ring.
+    void focusList();
+
     // Hides a revealed password (used when VAULT stops being the active app).
     void hideRevealedPassword();
+
+    // The main glass panels (list, detail and dashboard cards), for the window to glow around.
+    QList<QWidget*> glassPanels() const;
+    // Where the banner goes (this screen's coordinates): across the "My Vault" strip, from the
+    // list card's left to the right edge, reaching a little behind the cards' tops.
+    QRect bannerArea() const;
 
 public slots:
     // Search from the title bar (Ctrl+K): searches the whole vault (switches to All items).
     void setGlobalSearch(const QString& text);
 
 signals:
+    void bannerAreaChanged();  // the layout moved: the window re-places the banner
     void lockRequested();
     void quitRequested();  // lock and close VAULT (sidebar power button)
     // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
@@ -91,7 +103,7 @@ private:
     // icons, then without counts, then the tabs not chosen show only their icon.
     void fitListTabs();
     void placeSearchExtras();  // the search icon and the "Ctrl + F" key-cap inside the search box
-    void fitListToWholeRows();  // the list ends on a whole row, never half a card
+    void fitListToWholeRows();  // the list fills the room down to the footer
     core::EntryFilter currentFilter() const;
     void rebuildFilterMenu();
     void selectEntry(std::int64_t id);  // keeps the selection on this entry if it is listed
@@ -163,6 +175,13 @@ private:
     EntryDetail* detail_ = nullptr;
     EntryListModel* model_ = nullptr;
     QWidget* dashboard_ = nullptr;
+    QWidget* clock_ = nullptr;         // date and time above the dashboard column
+    QLabel* clockDate_ = nullptr;
+    QLabel* clockTime_ = nullptr;
+    QFrame* listCard_ = nullptr;
+    QFrame* detailCard_ = nullptr;
+    QList<QWidget*> dashboardCards_;
+    void updateClock();
 
     core::VaultData* vault_ = nullptr;  // not owned; nullptr while locked
     core::EntryFilter sidebarFilter_;   // from the sidebar (category, Favorites, Uncategorized) and search

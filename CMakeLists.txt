@@ -65,6 +65,9 @@ add_executable(vault
   src/ui/app_window.cpp
   src/ui/palette.h
   src/ui/typography.h
+  src/ui/layout_metrics.h
+  src/ui/glass.h
+  src/ui/glass.cpp
   src/ui/motion.h
   src/ui/icons.h
   src/ui/icons.cpp
@@ -102,6 +105,8 @@ add_executable(vault
   src/ui/widgets/entry_row_delegate.cpp
   src/ui/widgets/overlay_scroll_bar.h
   src/ui/widgets/overlay_scroll_bar.cpp
+  src/ui/widgets/ambient_background.h
+  src/ui/widgets/ambient_background.cpp
   src/ui/services/clipboard_guard.h
   src/ui/services/clipboard_guard.cpp
   src/ui/screens/unlock_screen.h

@@ -2,6 +2,8 @@
 <RCC version="1.0">
   <!-- Files packed into vault.exe. Load them from ":/<path>", e.g. ":/icons/lock.svg". -->
   <qresource prefix="/">
+    <!-- The vault banner (supplied by the project's owner, who holds the rights to it). -->
+    <file>images/banner.jpg</file>
     <!-- Lucide 1.92.0 icons (ISC / MIT, see icons/LICENSE). Only the icons VAULT uses. -->
     <file>icons/activity.svg</file>
     <file>icons/air-vent.svg</file>

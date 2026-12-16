@@ -401,7 +401,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     const bool sameEntry = entry.id == shownId_ && stack_->currentWidget() == content_;
     if (!sameEntry) {
         if (shownId_ != 0) {
-            crossFade(content_, QColor(palette::kBgDeep));  // the old entry fades into the new one (the card colour)
+            crossFade(content_);  // the old entry fades into the new one (the card colour)
         }
         hidePassword();  // a newly selected entry always starts hidden
     }

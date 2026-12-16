@@ -82,12 +82,10 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
     }
     case CategoryNameRole:
     case CategoryIconRole: {
-        if (!entry->category_id) {
-            return QString();
-        }
-        const auto it = categories_.find(*entry->category_id);
+        // An item without a category gets an "Uncategorized" chip, with the sidebar's inbox icon.
+        const auto it = entry->category_id ? categories_.find(*entry->category_id) : categories_.end();
         if (it == categories_.end()) {
-            return QString();
+            return role == CategoryNameRole ? QStringLiteral("Uncategorized") : QStringLiteral("inbox");
         }
         return role == CategoryNameRole ? it->second.name : it->second.icon;
     }

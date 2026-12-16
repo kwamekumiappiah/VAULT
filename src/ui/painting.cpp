@@ -109,18 +109,15 @@ QPixmap starPixmap(bool filled, const QColor& colour, int side, qreal devicePixe
     return pixmap;
 }
 
-void crossFade(QWidget* widget, const QColor& background) {
+void crossFade(QWidget* widget) {
     QWidget* host = widget->parentWidget();
     if (!motion::enabled() || host == nullptr || !widget->isVisible() || widget->size().isEmpty()) {
         return;
     }
-    // A picture of the widget as it looks now, on the card's colour. (grab() would put Qt's
-    // default window colour, which is light, behind see-through parts.)
-    const qreal ratio = widget->devicePixelRatioF();
-    QPixmap picture(widget->size() * ratio);
-    picture.setDevicePixelRatio(ratio);
-    picture.fill(background);
-    widget->render(&picture, QPoint(), QRegion(), QWidget::DrawChildren);
+    // A picture of exactly what is on screen there now, the glass and light behind the widget
+    // included (the panels are see-through, so no single colour would match).
+    QWidget* top = widget->window();
+    const QPixmap picture = top->grab(QRect(widget->mapTo(top, QPoint(0, 0)), widget->size()));
 
     auto* cover = new QLabel(host);
     cover->setAttribute(Qt::WA_TransparentForMouseEvents);
