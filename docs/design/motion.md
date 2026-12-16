@@ -36,6 +36,7 @@ opened); they never decorate or slow a task down.
 | Entry list: rearranging | Rows slide to their new places when an item is moved (drag, Alt+↑/↓, Move up/down/to top/to bottom); the moved one passes over the others, which fade as they're covered. A cancelled drag slides back | `kNormal` |
 | Entry list: tabs | The blue pill (and its glow) slides from the old tab to the chosen one | `kNormal` |
 | Entry list: scrollbar | The floating scrollbar fades in when you point at or scroll the list, and fades out about 1.2 s after | `kFast` in, `kNormal` out |
+| Delete category: countdown | Delete doesn't act at once: a red bar drains (5 s, or 10 s when the items are deleted too) while the text counts down; Cancel or Esc stops it and nothing is deleted. A wrong typed code shakes the field | Linear, 5000 / 10000 ms (a safety delay, so it stays on even with Reduce motion); shake `kEmphasis` |
 | Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |
 
 ## Ideas for later (suggest these when working on the area)

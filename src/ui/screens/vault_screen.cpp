@@ -44,7 +44,7 @@
 #include "core/url.h"
 #include "core/vault_stats.h"
 #include "ui/dialogs/category_dialog.h"
-#include "ui/dialogs/confirm_dialog.h"
+#include "ui/dialogs/delete_category_dialog.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
 #include "ui/layout_metrics.h"
@@ -533,19 +533,29 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
     if (category == nullptr) {
         return;
     }
-    const std::size_t items = core::count_entries(vault_->entries).in_category(categoryId);
     const QString name = QString::fromStdString(category->name);
-    const QString message =
-        items == 0 ? QString("Delete the category \u201c%1\u201d? It has no items.").arg(name)
-                   : QString("Delete the category \u201c%1\u201d? Its %2 %3 stay in your vault under Uncategorized.")
-                         .arg(name)
-                         .arg(items)
-                         .arg(QString(items == 1 ? "item" : "items"));
-    ConfirmDialog dialog("Delete category", message, "Delete", window());
-    if (dialog.exec() == QDialog::Accepted) {
-        core::delete_category(vault_->categories, vault_->entries, categoryId);
-        refreshVault();  // the sidebar falls back to All Items if this category was selected
+    QStringList titles;  // the category's items, in the vault's order, for the warning
+    for (const core::Entry& entry : vault_->entries) {
+        if (entry.category_id == categoryId) {
+            titles << QString::fromStdString(entry.title);
+        }
     }
+    DeleteCategoryDialog dialog(name, titles, window());
+    if (dialog.exec() != QDialog::Accepted) {
+        return;  // cancelled, before or during the countdown: nothing was deleted
+    }
+    const QString quotedName = QString::fromUtf8("\u201c") + name + QString::fromUtf8("\u201d");
+    const QString itemsText = QString("%1 %2").arg(titles.size()).arg(titles.size() == 1 ? "item" : "items");
+    if (dialog.choice() == DeleteCategoryDialog::Choice::WithItems) {
+        core::delete_category_and_entries(vault_->categories, vault_->entries, categoryId);
+        emit notify(QString("Deleted %1 and %2.").arg(quotedName, itemsText));
+    } else {
+        core::delete_category(vault_->categories, vault_->entries, categoryId);
+        emit notify(titles.isEmpty() ? QString("Deleted %1.").arg(quotedName)
+                                     : QString("Deleted %1. Its %2 are now Uncategorized.").arg(quotedName, itemsText));
+    }
+    refreshVault();  // the sidebar falls back to All Items if this category was selected; a deleted
+                     // item that was open leaves the detail panel
 }
 
 void VaultScreen::moveCategory(qlonglong categoryId, int position) {

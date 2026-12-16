@@ -39,6 +39,8 @@ inline constexpr Swatch kAll[] = {
     {"glass-bounce", palette::kGlowCyan, 0.28},       //   the fainter light bouncing off the far edge
     {"glass-thickness", palette::kGlowCyan, 0.12},    //   the inner edge line that makes it look thick
     {"glass-shade", palette::kBgMain, 0.30},          //   the slight shadow inside the bottom
+    {"danger-wash", palette::kDanger, 0.10},          // behind a warning that can't be undone
+    {"danger-line", palette::kDanger, 0.55},          //   and its outline
     {"glass-accent-top", palette::kColorPrimary, 0.30},   // chosen pill (tabs): blue glass, lighter at
     {"glass-accent-bottom", palette::kColorDeepBlue, 0.55}, //   the top and deeper at the bottom,
     {"glass-accent-line", palette::kColorPrimary, 0.65},  //   with a soft blue outline (like a chosen row)

@@ -118,6 +118,7 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
         close();
     });
     connect(vaultScreen_, &VaultScreen::copyRequested, this, &AppWindow::onCopyRequested);
+    connect(vaultScreen_, &VaultScreen::notify, this, [this](const QString& message) { toast_->showMessage(message); });
     connect(titleBar_, &TitleBar::searchTextChanged, vaultScreen_, &VaultScreen::setGlobalSearch);
     connect(titleBar_, &TitleBar::maximizeClicked, this, &AppWindow::toggleMaximized);
 

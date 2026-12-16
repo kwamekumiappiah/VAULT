@@ -26,6 +26,61 @@ std::size_t utf8_length(const std::string& text) {
     return count;
 }
 
+// True if the UTF-8 text has at least one letter or digit. A-Z, a-z and 0-9 count, and so do
+// letters of other alphabets (é, ß, Ж, 日...). Punctuation, symbols, arrows, shapes and emoji
+// don't. (Plain C++ has no Unicode letter table, so the blocks where symbols live are left out.)
+bool has_letter_or_digit(const std::string& text) {
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        // Decode one character: its first byte says how many bytes it uses.
+        char32_t code = 0;
+        std::size_t length = 1;
+        if (byte < 0x80) {
+            code = byte;
+        } else if ((byte & 0xE0) == 0xC0) {
+            code = byte & 0x1F;
+            length = 2;
+        } else if ((byte & 0xF0) == 0xE0) {
+            code = byte & 0x0F;
+            length = 3;
+        } else if ((byte & 0xF8) == 0xF0) {
+            code = byte & 0x07;
+            length = 4;
+        }
+        for (std::size_t k = 1; k < length && i + k < text.size(); ++k) {
+            code = (code << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3F);
+        }
+        i += length;
+
+        if (code < 0x80) {
+            if (std::isalnum(static_cast<int>(code)) != 0) {
+                return true;
+            }
+            continue;
+        }
+        const bool symbol =
+            code < 0xC0                               // Latin-1 punctuation and signs (¡ © « ° ...)
+            || code == 0xD7 || code == 0xF7           // × ÷
+            || (code >= 0x0300 && code <= 0x036F)     // accents on their own
+            || (code >= 0x2000 && code <= 0x2BFF)     // punctuation, currency, arrows, maths, shapes, dingbats
+            || (code >= 0x2E00 && code <= 0x2E7F)     // more punctuation
+            || (code >= 0x3000 && code <= 0x303F)     // CJK punctuation
+            || (code >= 0xE000 && code <= 0xF8FF)     // private use
+            || (code >= 0xFE00 && code <= 0xFE0F)     // emoji variation selectors
+            || (code >= 0xFE30 && code <= 0xFE4F)     // CJK compatibility forms
+            || (code >= 0xFF00 && code <= 0xFF0F)     // full-width punctuation
+            || (code >= 0xFF1A && code <= 0xFF20) || (code >= 0xFF3B && code <= 0xFF40)
+            || (code >= 0xFF5B && code <= 0xFF65)
+            || (code >= 0x1F000 && code <= 0x1FAFF)   // emoji and pictographs
+            || code >= 0xE0000;                       // tags and other invisible characters
+        if (!symbol) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string clean_category_name(const std::string& name) {
@@ -51,6 +106,9 @@ NameProblem validate_category_name(const std::string& name, const std::vector<Ca
     }
     if (utf8_length(cleaned) > kMaxCategoryNameLength) {
         return NameProblem::TooLong;
+    }
+    if (!has_letter_or_digit(cleaned)) {
+        return NameProblem::NoLetters;
     }
     const std::string key = lower(cleaned);
     if (key == "all items" || key == "favorites" || key == "uncategorized") {
@@ -104,6 +162,21 @@ std::size_t delete_category(std::vector<Category>& categories, std::vector<Entry
         }
     }
     return affected;
+}
+
+std::size_t delete_category_and_entries(std::vector<Category>& categories, std::vector<Entry>& entries,
+                                        std::int64_t id) {
+    const auto it = std::find_if(categories.begin(), categories.end(),
+                                 [id](const Category& category) { return category.id == id; });
+    if (it == categories.end()) {
+        return 0;
+    }
+    categories.erase(it);
+    const auto before = entries.size();
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                 [id](const Entry& entry) { return entry.category_id == id; }),
+                  entries.end());  // remove_if keeps the others in their order
+    return before - entries.size();
 }
 
 bool move_category(std::vector<Category>& categories, std::int64_t id, std::size_t new_position) {

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -56,6 +57,21 @@ int main() {
     CHECK(validate_category_name("  wORK ", categories) == NameProblem::Duplicate);  // case and spaces
     CHECK(validate_category_name("All Items", categories) == NameProblem::Reserved);
     CHECK(validate_category_name("favorites", categories) == NameProblem::Reserved);
+
+    // A name needs at least one letter or number; symbols next to letters are fine.
+    CHECK(validate_category_name("!!!", categories) == NameProblem::NoLetters);
+    CHECK(validate_category_name("---", categories) == NameProblem::NoLetters);
+    CHECK(validate_category_name("\u2605\u2605", categories) == NameProblem::NoLetters);        // ★★
+    CHECK(validate_category_name("\U0001F3AE", categories) == NameProblem::NoLetters);          // 🎮
+    CHECK(validate_category_name("\u2192 \u00A9 \u20AC", categories) == NameProblem::NoLetters);  // → © €
+    CHECK(validate_category_name("C++", categories) == NameProblem::None);
+    CHECK(validate_category_name("R&D", categories) == NameProblem::None);
+    CHECK(validate_category_name("Wi-Fi", categories) == NameProblem::None);
+    CHECK(validate_category_name("2FA codes", categories) == NameProblem::None);
+    CHECK(validate_category_name("#1", categories) == NameProblem::None);                       // a digit counts
+    CHECK(validate_category_name("\u00C9lan", categories) == NameProblem::None);                // Élan
+    CHECK(validate_category_name("\u65E5\u672C", categories) == NameProblem::None);            // 日本
+    CHECK(validate_category_name("\U0001F3AE Games", categories) == NameProblem::None);         // 🎮 Games
     CHECK(validate_category_name("UNCATEGORIZED", categories) == NameProblem::Reserved);
     // Renaming a category to its own name, or changing only its case, is fine.
     CHECK(validate_category_name("Work", categories, 2) == NameProblem::None);
@@ -142,6 +158,33 @@ int main() {
         CHECK(move_category(list, 2, 4));
         CHECK(entries[0].category_id == 2);
         CHECK(entries[1].category_id == 5);
+    }
+
+    // Deleting a category together with its entries.
+    {
+        auto list = sample_categories();
+        std::vector<Entry> entries = {make_entry(1, 1), make_entry(2, 2), make_entry(3, 1),
+                                      make_entry(4, std::nullopt), make_entry(5, 1), make_entry(6, 5)};
+        const auto before = list.size();
+        CHECK(delete_category_and_entries(list, entries, 1) == 3);
+        CHECK(list.size() == before - 1);
+        CHECK(std::none_of(list.begin(), list.end(), [](const Category& c) { return c.id == 1; }));
+        CHECK(entries.size() == 3);  // 2 (category 2), 4 (none) and 6 (category 5) stay, in order
+        CHECK(entries[0].id == 2 && entries[1].id == 4 && entries[2].id == 6);
+        CHECK(entries[0].category_id == 2);
+        CHECK(!entries[1].category_id);
+        CHECK(entries[2].category_id == 5);
+
+        // An unknown id changes nothing.
+        CHECK(delete_category_and_entries(list, entries, 42) == 0);
+        CHECK(list.size() == before - 1);
+        CHECK(entries.size() == 3);
+
+        // Deleting Work takes only its one entry.
+        CHECK(delete_category_and_entries(list, entries, 2) == 1);
+        CHECK(entries.size() == 2);
+        CHECK(entries[0].id == 4 && entries[1].id == 6);
+        CHECK(list.size() == before - 2);
     }
 
     return vault::test::result();

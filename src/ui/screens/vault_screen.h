@@ -75,6 +75,8 @@ signals:
     // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
     // `what` is a non-secret name for messages, e.g. "Username".
     void copyRequested(const QString& text, bool sensitive, const QString& what);
+    // A short message for the toast, e.g. after deleting a category.
+    void notify(const QString& message);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

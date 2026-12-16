@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QWidget>
 
 namespace vault::ui {
@@ -16,6 +17,7 @@ public:
 
     qreal fraction() const { return fraction_; }
     void setFraction(qreal fraction);  // clamped to 0..1; repaints
+    void setFillColor(const QColor& colour);  // default: the palette's color-primary blue
 
     QSize sizeHint() const override { return {160, 6}; }
 
@@ -24,6 +26,7 @@ protected:
 
 private:
     qreal fraction_ = 1.0;
+    QColor fill_;
 };
 
 }  // namespace vault::ui

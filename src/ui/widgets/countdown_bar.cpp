@@ -14,8 +14,13 @@ const QColor kTrackColor(palette::kBorderDefault);
 const QColor kFillColor(palette::kColorPrimary);
 }  // namespace
 
-CountdownBar::CountdownBar(QWidget* parent) : QWidget(parent) {
+CountdownBar::CountdownBar(QWidget* parent) : QWidget(parent), fill_(kFillColor) {
     setFixedSize(sizeHint());
+}
+
+void CountdownBar::setFillColor(const QColor& colour) {
+    fill_ = colour;
+    update();
 }
 
 void CountdownBar::setFraction(qreal fraction) {
@@ -42,7 +47,7 @@ void CountdownBar::paintEvent(QPaintEvent* /*event*/) {
     }
     const QRectF fill(track.left(), track.top(), fillWidth, track.height());
     const qreal fillRadius = std::min(radius, fillWidth / 2);
-    painter.setBrush(kFillColor);
+    painter.setBrush(fill_);
     painter.drawRoundedRect(fill, fillRadius, fillRadius);
 }
 

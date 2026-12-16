@@ -770,6 +770,9 @@ void CategoryDialog::updateState() {
     case core::NameProblem::TooLong:
         message = QString("Use %1 characters or fewer.").arg(core::kMaxCategoryNameLength);
         break;
+    case core::NameProblem::NoLetters:
+        message = QString("Use at least one letter or number.");
+        break;
     case core::NameProblem::Duplicate:
         message = QString("A category called “%1” already exists.").arg(shown);
         break;

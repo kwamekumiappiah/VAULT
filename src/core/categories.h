@@ -17,6 +17,7 @@ enum class NameProblem {
     None,
     Empty,      // nothing left after trimming spaces
     TooLong,    // more than kMaxCategoryNameLength characters
+    NoLetters,  // only symbols, punctuation or emoji: a name needs at least one letter or number
     Duplicate,  // another category already has it (ignoring upper/lower case)
     Reserved,   // "All Items", "Favorites" or "Uncategorized": names of built-in sidebar rows
 };
@@ -42,6 +43,12 @@ bool rename_category(std::vector<Category>& categories, std::int64_t id,
 // Removes a category. Its entries are NOT deleted: they stay in the vault without a
 // category. Returns how many entries that affected (0 if no category has `id`).
 std::size_t delete_category(std::vector<Category>& categories, std::vector<Entry>& entries, std::int64_t id);
+
+// Removes a category AND every entry in it, permanently. The other entries keep their order.
+// Returns how many entries were deleted (0, and nothing changes, if no category has `id`).
+// (Until real storage, M14-M16, entries live only in memory; secure wiping comes with M16.)
+std::size_t delete_category_and_entries(std::vector<Category>& categories, std::vector<Entry>& entries,
+                                        std::int64_t id);
 
 // Moves a category to `new_position` (0 = first) in the list's order, which is the order the
 // sidebar shows. The others keep their order. A position past the end means "last". Entries

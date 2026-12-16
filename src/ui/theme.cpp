@@ -110,6 +110,31 @@ QMenu::icon            { padding-left: 6px; }
 QDialog#vaultDialog    { background-color: @bg-panel; }
 QLabel#dialogTitle     { font-size: @size-card; font-weight: @weight-card; }
 QLabel#fieldError      { color: @danger; font-size: @size-caption; font-weight: @weight-caption; }
+/* Delete category (C3): two choice cards, a red warning with a typed check, a draining bar */
+QFrame#choiceCard      { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#choiceCard:hover { border-color: @border-default; }
+QFrame#choiceCard[chosen="true"] { border-color: @color-primary; background-color: @bg-elevated; }
+QFrame#choiceCard[chosen="true"][danger="true"] { border-color: @danger; background-color: @danger-wash; }
+QFrame#choiceCard QLabel, QFrame#choiceCard QRadioButton { background: transparent; }
+QRadioButton#deleteChoice { font-size: @size-nav; font-weight: @weight-nav; color: @text-primary; spacing: 10px; }
+QRadioButton#deleteChoice::indicator { width: 16px; height: 16px; border-radius: 9px;
+                                       border: 1px solid @border-default; background-color: @bg-main; }
+QRadioButton#deleteChoice::indicator:checked { border-color: @color-primary;
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5,
+                                stop: 0 @text-primary, stop: 0.38 @text-primary, stop: 0.48 @color-primary, stop: 1 @color-primary); }
+QFrame#choiceCard[danger="true"] QRadioButton#deleteChoice::indicator:checked { border-color: @danger;
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5,
+                                stop: 0 @text-primary, stop: 0.38 @text-primary, stop: 0.48 @danger, stop: 1 @danger); }
+QLabel#choiceText      { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QWidget#dangerBox      { background-color: @danger-wash; border: 1px solid @danger-line; border-radius: 12px; }
+QWidget#dangerBox QLabel { background: transparent; }
+QLabel#dangerText      { color: @text-primary; font-size: @size-secondary; font-weight: @weight-body; }
+QLabel#confirmLabel    { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#confirmCode     { font-family: @font-mono; font-size: @size-body; color: @text-primary; letter-spacing: 2px;
+                         background-color: @bg-main; border: 1px solid @danger-line; border-radius: 7px; padding: 3px 9px; }
+QLineEdit#confirmEdit  { font-family: @font-mono; letter-spacing: 2px; }
+QLineEdit#confirmEdit:focus { border-color: @danger; }
+QLabel#countdownText   { color: @text-primary; font-size: @size-secondary; font-weight: @weight-body; }
 QFrame#previewCard     { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
 QFrame#previewCard QLabel { background: transparent; }
 QFrame#previewCard QLabel#countBadge { background-color: @bg-card; }  /* keeps its pill, as in the sidebar */
@@ -139,6 +164,7 @@ QToolButton#pageButton:disabled { background-color: transparent; border-color: t
 QLabel#pageTitleLabel  { color: @text-secondary; font-size: @size-label; font-weight: @weight-label; }
 QPushButton#dangerButton       { background-color: @danger; border: none; color: @text-primary; }
 QPushButton#dangerButton:hover { background-color: @danger; border: 1px solid @text-primary; }
+QPushButton#dangerButton:disabled { background-color: @bg-elevated; color: @text-disabled; border: none; }
 
 /* Inputs */
 QLineEdit       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
