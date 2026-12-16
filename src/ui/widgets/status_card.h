@@ -3,6 +3,7 @@
 #include <QFrame>
 
 class QLabel;
+class QVBoxLayout;
 class QTime;
 
 namespace vault::ui {
@@ -19,12 +20,21 @@ public:
     // auto-lock countdown in M12.
     void setUnlockedAt(const QTime& time);
 
+    // Slim version for short windows: only the Lock Vault and power buttons; the
+    // "Unlocked at" note moves into a tooltip.
+    void setCompact(bool compact);
+    bool isCompact() const { return compact_; }
+    int compactSaving() const;  // how many pixels shorter the slim version is
+
 signals:
     void lockRequested();
     void quitRequested();
 
 private:
     QLabel* note_ = nullptr;
+    QWidget* details_ = nullptr;  // shield, "Vault Unlocked" and the note
+    QVBoxLayout* layout_ = nullptr;
+    bool compact_ = false;
 };
 
 }  // namespace vault::ui

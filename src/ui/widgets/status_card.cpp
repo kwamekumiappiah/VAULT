@@ -15,18 +15,24 @@
 
 namespace vault::ui {
 
+namespace {
+const QMargins kFullMargins(14, 16, 14, 14);
+const QMargins kCompactMargins(10, 10, 10, 10);
+}  // namespace
+
 StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     setObjectName("statusCard");
 
-    auto* badge = new QLabel(this);
+    details_ = new QWidget(this);
+    auto* badge = new QLabel(details_);
     badge->setPixmap(iconPixmap("shield-check", QColor(palette::kColorCyan), 40));
     badge->setAlignment(Qt::AlignCenter);
 
-    auto* title = new QLabel("Vault Unlocked", this);
+    auto* title = new QLabel("Vault Unlocked", details_);
     title->setObjectName("statusTitle");
     title->setAlignment(Qt::AlignCenter);
 
-    note_ = new QLabel(this);
+    note_ = new QLabel(details_);
     note_->setObjectName("hint");
     note_->setAlignment(Qt::AlignCenter);
 
@@ -56,15 +62,20 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     buttons->addWidget(lockButton, 1);
     buttons->addWidget(powerButton);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(14, 16, 14, 14);
-    layout->setSpacing(4);
-    layout->addWidget(badge);
-    layout->addSpacing(4);
-    layout->addWidget(title);
-    layout->addWidget(note_);
-    layout->addSpacing(10);
-    layout->addLayout(buttons);
+    auto* details = new QVBoxLayout(details_);
+    details->setContentsMargins(0, 0, 0, 0);
+    details->setSpacing(4);
+    details->addWidget(badge);
+    details->addSpacing(4);
+    details->addWidget(title);
+    details->addWidget(note_);
+    details->addSpacing(10);
+
+    layout_ = new QVBoxLayout(this);
+    layout_->setContentsMargins(kFullMargins);
+    layout_->setSpacing(4);
+    layout_->addWidget(details_);
+    layout_->addLayout(buttons);
 
     connect(lockButton, &QPushButton::clicked, this, &StatusCard::lockRequested);
     connect(powerButton, &QToolButton::clicked, this, &StatusCard::quitRequested);
@@ -72,6 +83,23 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
 
 void StatusCard::setUnlockedAt(const QTime& time) {
     note_->setText("Unlocked at " + QLocale::system().toString(time, QLocale::ShortFormat));
+    setToolTip(compact_ ? note_->text() : QString());
+}
+
+void StatusCard::setCompact(bool compact) {
+    if (compact == compact_) {
+        return;
+    }
+    compact_ = compact;
+    details_->setVisible(!compact);
+    layout_->setContentsMargins(compact ? kCompactMargins : kFullMargins);
+    setToolTip(compact ? note_->text() : QString());
+}
+
+int StatusCard::compactSaving() const {
+    return details_->sizeHint().height() + layout_->spacing()
+           + (kFullMargins.top() + kFullMargins.bottom())
+           - (kCompactMargins.top() + kCompactMargins.bottom());
 }
 
 }  // namespace vault::ui

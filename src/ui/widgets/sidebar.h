@@ -31,6 +31,8 @@ struct SidebarSelection {
 // later (disabled for now) and the status card. Exactly one filter is selected at a time.
 // Keyboard: Tab into it, Up/Down to move between rows, Enter or Space to choose;
 // on a category, F2 renames and Delete deletes (also via its ⋯ button or right-click).
+class GutterScrollBar;  // the sidebar's one scrollbar (sidebar.cpp)
+
 class Sidebar : public QWidget {
     Q_OBJECT
 
@@ -70,6 +72,7 @@ private:
     void showCategoryMenu(NavItem* item, qlonglong categoryId, const QPoint& pos);
     void moveFocus(QWidget* from, int step);  // Up/Down between rows
     void updateCategoryHeight();              // the category list's scroll area fits its rows
+    void scheduleScrollingUpdate();           // run updateCategoryHeight() once things settle
 
     QButtonGroup* filters_ = nullptr;
     NavItem* allItems_ = nullptr;
@@ -81,6 +84,11 @@ private:
     QWidget* categoryBox_ = nullptr;  // holds the category rows (inside categoryScroll_)
     QScrollArea* categoryScroll_ = nullptr;  // only the category rows scroll; hidden when collapsed
     QVBoxLayout* categoryLayout_ = nullptr;
+    QVBoxLayout* navLayout_ = nullptr;
+    QWidget* header_ = nullptr;              // logo, VAULT, "Password Manager"; hides in short windows
+    QScrollArea* navScroll_ = nullptr;       // the whole column; scrolls only if the window is very short
+    GutterScrollBar* gutter_ = nullptr;      // shows whichever of the two is scrolling
+    bool scrollUpdatePending_ = false;
     StatusCard* status_ = nullptr;
     std::vector<std::pair<NavItem*, qlonglong>> categoryItems_;
     SidebarSelection selection_;

@@ -13,8 +13,10 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStyle>
 #include <QTime>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -31,6 +33,7 @@ namespace vault::ui {
 namespace {
 
 constexpr int kWidth = 270;
+constexpr int kGutter = 16;  // the scrollbar lane on the right; same width as every VAULT scrollbar
 constexpr int kRowHeight = 40;
 constexpr int kIconSize = 18;
 constexpr int kCategoryIndent = 20;
@@ -49,6 +52,59 @@ QString categoryIcon(const std::string& name) {
 }
 
 }  // namespace
+
+// The sidebar's single visible scrollbar. It lives in a lane on the sidebar's right edge that
+// the rows always leave free, so the rows never get narrower when scrolling becomes needed.
+// It mirrors one scroll area at a time (whose own scrollbar stays hidden): the category list
+// normally, or the whole column when the window is too short for even that.
+class GutterScrollBar : public QScrollBar {
+public:
+    explicit GutterScrollBar(QWidget* sidebar) : QScrollBar(Qt::Vertical, sidebar) {
+        connect(this, &QScrollBar::valueChanged, this, [this](int value) {
+            if (source_ != nullptr) {
+                source_->setValue(value);  // dragging this bar scrolls the area
+            }
+        });
+        hide();
+    }
+
+    void follow(QScrollArea* area) {
+        if (area != area_) {
+            disconnect(rangeLink_);
+            disconnect(valueLink_);
+            area_ = area;
+            source_ = area->verticalScrollBar();
+            rangeLink_ = connect(source_, &QScrollBar::rangeChanged, this, [this] { sync(); });
+            valueLink_ = connect(source_, &QScrollBar::valueChanged, this, [this](int value) {
+                if (this->value() != value) {
+                    setValue(value);  // wheel / arrow keys on the area move this bar
+                }
+            });
+        }
+        sync();
+    }
+
+    void sync() {
+        if (area_ == nullptr) {
+            return;
+        }
+        setRange(source_->minimum(), source_->maximum());
+        setPageStep(source_->pageStep());
+        setSingleStep(source_->singleStep());
+        setValue(source_->value());
+        QWidget* sidebar = parentWidget();
+        const QPoint top = area_->mapTo(sidebar, QPoint(0, 0));
+        setGeometry(sidebar->width() - kGutter, top.y(), kGutter, area_->height());
+        setVisible(source_->maximum() > 0 && area_->isVisible());
+        raise();
+    }
+
+private:
+    QScrollArea* area_ = nullptr;
+    QScrollBar* source_ = nullptr;
+    QMetaObject::Connection rangeLink_;
+    QMetaObject::Connection valueLink_;
+};
 
 // One sidebar row: icon, label, and an optional count badge on the right.
 // Checkable: the checked row is the selected filter.
@@ -174,13 +230,14 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     setFixedWidth(kWidth);
 
     // --- Logo ---
-    auto* logo = new QLabel(this);
+    header_ = new QWidget(this);
+    auto* logo = new QLabel(header_);
     logo->setPixmap(iconPixmap("shield", QColor(palette::kColorPrimary), 48));
     logo->setAlignment(Qt::AlignCenter);
-    auto* wordmark = new QLabel("VAULT", this);
+    auto* wordmark = new QLabel("VAULT", header_);
     wordmark->setFont(wordmarkFont(26));
     wordmark->setAlignment(Qt::AlignCenter);
-    auto* tagline = new QLabel("Password Manager", this);
+    auto* tagline = new QLabel("Password Manager", header_);
     tagline->setObjectName("subtitle");
     tagline->setAlignment(Qt::AlignCenter);
 
@@ -191,7 +248,8 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     auto* content = new QWidget;
     content->setObjectName("navContent");
     auto* nav = new QVBoxLayout(content);
-    nav->setContentsMargins(0, 0, 0, 0);
+    navLayout_ = nav;
+    nav->setContentsMargins(0, 0, kGutter, 0);  // the scrollbar lane stays free, scrolling or not
     nav->setSpacing(2);
 
     // "Vault": the page you are on. The only page until M11/M12, so always highlighted.
@@ -249,6 +307,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     categoryScroll_->setWidgetResizable(true);
     categoryScroll_->setFrameShape(QFrame::NoFrame);
     categoryScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    categoryScroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);  // gutter_ shows it instead
     // Grows with its rows (up to updateCategoryHeight()'s maximum), then scrolls.
     categoryScroll_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     nav->addWidget(categoryScroll_, 1);
@@ -289,26 +348,41 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     }
     nav->addStretch(0);  // spare space goes here once the category list shows every row
 
-    auto* scroll = new QScrollArea(this);
-    scroll->setObjectName("navScroll");
-    scroll->setWidget(content);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navScroll_ = new QScrollArea(this);
+    navScroll_->setObjectName("navScroll");
+    navScroll_->setWidget(content);
+    navScroll_->setWidgetResizable(true);
+    navScroll_->setFrameShape(QFrame::NoFrame);
+    navScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navScroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);  // gutter_ shows it instead
 
     status_ = new StatusCard(this);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(16, 22, 16, 16);
+    // No right margin: the scroll area reaches the edge so its lane is the sidebar's right
+    // margin. Everything outside the scroll area keeps the same 16 px margin itself.
+    layout->setContentsMargins(16, 22, 0, 16);
     layout->setSpacing(4);
-    layout->addWidget(logo);
-    layout->addSpacing(4);
-    layout->addWidget(wordmark);
-    layout->addWidget(tagline);
-    layout->addSpacing(20);
-    layout->addWidget(scroll, 1);
+    auto* headerLayout = new QVBoxLayout(header_);
+    headerLayout->setContentsMargins(0, 0, kGutter, 0);  // stays centred over the rows
+    headerLayout->setSpacing(4);
+    headerLayout->addWidget(logo);
+    headerLayout->addSpacing(4);
+    headerLayout->addWidget(wordmark);
+    headerLayout->addWidget(tagline);
+    headerLayout->addSpacing(20);
+    layout->addWidget(header_);
+    layout->addWidget(navScroll_, 1);
     layout->addSpacing(12);
-    layout->addWidget(status_);
+    auto* statusRow = new QHBoxLayout;
+    statusRow->setContentsMargins(0, 0, kGutter, 0);
+    statusRow->addWidget(status_);
+    layout->addLayout(statusRow);
+
+    gutter_ = new GutterScrollBar(this);
+    // Re-check which area scrolls whenever their size, position or visibility changes.
+    navScroll_->viewport()->installEventFilter(this);
+    categoryScroll_->installEventFilter(this);
 
     // --- Wiring ---
     connect(allItems_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::AllItems, 0}); });
@@ -374,12 +448,44 @@ void Sidebar::setData(const std::vector<core::Category>& categories, const core:
 }
 
 void Sidebar::updateCategoryHeight() {
+    scrollUpdatePending_ = false;
     // The list may grow to exactly its rows' height (no empty space inside it), and may
     // shrink to two rows when the window is short; between those it scrolls.
     categoryLayout_->activate();
     const int rows = categoryLayout_->sizeHint().height();
+    const int fewest = std::min(rows, 2 * kRowHeight + 2);
     categoryScroll_->setMaximumHeight(rows);
-    categoryScroll_->setMinimumHeight(std::min(rows, 2 * kRowHeight + 2));
+    categoryScroll_->setMinimumHeight(fewest);
+
+    // Short window: make room so the menu fits with the list at its fewest rows, keeping the
+    // pages pinned above the card. First the status card slims down, then the logo hides.
+    // Worked out from the full-size layout every time, so the choice never flip-flops.
+    navLayout_->invalidate();
+    const int needed = navLayout_->minimumSize().height();
+    const int cardSaving = status_->compactSaving();
+    const int headerSaving = header_->sizeHint().height() + layout()->spacing();
+    const int savedNow = (status_->isCompact() ? cardSaving : 0) + (header_->isHidden() ? headerSaving : 0);
+    const int roomAtFullSize = navScroll_->height() - savedNow;
+    const bool slimCard = roomAtFullSize < needed;
+    const bool hideHeader = roomAtFullSize + cardSaving < needed;
+    status_->setCompact(slimCard);
+    header_->setVisible(!hideHeader);
+
+    // Still too short (smaller than VAULT's minimum window): the whole column scrolls instead
+    // and the list shows all its rows, so there is only ever one scrollbar.
+    const int room = roomAtFullSize + (slimCard ? cardSaving : 0) + (hideHeader ? headerSaving : 0);
+    const bool squeezed = needed > room;
+    if (squeezed) {
+        categoryScroll_->setMinimumHeight(rows);
+    }
+    gutter_->follow(squeezed ? navScroll_ : categoryScroll_);
+}
+
+void Sidebar::scheduleScrollingUpdate() {
+    if (!scrollUpdatePending_) {
+        scrollUpdatePending_ = true;
+        QTimer::singleShot(0, this, [this] { updateCategoryHeight(); });  // after layouts settle
+    }
 }
 
 void Sidebar::selectAllItems() {
@@ -404,6 +510,19 @@ void Sidebar::clear() {
 }
 
 bool Sidebar::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == navScroll_->viewport() || watched == categoryScroll_) {
+        switch (event->type()) {
+        case QEvent::Resize:
+        case QEvent::Move:
+        case QEvent::Show:
+        case QEvent::Hide:
+            scheduleScrollingUpdate();
+            break;
+        default:
+            break;
+        }
+        return QWidget::eventFilter(watched, event);
+    }
     if (event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent*>(event)->key();
         // A category menu is open: F2 / Delete choose its items (a QMenu ignores them otherwise).
@@ -520,6 +639,7 @@ void Sidebar::moveFocus(QWidget* from, int step) {
         if (categoryBox_->isAncestorOf(next)) {
             categoryScroll_->ensureWidgetVisible(next, 0, 0);  // arrow keys scroll the list along
         }
+        navScroll_->ensureWidgetVisible(next, 0, 0);  // and the column, if that is what scrolls
     }
 }
 
