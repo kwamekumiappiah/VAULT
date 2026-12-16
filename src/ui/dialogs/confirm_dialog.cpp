@@ -11,8 +11,7 @@ namespace vault::ui {
 
 ConfirmDialog::ConfirmDialog(const QString& title, const QString& message, const QString& confirmText,
                              QWidget* parent)
-    : QDialog(parent) {
-    makeDialogFrame(this);
+    : VaultDialog(parent) {
     setMaximumWidth(440);
 
     auto* heading = new QLabel(title, this);

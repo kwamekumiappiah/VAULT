@@ -244,7 +244,7 @@ void VaultScreen::addCategory() {
     if (vault_ == nullptr) {
         return;
     }
-    CategoryDialog dialog(CategoryDialog::Mode::Create, QString(), "folder",
+    CategoryDialog dialog(CategoryDialog::Mode::Create, QString(), "folder", 0,
                           [this](const std::string& name) {
                               return core::validate_category_name(name, vault_->categories);
                           },
@@ -262,6 +262,7 @@ void VaultScreen::renameCategory(qlonglong categoryId) {
     }
     CategoryDialog dialog(CategoryDialog::Mode::Edit, QString::fromStdString(category->name),
                           QString::fromStdString(category->icon),
+                          core::count_entries(vault_->entries).in_category(categoryId),
                           [this, categoryId](const std::string& name) {
                               return core::validate_category_name(name, vault_->categories, categoryId);
                           },

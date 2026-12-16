@@ -8,6 +8,9 @@ namespace vault::ui::motion {
 
 constexpr int kFast = 150;    // ms: small things (a chevron turning, a hover)
 constexpr int kNormal = 200;  // ms: moving or resizing parts of the layout
+constexpr int kEmphasis = 280;  // ms: something meant to be noticed (a dialog opening, a shake)
+constexpr int kShowpiece = 520; // ms: a small transformation worth watching (an icon taking itself apart
+                                //     and building the next one); rare, never blocks anything
 
 // Starts quickly, then slows into place: things feel responsive and settle gently.
 inline QEasingCurve easing() {

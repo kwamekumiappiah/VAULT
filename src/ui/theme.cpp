@@ -109,11 +109,27 @@ QLabel#dialogTitle     { font-size: @size-card; font-weight: @weight-card; }
 QLabel#fieldError      { color: @danger; font-size: @size-caption; font-weight: @weight-caption; }
 QFrame#previewCard     { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
 QFrame#previewCard QLabel { background: transparent; }
+QFrame#previewCard QLabel#countBadge { background-color: @bg-card; }  /* keeps its pill, as in the sidebar */
 QLabel#previewName     { font-weight: @weight-item; }
 QListWidget#iconList   { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; padding: 2px; }
 QListWidget#iconList::item { background-color: @bg-panel; border: 1px solid @border-subtle; border-radius: 9px; margin: 0; padding: 0; }
 QListWidget#iconList::item:hover:!selected { background-color: @bg-elevated; }
-QListWidget#iconList::item:selected { background-color: @bg-elevated; border: 1px solid @color-primary; }
+/* The grid's scrollbar sits as close to the icons as the frame does on the left. */
+QListWidget#iconList QScrollBar:vertical { width: 10px; margin: 2px 2px 2px 2px; }
+QListWidget#iconList::item:selected { background-color: @color-primary; border: 1px solid @color-cyan; }  /* white icon, cyan glow */
+/* Group chips above the icon grid: the current group is filled blue */
+QPushButton#groupChip          { background-color: @bg-panel; border: 1px solid @border-subtle; border-radius: 9px;
+                                 padding: 5px 8px; color: @text-secondary; outline: none;
+                                 font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#groupChip:hover:!checked { background-color: @bg-elevated; color: @text-primary; }
+QPushButton#groupChip:checked  { background-color: @color-primary; border-color: @color-primary; color: @text-primary; }
+QPushButton#groupChip:focus    { border-color: @color-cyan; }
+QPushButton#groupChip:disabled { background-color: transparent; color: @text-disabled; }
+/* The dialog's close button: like the window's, smaller */
+QToolButton#dialogClose        { background: transparent; border: none; border-radius: 6px; }
+QToolButton#dialogClose:hover  { background-color: @danger; }
+/* Preview rows look like sidebar rows, but never react to the mouse */
+QPushButton#previewRow         { background: transparent; border: none; border-radius: 10px; padding: 0; }
 QToolButton#pageButton { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 8px; }
 QToolButton#pageButton:hover    { background-color: @bg-elevated; }
 QToolButton#pageButton:disabled { background-color: transparent; border-color: transparent; }
