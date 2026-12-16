@@ -32,7 +32,8 @@ and its own branch from `main` (for example `m4-core-library`).
     and it's tested in `tests/`.
   - `src/ui/` is Qt Widgets. It only displays and calls the core.
 - **Dependencies:** Qt 6 (Widgets, Svg), libsodium, SQLite, and Lucide icons 1.92.0 (ISC/MIT, only the
-  icons used, in `resources/icons/` with `LICENSE`). Nothing else without asking. Tests use plain C++
+  icons used, in `resources/icons/` with `LICENSE`); fonts Inter 4.1 and JetBrains Mono 2.304 (SIL OFL 1.1,
+  in `resources/fonts/` with `OFL.txt`; see `docs/design/typography.md`). Nothing else without asking. Tests use plain C++
   `CHECK` macros run by CTest.
 
 ## Code structure

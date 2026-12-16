@@ -640,5 +640,13 @@
     <file>icons/wrench.svg</file>
     <file>icons/x.svg</file>
     <file>icons/zap.svg</file>
+    <file>fonts/inter/Inter-Regular.ttf</file>
+    <file>fonts/inter/Inter-Medium.ttf</file>
+    <file>fonts/inter/Inter-SemiBold.ttf</file>
+    <file>fonts/inter/Inter-Bold.ttf</file>
+    <file>fonts/inter/OFL.txt</file>
+    <file>fonts/jetbrains-mono/JetBrainsMono-Regular.ttf</file>
+    <file>fonts/jetbrains-mono/JetBrainsMono-Medium.ttf</file>
+    <file>fonts/jetbrains-mono/OFL.txt</file>
   </qresource>
 </RCC>

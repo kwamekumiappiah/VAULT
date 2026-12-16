@@ -62,6 +62,7 @@ add_executable(vault
   src/ui/app_window.h
   src/ui/app_window.cpp
   src/ui/palette.h
+  src/ui/typography.h
   src/ui/icons.h
   src/ui/icons.cpp
   src/ui/theme.h

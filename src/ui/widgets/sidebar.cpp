@@ -34,7 +34,7 @@ constexpr int kWidth = 270;
 constexpr int kRowHeight = 40;
 constexpr int kIconSize = 18;
 constexpr int kCategoryIndent = 20;
-constexpr int kBadgeHeight = 20;
+constexpr int kBadgeHeight = 24;
 
 // Re-applies the stylesheet after a property change (stylesheets read properties once).
 void repolish(QWidget* widget) {
@@ -178,13 +178,16 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     logo->setPixmap(iconPixmap("shield", QColor(palette::kColorPrimary), 48));
     logo->setAlignment(Qt::AlignCenter);
     auto* wordmark = new QLabel("VAULT", this);
-    wordmark->setFont(wordmarkFont(18));
+    wordmark->setFont(wordmarkFont(26));
     wordmark->setAlignment(Qt::AlignCenter);
     auto* tagline = new QLabel("Password Manager", this);
     tagline->setObjectName("subtitle");
     tagline->setAlignment(Qt::AlignCenter);
 
-    // --- Navigation (scrolls if the window is short) ---
+    // --- Navigation ---
+    // Only the category rows scroll (categoryScroll_). Everything else keeps its place,
+    // so "Create new category" and the pages below always stay just above the status card.
+    // As a safety net, the whole column scrolls if the window is too short for even that.
     auto* content = new QWidget;
     content->setObjectName("navContent");
     auto* nav = new QVBoxLayout(content);
@@ -229,7 +232,8 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     categoryHeader_ = header;
     nav->addWidget(header);
 
-    categoryBox_ = new QWidget(content);
+    categoryBox_ = new QWidget;
+    categoryBox_->setObjectName("navContent");
     categoryLayout_ = new QVBoxLayout(categoryBox_);
     categoryLayout_->setContentsMargins(0, 0, 0, 0);
     categoryLayout_->setSpacing(2);
@@ -239,8 +243,18 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     filters_->addButton(uncategorized_);
     categoryLayout_->addWidget(uncategorized_);
 
-    // Last row of the list: create a new category.
-    auto* newCategory = new QPushButton(categoryBox_);
+    categoryScroll_ = new QScrollArea(content);
+    categoryScroll_->setObjectName("navScroll");
+    categoryScroll_->setWidget(categoryBox_);
+    categoryScroll_->setWidgetResizable(true);
+    categoryScroll_->setFrameShape(QFrame::NoFrame);
+    categoryScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // Grows with its rows (up to updateCategoryHeight()'s maximum), then scrolls.
+    categoryScroll_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    nav->addWidget(categoryScroll_, 1);
+
+    // Below the list, never scrolled away: create a new category.
+    auto* newCategory = new QPushButton(content);
     newCategory->setObjectName("navAction");
     newCategory->setFixedHeight(kRowHeight);
     newCategory->setCursor(Qt::PointingHandCursor);
@@ -249,8 +263,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     newRow.icon->setPixmap(iconPixmap("plus", QColor(palette::kColorSky), kIconSize));
     newRow.text->setObjectName("navActionText");
     newCategory_ = newCategory;
-    categoryLayout_->addWidget(newCategory);
-    nav->addWidget(categoryBox_);
+    nav->addWidget(newCategory);
 
     auto* divider = new QFrame(content);
     divider->setObjectName("divider");
@@ -274,7 +287,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
         item->setToolTip(page.tooltip);
         nav->addWidget(item);
     }
-    nav->addStretch();
+    nav->addStretch(0);  // spare space goes here once the category list shows every row
 
     auto* scroll = new QScrollArea(this);
     scroll->setObjectName("navScroll");
@@ -337,8 +350,11 @@ void Sidebar::setData(const std::vector<core::Category>& categories, const core:
             showCategoryMenu(item, id, menuButton->geometry().bottomLeft());
         });
         filters_->addButton(item);
-        // Insert before the last two rows: Uncategorized and "Create new category".
-        categoryLayout_->insertWidget(categoryLayout_->count() - 2, item);
+        // Insert before the last row, Uncategorized.
+        categoryLayout_->insertWidget(categoryLayout_->count() - 1, item);
+        // Show it now: a row added to a sidebar that's already on screen starts hidden and
+        // Qt would only show it later, after updateCategoryHeight() has measured the list.
+        item->show();
         categoryItems_.emplace_back(item, id);
     }
 
@@ -346,8 +362,24 @@ void Sidebar::setData(const std::vector<core::Category>& categories, const core:
     favorites_->setCount(counts.favorites);
     uncategorized_->setCount(counts.uncategorized);
     uncategorized_->setVisible(counts.uncategorized > 0);
+    updateCategoryHeight();
 
     checkRowFor(wanted);  // keeps the selection if that row still exists
+    // Scroll the selected category into view (e.g. one far down the list).
+    for (const auto& [item, id] : categoryItems_) {
+        if (item->isChecked()) {
+            categoryScroll_->ensureWidgetVisible(item, 0, 0);
+        }
+    }
+}
+
+void Sidebar::updateCategoryHeight() {
+    // The list may grow to exactly its rows' height (no empty space inside it), and may
+    // shrink to two rows when the window is short; between those it scrolls.
+    categoryLayout_->activate();
+    const int rows = categoryLayout_->sizeHint().height();
+    categoryScroll_->setMaximumHeight(rows);
+    categoryScroll_->setMinimumHeight(std::min(rows, 2 * kRowHeight + 2));
 }
 
 void Sidebar::selectAllItems() {
@@ -367,6 +399,7 @@ void Sidebar::clear() {
     favorites_->clearCount();
     uncategorized_->clearCount();
     uncategorized_->hide();
+    updateCategoryHeight();
     checkRowFor({});
 }
 
@@ -433,7 +466,8 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
 
 void Sidebar::setCategoriesExpanded(bool expanded) {
     categoriesExpanded_ = expanded;
-    categoryBox_->setVisible(expanded);
+    categoryScroll_->setVisible(expanded);
+    newCategory_->setVisible(expanded);
     chevron_->setPixmap(iconPixmap(expanded ? "chevron-down" : "chevron-right",
                                    QColor(palette::kTextMuted), 16));
 }
@@ -481,7 +515,11 @@ void Sidebar::moveFocus(QWidget* from, int step) {
     }
     const auto index = static_cast<int>(it - rows.begin()) + step;
     if (index >= 0 && index < static_cast<int>(rows.size())) {
-        rows[static_cast<std::size_t>(index)]->setFocus(Qt::TabFocusReason);  // shows the focus frame
+        QWidget* next = rows[static_cast<std::size_t>(index)];
+        next->setFocus(Qt::TabFocusReason);  // shows the focus frame
+        if (categoryBox_->isAncestorOf(next)) {
+            categoryScroll_->ensureWidgetVisible(next, 0, 0);  // arrow keys scroll the list along
+        }
     }
 }
 

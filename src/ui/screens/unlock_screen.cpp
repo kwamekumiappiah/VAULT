@@ -23,7 +23,7 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     logo->setAlignment(Qt::AlignCenter);
 
     auto* wordmark = new QLabel("VAULT", card);
-    wordmark->setFont(wordmarkFont(22));
+    wordmark->setFont(wordmarkFont(32));
     wordmark->setAlignment(Qt::AlignCenter);
 
     auto* tagline = new QLabel("Password Manager", card);

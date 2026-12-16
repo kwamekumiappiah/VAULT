@@ -10,6 +10,7 @@
 class QButtonGroup;
 class QLabel;
 class QTime;
+class QScrollArea;
 class QVBoxLayout;
 
 namespace vault::ui {
@@ -68,6 +69,7 @@ private:
     void removeCategoryItems();
     void showCategoryMenu(NavItem* item, qlonglong categoryId, const QPoint& pos);
     void moveFocus(QWidget* from, int step);  // Up/Down between rows
+    void updateCategoryHeight();              // the category list's scroll area fits its rows
 
     QButtonGroup* filters_ = nullptr;
     NavItem* allItems_ = nullptr;
@@ -76,7 +78,8 @@ private:
     QWidget* categoryHeader_ = nullptr;
     QWidget* newCategory_ = nullptr;  // the "Create new category" row
     QLabel* chevron_ = nullptr;
-    QWidget* categoryBox_ = nullptr;  // holds the category rows; hidden when collapsed
+    QWidget* categoryBox_ = nullptr;  // holds the category rows (inside categoryScroll_)
+    QScrollArea* categoryScroll_ = nullptr;  // only the category rows scroll; hidden when collapsed
     QVBoxLayout* categoryLayout_ = nullptr;
     StatusCard* status_ = nullptr;
     std::vector<std::pair<NavItem*, qlonglong>> categoryItems_;

@@ -1,6 +1,8 @@
 #include "ui/theme.h"
 
 #include <QApplication>
+#include <QFont>
+#include <QFontDatabase>
 #include <QStringList>
 #include <iostream>
 #include <string>
@@ -9,35 +11,39 @@
 
 #include "core/text_template.h"
 #include "ui/palette.h"
+#include "ui/typography.h"
 
 namespace vault::ui {
 
 namespace {
 
-// The stylesheet, written with "@name" placeholders from docs/design/palette.md.
-// applyTheme() fills them in from palette.h. No hex colours here.
+// The stylesheet, written with "@name" placeholders: colours from docs/design/palette.md
+// (palette.h) and type from docs/design/typography.md (typography.h: @size-*, @weight-*,
+// @font-mono). applyTheme() fills them in. No hex colours or font sizes written here.
 const char* const kStyleTemplate = R"(
 QMainWindow#appWindow, QWidget#appRoot { background-color: @bg-main; }
 QWidget  { color: @text-primary; }
 /* Tooltips and menus: Windows rounds them and draws their outline (see native_window.cpp). */
-QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; padding: 2px 6px; font-size: 9pt; }
+QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; padding: 2px 6px;
+           font-size: @size-caption; font-weight: @weight-caption; }
 
 /* Title bar */
 QWidget#titleBar          { background-color: @bg-deep; border-bottom: 1px solid @border-subtle; }
-QLineEdit#globalSearch    { background-color: @bg-secondary; border-radius: 10px; padding: 7px 10px; }
+QLineEdit#globalSearch    { background-color: @bg-secondary; border-radius: 10px; padding: 8px 12px;
+                            font-size: @size-subtitle; font-weight: @weight-subtitle; }
 QToolButton#windowButton, QToolButton#closeButton { background: transparent; border: none; border-radius: 6px; }
 QToolButton#windowButton:hover, QToolButton#windowButton[hovered="true"] { background-color: @bg-elevated; }
 QToolButton#closeButton:hover  { background-color: @danger; }
 
 /* Text */
-QLabel#hint          { color: @text-muted; }
-QLabel#subtitle      { color: @text-secondary; }
-QLabel#pageTitle     { font-size: 22pt; font-weight: 700; }
-QLabel#pageSubtitle  { color: @text-secondary; font-size: 11pt; }
-QLabel#cardTitle     { font-size: 12pt; font-weight: 600; }
-QLabel#detailTitle   { font-size: 18pt; font-weight: 600; }
-QLabel#fieldName     { color: @text-muted; }
-QLabel#passwordValue { font-family: "Consolas", monospace; }
+QLabel#hint          { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#subtitle      { color: @text-secondary; font-size: @size-subtitle; font-weight: @weight-subtitle; }
+QLabel#pageTitle     { font-size: @size-title; font-weight: @weight-title; }
+QLabel#pageSubtitle  { color: @text-secondary; font-size: @size-lead; font-weight: @weight-lead; }
+QLabel#cardTitle     { font-size: @size-card; font-weight: @weight-card; }
+QLabel#detailTitle   { font-size: @size-section; font-weight: @weight-section; }
+QLabel#fieldName     { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#passwordValue { font-family: @font-mono; font-size: @size-body; }
 
 /* Panels and cards */
 QWidget#sidebarPanel { background-color: @bg-deep; border-right: 1px solid @border-subtle; }
@@ -50,24 +56,26 @@ QFrame#card          { background-color: @bg-panel; border: 1px solid @border-de
 QScrollArea#navScroll, QWidget#navContent { background: transparent; border: none; }
 QPushButton#navItem, QPushButton#navHeader { background: transparent; border: none; border-radius: 10px; padding: 0; }
 QPushButton#navItem:hover, QPushButton#navHeader:hover { background-color: @bg-secondary; }
-QPushButton#navItem:checked  { background-color: @bg-elevated; }
+QPushButton#navItem:checked  { background-color: @color-deep-blue; }  /* selected navigation: blue */
 QPushButton#navItem:disabled { background: transparent; }
 QPushButton#navItem:focus:!checked, QPushButton#navHeader:focus { border: 1px solid @border-default; }
 QPushButton#navPage          { background-color: @color-primary; border: none; border-radius: 12px; padding: 0; }
-QLabel#navText               { color: @text-secondary; }
+QLabel#navText               { color: @text-primary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#navText[active="true"] { color: @text-primary; }
 QLabel#navText:disabled      { color: @text-disabled; }
-QLabel#navPageText           { color: @text-primary; font-weight: 600; }
-QLabel#countBadge            { background-color: @bg-elevated; color: @text-secondary; border-radius: 10px;
-                               padding: 0 8px; font-size: 9pt; min-width: 12px; }
-QLabel#countBadge[active="true"] { background-color: @color-deep-blue; color: @text-primary; }
+QLabel#navPageText           { color: @text-primary; font-size: @size-nav; font-weight: @weight-item; }
+QLabel#countBadge            { background-color: @bg-elevated; color: @text-primary; border-radius: 8px;
+                               padding: 0 8px; min-width: 12px;
+                               font-size: @size-label; font-weight: @weight-label; }
+QLabel#countBadge[active="true"] { background-color: @color-primary; color: @text-primary; }
 QFrame#divider               { background-color: @border-subtle; border: none; }
 
 /* Sidebar status card */
 QFrame#statusCard         { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 QFrame#statusCard QLabel  { background: transparent; }
-QLabel#statusTitle        { font-size: 11pt; font-weight: 600; }
-QLabel#shortcutHint       { color: @text-muted; font-size: 9pt; }
+QLabel#statusTitle        { font-size: @size-body; font-weight: @weight-body; }
+QFrame#statusCard QLabel#hint { font-size: @size-caption; font-weight: @weight-caption; color: @text-secondary; }
+QLabel#shortcutHint       { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QPushButton#lockButton    { padding: 0; }
 QToolButton#powerButton   { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 10px; }
 QToolButton#powerButton:hover { background-color: @bg-card; }
@@ -75,23 +83,23 @@ QToolButton#powerButton:hover { background-color: @bg-card; }
 QPushButton#navAction            { background: transparent; border: none; border-radius: 10px; padding: 0; }
 QPushButton#navAction:hover      { background-color: @bg-secondary; }
 QPushButton#navAction:focus      { border: 1px solid @border-default; }
-QLabel#navActionText             { color: @color-sky; }
+QLabel#navActionText             { color: @color-sky; font-size: @size-nav; font-weight: @weight-nav; }
 QToolButton#rowMenuButton        { background-color: @bg-card; border: none; border-radius: 6px; }
 QToolButton#rowMenuButton:hover  { background-color: @color-deep-blue; }
 
 /* Menus */
 QMenu                  { background-color: @bg-elevated; border: none; padding: 6px; }
-QMenu::item            { padding: 7px 20px 7px 10px; border-radius: 6px; color: @text-primary; }
+QMenu::item            { padding: 8px 20px 8px 12px; border-radius: 6px; color: @text-primary; }
 QMenu::item:selected   { background-color: @bg-card; }
 QMenu::icon            { padding-left: 6px; }
 
 /* Dialogs */
 QDialog#vaultDialog    { background-color: @bg-panel; }
-QLabel#dialogTitle     { font-size: 14pt; font-weight: 600; }
-QLabel#fieldError      { color: @danger; }
+QLabel#dialogTitle     { font-size: @size-card; font-weight: @weight-card; }
+QLabel#fieldError      { color: @danger; font-size: @size-caption; font-weight: @weight-caption; }
 QFrame#previewCard     { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
 QFrame#previewCard QLabel { background: transparent; }
-QLabel#previewName     { font-weight: 600; }
+QLabel#previewName     { font-weight: @weight-item; }
 QListWidget#iconList   { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; padding: 2px; }
 QListWidget#iconList::item { background-color: @bg-panel; border: 1px solid @border-subtle; border-radius: 9px; margin: 0; padding: 0; }
 QListWidget#iconList::item:hover:!selected { background-color: @bg-elevated; }
@@ -99,28 +107,30 @@ QListWidget#iconList::item:selected { background-color: @bg-elevated; border: 1p
 QToolButton#pageButton { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 8px; }
 QToolButton#pageButton:hover    { background-color: @bg-elevated; }
 QToolButton#pageButton:disabled { background-color: transparent; border-color: transparent; }
-QLabel#pageTitleLabel  { color: @text-secondary; font-size: 9pt; font-weight: 600; }
-QPushButton#dangerButton       { background-color: @danger; border: none; color: @text-primary; font-weight: 600; }
+QLabel#pageTitleLabel  { color: @text-secondary; font-size: @size-label; font-weight: @weight-label; }
+QPushButton#dangerButton       { background-color: @danger; border: none; color: @text-primary; }
 QPushButton#dangerButton:hover { background-color: @danger; border: 1px solid @text-primary; }
 
 /* Inputs */
 QLineEdit       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
-                  padding: 8px 10px; selection-background-color: @color-primary; }
-QLineEdit:focus { border-color: @color-primary; }
+                  padding: 8px 12px; selection-background-color: @color-primary;
+                  font-size: @size-body; font-weight: 400; }
+/* Focused: cyan border on a slightly lifted surface (Qt stylesheets have no glow; R4 adds real glows). */
+QLineEdit:focus { border-color: @color-cyan; background-color: @bg-panel; }
 
 /* Buttons */
-QPushButton          { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 10px;
-                       padding: 8px 16px; }
+QPushButton          { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 9px;
+                       padding: 8px 16px; font-size: @size-label; font-weight: @weight-label; }
 QPushButton:hover    { background-color: @bg-card; }
 QPushButton:disabled { color: @text-disabled; }
-QPushButton#primaryButton          { background-color: @color-primary; border: none; color: @text-primary; font-weight: 600; }
+QPushButton#primaryButton          { background-color: @color-primary; border: none; color: @text-primary; }
 QPushButton#primaryButton:hover    { background-color: @color-blue; }
 QPushButton#primaryButton:disabled { background-color: @bg-elevated; color: @text-disabled; }
-QPushButton#smallButton            { padding: 4px 10px; font-size: 9pt; border-radius: 8px; }
+QPushButton#smallButton            { padding: 4px 12px; border-radius: 8px; }
 
 /* Lists */
 QListView, QListWidget             { background: transparent; border: none; outline: 0; }
-QListView::item, QListWidget::item { padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; }
+QListView::item, QListWidget::item { padding: 8px 12px; border-radius: 10px; border: 1px solid transparent; }
 QListView::item:hover:!selected, QListWidget::item:hover:!selected { background-color: @bg-elevated; }
 QListView::item:selected, QListWidget::item:selected {
     background-color: @bg-elevated; border: 1px solid @color-primary; color: @text-primary; }
@@ -137,33 +147,64 @@ QFrame#toast        { background-color: @bg-elevated; border: 1px solid @border-
 QFrame#toast QLabel { background: transparent; }
 )";
 
+// The bundled fonts (resources/fonts, SIL Open Font License 1.1), loaded into this app
+// only; nothing is installed on Windows. If one fails, Qt falls back to a system font.
+void loadFonts() {
+    const char* const files[] = {
+        ":/fonts/inter/Inter-Regular.ttf",          ":/fonts/inter/Inter-Medium.ttf",
+        ":/fonts/inter/Inter-SemiBold.ttf",         ":/fonts/inter/Inter-Bold.ttf",
+        ":/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf",
+        ":/fonts/jetbrains-mono/JetBrainsMono-Medium.ttf",
+    };
+    for (const char* file : files) {
+        if (QFontDatabase::addApplicationFont(file) < 0) {
+            std::cerr << "VAULT: could not load font " << file << '\n';
+        }
+    }
+}
+
 }  // namespace
 
 void applyTheme(QApplication& app) {
     app.setStyle("Fusion");
+    loadFonts();
 
-    // Segoe UI Variable ships with Windows 11; Segoe UI is the fallback on older systems.
-    QFont font;
-    font.setFamilies({"Segoe UI Variable Text", "Segoe UI"});
-    font.setPointSizeF(10);
+    // Inter at body size is the default for every widget; the stylesheet sets the other levels.
+    QFont font(type::kFamilyUi);
+    font.setPixelSize(type::kBody.px);
+    font.setWeight(QFont::Weight(type::kBody.weight));
+    // Smooth, unhinted text (like the design) instead of snapping letters to the pixel
+    // grid, which makes Inter look thinner and tighter on Windows.
+    font.setHintingPreference(QFont::PreferNoHinting);
     app.setFont(font);
 
-    std::vector<std::pair<std::string, std::string>> colours;
+    std::vector<std::pair<std::string, std::string>> values;
     for (const auto& swatch : palette::kAll) {
-        colours.emplace_back(swatch.name, swatch.hex);
+        values.emplace_back(swatch.name, swatch.hex);
     }
-    const core::TemplateResult result = core::fill_template(kStyleTemplate, colours);
+    for (const type::Level& level : type::kAll) {
+        values.emplace_back(std::string("size-") + level.name, std::to_string(level.px) + "px");
+        values.emplace_back(std::string("weight-") + level.name, std::to_string(level.weight));
+    }
+    values.emplace_back("font-mono", std::string("\"") + type::kFamilyMono + "\"");
+    const core::TemplateResult result = core::fill_template(kStyleTemplate, values);
     for (const std::string& name : result.unknown) {
-        std::cerr << "VAULT: stylesheet uses unknown colour @" << name << '\n';
+        std::cerr << "VAULT: stylesheet uses unknown name @" << name << '\n';
     }
     app.setStyleSheet(QString::fromStdString(result.text));
 }
 
-QFont wordmarkFont(int pointSize) {
+QFont wordmarkFont(int pixelSize) {
     QFont font = QApplication::font();
-    font.setPointSize(pointSize);
+    font.setPixelSize(pixelSize);
     font.setWeight(QFont::Bold);
-    font.setLetterSpacing(QFont::AbsoluteSpacing, pointSize * 0.45);
+    font.setLetterSpacing(QFont::AbsoluteSpacing, pixelSize * 0.47);  // measured from the reference
+    return font;
+}
+
+QFont monoFont() {
+    QFont font(type::kFamilyMono);
+    font.setPixelSize(type::kBody.px);
     return font;
 }
 

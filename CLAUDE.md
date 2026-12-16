@@ -4,7 +4,8 @@ Local-first Windows password manager in C++17.
 Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
 Current state: Redesign R2 (R1 look + full sidebar: favorites, user-managed categories with counts, status card;
 M7 features on TEMPORARY demo data; Unlock is still a TEMPORARY placeholder). Roadmap: `docs/roadmap.md`.
-Dependencies: Qt 6 (Widgets, Svg), libsodium, SQLite; Lucide icons 1.92.0 (ISC) in `resources/icons/`.
+Dependencies: Qt 6 (Widgets, Svg), libsodium, SQLite; Lucide icons 1.92.0 (ISC) in `resources/icons/`;
+fonts Inter 4.1 + JetBrains Mono 2.304 (SIL OFL 1.1) in `resources/fonts/`.
 
 ## Environment
 - Windows 11, MSYS2 UCRT64 toolchain: g++, CMake, Ninja (in `C:\msys64\ucrt64\bin`).
@@ -41,6 +42,8 @@ Dependencies: Qt 6 (Widgets, Svg), libsodium, SQLite; Lucide icons 1.92.0 (ISC) 
   VAULT uses. Look at them (start with `vault-main.png`) before any UI/UX change and match them closely.
 - Colour palette: `docs/design/palette.md` is the source of truth. Read it before any UI/UX change.
 - Use only palette colours, by their palette names; no other hex values in `src/ui/`.
+- Typography and component style: `docs/design/typography.md` (Inter + JetBrains Mono, the type scale).
+  Use its levels by name (`@size-*`, `@weight-*` from `typography.h`); no font sizes written in `src/ui/`.
 
 ## Code conventions
 - C++17, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`).
