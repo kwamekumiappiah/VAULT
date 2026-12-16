@@ -1,6 +1,15 @@
 #include "ui/screens/vault_screen.h"
 
 #include <QActionGroup>
+#include <QHash>
+#include <QToolTip>
+#include <QTimer>
+#include <QStyleOptionViewItem>
+#include <QScrollBar>
+#include <QPropertyAnimation>
+#include <QPainter>
+#include <QMouseEvent>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QColor>
 #include <QDateTime>
@@ -37,6 +46,7 @@
 #include "ui/dialogs/confirm_dialog.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
+#include "ui/motion.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
@@ -139,19 +149,27 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
             pill->addWidget(label);
         }
         parts.button->setFixedHeight(38);
-        // The chosen tab glows (a soft blue shadow all round); switched on in refreshListTabs().
-        auto* glow = new QGraphicsDropShadowEffect(parts.button);
-        glow->setColor(QColor(palette::kColorPrimary));
-        glow->setBlurRadius(18);
-        glow->setOffset(0, 0);
-        glow->setEnabled(false);
-        parts.button->setGraphicsEffect(glow);
         listTabs_->addButton(parts.button, i);
         tabRow->addWidget(parts.button);
         listTabParts_.push_back(parts);
     }
     listTabs_->button(0)->setChecked(true);
     tabRow->addStretch();
+    // The chosen tab's blue pill is one widget behind the tabs that slides to the chosen tab
+    // (the tabs themselves stay see-through when chosen). Its glow travels with it.
+    tabHighlight_ = new QWidget(tabBar);
+    tabHighlight_->setObjectName("tabHighlight");
+    tabHighlight_->setAttribute(Qt::WA_StyledBackground);
+    tabHighlight_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto* tabGlow = new QGraphicsDropShadowEffect(tabHighlight_);
+    tabGlow->setColor(QColor(palette::kColorPrimary));
+    tabGlow->setBlurRadius(18);
+    tabGlow->setOffset(0, 0);
+    tabHighlight_->setGraphicsEffect(tabGlow);
+    tabHighlight_->lower();
+    tabSlide_ = new QPropertyAnimation(tabHighlight_, "geometry", this);
+    tabSlide_->setDuration(motion::kNormal);
+    tabSlide_->setEasingCurve(motion::easing());
 
     sortButton_ = new QToolButton(listCard);
     sortButton_->setObjectName("listTool");
@@ -163,25 +181,27 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     auto* sortMenu = new QMenu(sortButton_);
     auto* sortGroup = new QActionGroup(sortMenu);
     struct SortSpec { const char* text; core::SortOrder order; };
-    const SortSpec sorts[] = {{"Name (A to Z)", core::SortOrder::NameAscending},
+    const SortSpec sorts[] = {{"My order", core::SortOrder::Custom},
+                              {"Name (A to Z)", core::SortOrder::NameAscending},
                               {"Name (Z to A)", core::SortOrder::NameDescending},
                               {"Recently updated", core::SortOrder::RecentlyUpdated},
                               {"Recently added", core::SortOrder::RecentlyAdded}};
     for (const SortSpec& spec : sorts) {
         QAction* action = sortMenu->addAction(spec.text);
         action->setCheckable(true);
-        action->setChecked(spec.order == sort_);
         sortGroup->addAction(action);
+        sortActions_.push_back(action);
         const core::SortOrder order = spec.order;
-        const QString text = spec.text;
-        connect(action, &QAction::triggered, this, [this, order, text] {
-            sort_ = order;
-            sortButton_->setToolTip("Sort: " + text);
+        connect(action, &QAction::triggered, this, [this, order] {
+            setSortOrder(order);
             applyFilter();
         });
+        if (spec.order == core::SortOrder::Custom) {
+            sortMenu->addSeparator();  // your own order, then the automatic ones
+        }
     }
     sortButton_->setMenu(sortMenu);
-    sortButton_->setToolTip("Sort: Name (A to Z)");
+    setSortOrder(sort_);
     tabRow->addWidget(sortButton_);
 
     search_ = new QLineEdit(listCard);
@@ -231,7 +251,11 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     // The scrollbar floats in the card's right padding, beside the rows (never over them).
     new OverlayScrollBar(list_, listCard);
     auto* rowDelegate = new EntryRowDelegate(list_);
+    rowDelegate_ = rowDelegate;
     list_->setItemDelegate(rowDelegate);
+    dragScroll_ = new QTimer(this);
+    dragScroll_->setInterval(16);
+    connect(dragScroll_, &QTimer::timeout, this, [this] { updateDrag(lastDragPos_); });
     auto* holderLayout = new QVBoxLayout(listHolder_);
     holderLayout->setContentsMargins(0, 0, 0, 0);
     holderLayout->addWidget(list_);
@@ -267,7 +291,10 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(listTabs_, &QButtonGroup::idClicked, this, [this](int id) {
         tab_ = id == 1 ? core::ListTab::Favorites : id == 2 ? core::ListTab::Recent : core::ListTab::All;
         sortButton_->setEnabled(tab_ != core::ListTab::Recent);  // Recent is always newest first
-        refreshListTabs();
+        const QRect pillWas = tabHighlight_->geometry();
+        refreshListTabs();  // may re-fit the tabs (and place the pill at once)
+        tabHighlight_->setGeometry(pillWas);
+        moveTabHighlight(true);
         applyFilter();
     });
     refreshListTabs();
@@ -620,7 +647,37 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
     copyUser->setEnabled(!entry->username.empty());
     copyPass->setEnabled(!entry->password.empty());
     open->setEnabled(core::is_openable_web_url(entry->url));
+    menu.addSeparator();
+    const int row = model_->rowOf(entryId);
+    const int rows = model_->rowCount();
+    QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), "Move up");
+    QAction* down = menu.addAction(icon("arrow-down", QColor(palette::kTextSecondary), 16), "Move down");
+    QAction* top = menu.addAction(icon("arrow-up-to-line", QColor(palette::kTextSecondary), 16), "Move to top");
+    QAction* bottom = menu.addAction(icon("arrow-down-to-line", QColor(palette::kTextSecondary), 16), "Move to bottom");
+    up->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Up));  // shown as a hint; the list handles the keys
+    down->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Down));
+    QString why;
+    const bool movable = canRearrange(&why);
+    up->setEnabled(movable && row > 0);
+    top->setEnabled(movable && row > 0);
+    down->setEnabled(movable && row >= 0 && row < rows - 1);
+    bottom->setEnabled(movable && row >= 0 && row < rows - 1);
+    if (!movable) {
+        menu.setToolTipsVisible(true);
+        for (QAction* move : {up, down, top, bottom}) {
+            move->setToolTip(why);
+        }
+    }
     QAction* chosen = menu.exec(globalPos);  // waits until the menu closes
+    if (chosen == up) {
+        moveToGap(entryId, row - 1);
+    } else if (chosen == down) {
+        moveToGap(entryId, row + 2);
+    } else if (chosen == top) {
+        moveToGap(entryId, 0);
+    } else if (chosen == bottom) {
+        moveToGap(entryId, rows);
+    }
     if (chosen == copyUser) {
         copyField(entryId, "username");
     } else if (chosen == copyPass) {
@@ -688,6 +745,28 @@ void VaultScreen::refreshVault() {
 
 bool VaultScreen::handleListKey(QKeyEvent* event) {
     const int rows = model_->rowCount();
+    if (dragging_ && event->key() == Qt::Key_Escape) {
+        finishDrag(false);  // cancel: the row slides back
+        return true;
+    }
+    if (event->modifiers() == Qt::AltModifier && (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)) {
+        // Alt+Up / Alt+Down: move the item under the cursor one place.
+        const QModelIndex current = list_->currentIndex();
+        QString why;
+        if (!current.isValid()) {
+            return true;
+        }
+        if (!canRearrange(&why)) {
+            QToolTip::showText(list_->viewport()->mapToGlobal(list_->visualRect(current).center()), why, list_);
+            return true;
+        }
+        const int row = current.row();
+        const int gap = event->key() == Qt::Key_Up ? row - 1 : row + 2;
+        if (gap >= 0 && gap <= rows) {
+            moveToGap(model_->index(row).data(EntryListModel::IdRole).toLongLong(), gap);
+        }
+        return true;
+    }
     if (rows == 0 || event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) {
         return false;
     }
@@ -728,9 +807,31 @@ void VaultScreen::refreshListTabs() {
             label->style()->unpolish(label);
             label->style()->polish(label);
         }
-        parts.button->graphicsEffect()->setEnabled(active);
     }
     fitListTabs();  // the chosen tab may have changed which tabs show their names
+}
+
+void VaultScreen::moveTabHighlight(bool animate) {
+    QAbstractButton* tab = listTabs_->checkedButton();
+    if (tab == nullptr || tabHighlight_ == nullptr) {
+        return;
+    }
+    const QRect target = tab->geometry();
+    if (!animate && tabSlide_->state() == QAbstractAnimation::Running) {
+        tabSlide_->setEndValue(target);  // the tabs were re-fitted mid-slide: aim at the new place
+        return;
+    }
+    if (animate && motion::enabled() && isVisible() && tabHighlight_->isVisible() && !tabHighlight_->geometry().isEmpty()) {
+        tabSlide_->stop();
+        tabSlide_->setStartValue(tabHighlight_->geometry());
+        tabSlide_->setEndValue(target);
+        tabSlide_->start();
+    } else {
+        tabSlide_->stop();
+        tabHighlight_->setGeometry(target);
+    }
+    tabHighlight_->show();
+    tabHighlight_->lower();
 }
 
 void VaultScreen::fitListTabs() {
@@ -758,9 +859,11 @@ void VaultScreen::fitListTabs() {
             total += width;
         }
         if (total <= available) {
-            return;
+            break;
         }
     }
+    listTabBar_->layout()->activate();  // tabs at their new sizes before the pill follows
+    moveTabHighlight(false);
 }
 
 void VaultScreen::placeSearchExtras() {
@@ -781,6 +884,178 @@ void VaultScreen::fitListToWholeRows() {
     list_->setFixedHeight(std::max(row, (space / row) * row));
 }
 
+bool VaultScreen::canRearrange(QString* why) const {
+    if (vault_ == nullptr || tab_ == core::ListTab::Recent) {
+        if (why != nullptr) {
+            *why = "Recent is always newest first, so it can't be rearranged.";
+        }
+        return false;
+    }
+    return model_->rowCount() > 1;
+}
+
+void VaultScreen::setSortOrder(core::SortOrder order) {
+    sort_ = order;
+    const int index = static_cast<int>(order);
+    if (index >= 0 && index < sortActions_.size()) {
+        sortActions_[index]->setChecked(true);
+        sortButton_->setToolTip("Sort: " + sortActions_[index]->text());
+    }
+}
+
+bool VaultScreen::moveToGap(qlonglong id, int gap, std::optional<QPoint> from) {
+    const int fromRow = model_->rowOf(id);
+    const int rows = model_->rowCount();
+    if (vault_ == nullptr || fromRow < 0 || gap < 0 || gap > rows || gap == fromRow || gap == fromRow + 1
+        || !canRearrange()) {
+        return false;
+    }
+    // The neighbour it lands next to, in the list as shown.
+    const bool after = gap > fromRow;
+    const core::Entry* neighbour = model_->entryAt(after ? gap - 1 : gap);
+    if (neighbour == nullptr) {
+        return false;
+    }
+    const std::int64_t neighbourId = neighbour->id;
+
+    // Where every row is now (in list coordinates, so scrolling can't confuse them), and a
+    // picture of the moved row, before anything changes.
+    QScrollBar* bar = list_->verticalScrollBar();
+    QHash<qlonglong, int> oldY;
+    for (int row = 0; row < rows; ++row) {
+        oldY.insert(model_->index(row).data(EntryListModel::IdRole).toLongLong(),
+                    list_->visualRect(model_->index(row)).top() + bar->value());
+    }
+    QStyleOptionViewItem option;
+    option.initFrom(list_);
+    option.rect = list_->visualRect(model_->index(fromRow));
+    if (list_->selectionModel()->isSelected(model_->index(fromRow))) {
+        option.state |= QStyle::State_Selected;
+    }
+    rowDelegate_->setDraggedRow(0);
+    const QPixmap picture = rowDelegate_->rowPicture(option, model_->index(fromRow));
+
+    // Another sort: what you see becomes "My order" first, so nothing jumps.
+    if (sort_ != core::SortOrder::Custom) {
+        core::adopt_order(vault_->entries, sort_);
+        setSortOrder(core::SortOrder::Custom);
+        model_->setView(currentFilter(), tab_, sort_);
+    }
+    if (!core::move_entry(vault_->entries, id, neighbourId, after)) {
+        return false;
+    }
+    reloadEntries();
+    const QModelIndex moved = model_->index(model_->rowOf(id));
+    list_->scrollTo(moved);
+    list_->selectionModel()->setCurrentIndex(moved, QItemSelectionModel::NoUpdate);  // the cursor stays on it
+
+    // Slide: every row starts where it was and glides to its new place; the moved row's
+    // picture travels on top.
+    QHash<qlonglong, qreal> offsets;
+    for (int row = 0; row < model_->rowCount(); ++row) {
+        const qlonglong rowId = model_->index(row).data(EntryListModel::IdRole).toLongLong();
+        if (rowId == id || !oldY.contains(rowId)) {
+            continue;
+        }
+        const int was = oldY.value(rowId) - bar->value();
+        const int now = list_->visualRect(model_->index(row)).top();
+        if (was != now) {
+            offsets.insert(rowId, was - now);
+        }
+    }
+    const QPoint start = from ? *from : QPoint(option.rect.left(), oldY.value(id) - bar->value());
+    rowDelegate_->startSlide(offsets, id, picture, start, list_->visualRect(moved).topLeft());
+    return true;
+}
+
+void VaultScreen::startDrag() {
+    const int row = model_->rowOf(pressId_);
+    if (row < 0) {
+        return;
+    }
+    dragging_ = true;
+    const QModelIndex index = model_->index(row);
+    const QRect rect = list_->visualRect(index);
+    QStyleOptionViewItem option;
+    option.initFrom(list_);
+    option.rect = rect;
+    option.state |= QStyle::State_Selected;  // the picked-up row is the chosen one
+    dragGhost_ = new QLabel(list_->viewport());
+    dragGhost_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    dragGhost_->setPixmap(rowDelegate_->rowPicture(option, index));  // solid: rows mustn't show through
+    dragGhost_->setGeometry(rect);
+    dragGhost_->show();
+    dragGhost_->raise();
+    dragGrabY_ = pressPos_.y() - rect.top();
+    rowDelegate_->setDraggedRow(pressId_);
+    list_->viewport()->setCursor(Qt::ClosedHandCursor);
+    dragScroll_->start();
+}
+
+void VaultScreen::updateDrag(const QPoint& pos) {
+    if (!dragging_ || dragGhost_ == nullptr) {
+        return;
+    }
+    lastDragPos_ = pos;
+    QWidget* viewport = list_->viewport();
+    const int height = viewport->height();
+    const int rowHeight = dragGhost_->height();
+
+    // Near (or past) the top or bottom edge: scroll, faster the further out the mouse is.
+    constexpr int kEdge = 40;
+    int speed = 0;
+    if (pos.y() < kEdge) {
+        speed = -std::min(24, 2 + (kEdge - pos.y()) / 3);
+    } else if (pos.y() > height - kEdge) {
+        speed = std::min(24, 2 + (pos.y() - (height - kEdge)) / 3);
+    }
+    if (speed != 0) {
+        list_->verticalScrollBar()->setValue(list_->verticalScrollBar()->value() + speed);
+    }
+
+    // The picture follows the mouse up and down (it stays in its column).
+    const int y = std::clamp(pos.y() - dragGrabY_, -rowHeight / 2, height - rowHeight / 2);
+    dragGhost_->move(dragGhost_->x(), y);
+
+    // The gap it would drop into: above or below the row under its middle.
+    const int middle = std::clamp(y + rowHeight / 2, 0, height - 1);
+    const QModelIndex under = list_->indexAt(QPoint(viewport->width() / 2, middle));
+    const int rows = model_->rowCount();
+    int gap = rows;
+    if (under.isValid()) {
+        gap = under.row() + (middle > list_->visualRect(under).center().y() ? 1 : 0);
+    }
+    const int fromRow = model_->rowOf(pressId_);
+    dropGap_ = gap;
+    // No line where dropping would change nothing (just above or below itself).
+    rowDelegate_->setDropGap(gap == fromRow || gap == fromRow + 1 ? -1 : gap);
+    viewport->update();
+}
+
+void VaultScreen::finishDrag(bool drop) {
+    dragScroll_->stop();
+    const qlonglong id = pressId_;
+    const QPoint ghostAt = dragGhost_ != nullptr ? dragGhost_->pos() : QPoint();
+    const QPixmap picture = dragGhost_ != nullptr ? dragGhost_->pixmap() : QPixmap();
+    delete dragGhost_;
+    dragGhost_ = nullptr;
+    dragging_ = false;
+    pressId_ = 0;
+    rowDelegate_->setDropGap(-1);
+    list_->viewport()->unsetCursor();
+    const bool moved = drop && moveToGap(id, dropGap_, ghostAt);
+    rowDelegate_->setDraggedRow(0);
+    if (!moved) {
+        // Cancelled (or dropped where it was): the picture slides back to its row.
+        const int row = model_->rowOf(id);
+        if (row >= 0 && !picture.isNull()) {
+            rowDelegate_->startSlide({}, id, picture, ghostAt, list_->visualRect(model_->index(row)).topLeft());
+        }
+    }
+    dropGap_ = -1;
+    list_->viewport()->update();
+}
+
 bool VaultScreen::eventFilter(QObject* watched, QEvent* event) {
     // Watched widgets get events while this screen is still being built (e.g. when a layout is
     // set on the tab row), before the list exists: nothing to do until it does.
@@ -797,6 +1072,43 @@ bool VaultScreen::eventFilter(QObject* watched, QEvent* event) {
             placeSearchExtras();
         } else if (watched == listHolder_) {
             fitListToWholeRows();
+        }
+    }
+    // Dragging a row to rearrange it.
+    if (watched == list_->viewport()) {
+        const auto type = event->type();
+        if (type == QEvent::MouseButtonPress) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            const QModelIndex index = list_->indexAt(mouse->position().toPoint());
+            pressId_ = 0;
+            if (mouse->button() == Qt::LeftButton && index.isValid()
+                && !rowDelegate_->isHotSpot(list_->visualRect(index), index, mouse->position().toPoint())) {
+                pressId_ = index.data(EntryListModel::IdRole).toLongLong();
+                pressPos_ = mouse->position().toPoint();
+            }
+        } else if (type == QEvent::MouseMove && pressId_ != 0) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            const QPoint pos = mouse->position().toPoint();
+            if (!dragging_ && (mouse->buttons() & Qt::LeftButton)
+                && (pos - pressPos_).manhattanLength() >= QApplication::startDragDistance()) {
+                QString why;
+                if (canRearrange(&why)) {
+                    startDrag();
+                } else {
+                    QToolTip::showText(mouse->globalPosition().toPoint(), why, list_);
+                    pressId_ = 0;
+                }
+            }
+            if (dragging_) {
+                updateDrag(pos);
+                return true;  // the list must not change its selection while dragging
+            }
+        } else if (type == QEvent::MouseButtonRelease) {
+            if (dragging_) {
+                finishDrag(true);  // uses pressId_, then clears it
+                return true;
+            }
+            pressId_ = 0;
         }
     }
     // The row's star and "..." light up under the mouse: repaint as it moves along a row.

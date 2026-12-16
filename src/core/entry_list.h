@@ -18,6 +18,7 @@ enum class ListTab {
 };
 
 enum class SortOrder {
+    Custom,           // "My order": the user's own arrangement (the order of the entries vector)
     NameAscending,    // A to Z (ignoring case)
     NameDescending,   // Z to A
     RecentlyUpdated,  // newest change first
@@ -48,6 +49,15 @@ bool toggle_favorite(std::vector<Entry>& entries, std::int64_t id);
 // Records that the entry was just used (copied, revealed or opened) at Unix time `now`.
 // Returns false if there is no such entry.
 bool mark_used(std::vector<Entry>& entries, std::int64_t id, std::int64_t now);
+
+// Rearranges `entries` into the order `sort` would show them in (all entries, no filter), so
+// that order becomes the user's own ("My order"). Custom leaves them as they are.
+void adopt_order(std::vector<Entry>& entries, SortOrder sort);
+
+// "My order": moves the entry `id` to just before (or, with `after`, just after) the entry
+// `neighbour_id`; every other entry keeps its order. Returns false (and changes nothing) if
+// either id is unknown or they are the same entry.
+bool move_entry(std::vector<Entry>& entries, std::int64_t id, std::int64_t neighbour_id, bool after);
 
 // Picks one of `colours` colours for a title's monogram: the same title always gets the
 // same colour, and different titles are spread over all of them. `colours` must be > 0.

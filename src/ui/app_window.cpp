@@ -18,6 +18,7 @@
 #endif
 
 #include "core/demo_data.h"
+#include "core/entry_list.h"
 #include "ui/native_window.h"
 #include "ui/screens/unlock_screen.h"
 #include "ui/screens/vault_screen.h"
@@ -39,6 +40,9 @@ constexpr int kPanelGap = 20;  // window edge to the sidebar card; the same as b
 AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     setObjectName("appWindow");
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint);  // no Windows title bar; we draw our own
+    // First, before any screen builds its menus: tooltips and menus get rounded corners, which
+    // must be set up before Qt first prepares a menu (see native_window.cpp).
+    roundAllPopups(this);
 
     auto* root = new QWidget(this);
     root->setObjectName("appRoot");
@@ -74,7 +78,6 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     // The toast floats on top of the content (not in the layout).
     toast_ = new Toast(root);
 
-    roundAllPopups(this);  // tooltips and menus get rounded corners too
     setWindowTitle("VAULT");
     setMinimumSize(kMinWidth, kMinHeight);
     if (const QScreen* screen = this->screen()) {
@@ -93,6 +96,7 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     // TEMPORARY: demo data until real storage and unlock (M14/M16).
     vault_.categories = core::demo_categories();
     vault_.entries = core::demo_entries();
+    core::adopt_order(vault_.entries, core::SortOrder::NameAscending);  // "My order" starts A to Z
 
     connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::showVault);
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);

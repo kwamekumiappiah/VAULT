@@ -4,6 +4,7 @@
 #include <QCursor>
 #include <QFontMetrics>
 #include <QHelpEvent>
+#include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -37,7 +38,6 @@ constexpr int kChipHeight = 30;     // a full pill
 constexpr int kChipIcon = 16;
 constexpr qreal kChipColumn = 0.5;  // chips start half way along the card, in one column
 constexpr int kMinTextWidth = 120;  // narrower than this with the chip: the chip is left out
-constexpr int kMinChipWidth = 72;   // less room than this: the chip is left out
 constexpr qreal kPopScale = 1.35;   // the star grows to this when clicked, then settles
 
 // `colour` mixed `amount` (0..1) of the way towards `towards`.
@@ -59,7 +59,33 @@ bool hovered(const QStyleOptionViewItem& option, const QRectF& spot) {
 
 }  // namespace
 
-EntryRowDelegate::EntryRowDelegate(QObject* parent) : QStyledItemDelegate(parent), pop_(new QVariantAnimation(this)) {
+EntryRowDelegate::EntryRowDelegate(QObject* parent)
+    : QStyledItemDelegate(parent), slide_(new QVariantAnimation(this)), pop_(new QVariantAnimation(this)) {
+    slide_->setDuration(motion::kNormal);
+    slide_->setStartValue(0.0);
+    slide_->setEndValue(1.0);
+    slide_->setEasingCurve(motion::easing());
+    connect(slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        slideProgress_ = value.toReal();
+        if (slideCover_ != nullptr) {
+            slideCover_->move(slideFromPos_ + (slideToPos_ - slideFromPos_) * slideProgress_);
+        }
+        if (QAbstractItemView* list = view(); list != nullptr) {
+            list->viewport()->update();
+        }
+    });
+    connect(slide_, &QVariantAnimation::finished, this, [this] {
+        slideProgress_ = 1.0;
+        slideFrom_.clear();
+        slideId_ = 0;
+        if (slideCover_ != nullptr) {
+            slideCover_->hide();
+        }
+        if (QAbstractItemView* list = view(); list != nullptr) {
+            list->viewport()->update();
+        }
+    });
+
     pop_->setDuration(motion::kEmphasis);
     pop_->setStartValue(1.0);
     pop_->setKeyValueAt(0.4, kPopScale);
@@ -89,8 +115,15 @@ EntryRowDelegate::Parts EntryRowDelegate::layoutFor(const QRect& rect, const QSt
         const qreal room = parts.star.left() - 8 - column;
         const QFontMetrics metrics(chipFont);
         const qreal wanted = 12 + kChipIcon + 8 + metrics.horizontalAdvance(chipText) + 14;
-        if (room >= kMinChipWidth) {
-            parts.chip = QRectF(column, midY - kChipHeight / 2.0, std::min(wanted, room), kChipHeight);
+        if (room >= wanted) {
+            parts.chip = QRectF(column, midY - kChipHeight / 2.0, wanted, kChipHeight);
+        } else if (room >= kChipHeight) {
+            // The whole name doesn't fit: a round chip with just the icon (the name is in its
+            // tooltip and in the detail panel). Never a cut-off "Ga...".
+            parts.chip = QRectF(column, midY - kChipHeight / 2.0, kChipHeight, kChipHeight);
+            parts.chipIconOnly = true;
+        }
+        if (!parts.chip.isEmpty()) {
             textRight = column - 12;
         }
     }
@@ -109,8 +142,12 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     const bool hover = (option.state & QStyle::State_MouseOver) != 0;
     // The keyboard cursor: the row the arrow keys moved to, while it isn't the chosen one.
     // (After a click or Enter the cursor and the chosen row are the same, so no outline.)
-    const auto* view = qobject_cast<const QAbstractItemView*>(option.widget);
-    const bool cursor = !selected && view != nullptr && view->currentIndex() == index;
+    const auto* listView = qobject_cast<const QAbstractItemView*>(option.widget);
+    const bool cursor = !selected && listView != nullptr && listView->currentIndex() == index;
+    const bool sliding = slideProgress_ < 1.0;
+    if (sliding && id == slideId_ && option.widget != nullptr) {
+        return;  // the moved row is drawn by its travelling picture until it lands
+    }
 
     const QFont chipFont = uiFont(type::kNav);
     const Parts parts = layoutFor(option.rect, chipText, chipFont);
@@ -126,6 +163,22 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         const QRectF visible = QRectF(list->viewport()->rect()).adjusted(kInsetX - 3, kInsetY - 3, 3 - kInsetX, 3 - kInsetY);
         frame.addRoundedRect(visible, 15, 15);
         painter->setClipPath(frame, Qt::IntersectClip);
+    }
+
+    // While rows slide after a move, each glides from its old place; a row the moved one is
+    // passing over fades by how much of it is covered (steeply, so no slivers show through).
+    if (sliding && option.widget != nullptr) {
+        const qreal dy = slideFrom_.value(id, 0.0) * (1.0 - slideProgress_);
+        painter->translate(0, dy);
+        if (slideCover_ != nullptr && slideCover_->isVisible()) {
+            const QRectF mine = parts.card.translated(0, dy);
+            const QRectF cover = QRectF(slideCover_->geometry()).adjusted(kInsetX, kInsetY, -kInsetX, -kInsetY);
+            const qreal covered = std::max<qreal>(0, std::min(mine.bottom(), cover.bottom()) - std::max(mine.top(), cover.top()));
+            painter->setOpacity(std::max<qreal>(0, 1.0 - 2.5 * covered / mine.height()));
+        }
+    }
+    if (id == draggedId_ && option.widget != nullptr) {
+        painter->setOpacity(0.35);  // its picture follows the mouse; this is where it was
     }
 
     // The card sits a step lighter than the list card. Hover and the keyboard cursor lift it
@@ -179,9 +232,13 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         painter->setPen(Qt::NoPen);
         painter->setBrush(selected ? QColor(palette::kColorDeepBlue) : QColor(palette::kBgElevated));
         painter->drawRoundedRect(parts.chip, kChipHeight / 2.0, kChipHeight / 2.0);
-        const QRectF iconRect(parts.chip.left() + 12, parts.chip.center().y() - kChipIcon / 2.0, kChipIcon, kChipIcon);
+        const qreal iconLeft = parts.chipIconOnly ? parts.chip.center().x() - kChipIcon / 2.0 : parts.chip.left() + 12;
+        const QRectF iconRect(iconLeft, parts.chip.center().y() - kChipIcon / 2.0, kChipIcon, kChipIcon);
         painter->drawPixmap(iconRect.toRect(), iconPixmap(chipIcon.isEmpty() ? "folder" : chipIcon,
                                                           QColor(palette::kTextPrimary), kChipIcon));
+    }
+    if (!parts.chip.isEmpty() && !parts.chipIconOnly) {
+        const QRectF iconRect(parts.chip.left() + 12, parts.chip.center().y() - kChipIcon / 2.0, kChipIcon, kChipIcon);
         const QRectF textRect(iconRect.right() + 8, parts.chip.top(), parts.chip.right() - 14 - iconRect.right() - 8,
                               parts.chip.height());
         painter->setFont(chipFont);
@@ -209,6 +266,79 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         painter->drawEllipse(QPointF(parts.menu.center().x() + dot * 6.5, parts.menu.center().y()), 1.9, 1.9);
     }
     painter->restore();
+
+    // The drop line while dragging: in the gap before this row (or after the last row).
+    const int rows = index.model() != nullptr ? index.model()->rowCount() : 0;
+    const bool lineAbove = dropGap_ == index.row();
+    const bool lineBelow = dropGap_ == rows && index.row() == rows - 1;
+    if (option.widget != nullptr && (lineAbove || lineBelow)) {
+        const qreal y = lineAbove ? option.rect.top() + 1.5 : option.rect.bottom() - 1.0;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        QPen line(QColor(palette::kColorPrimary), 2.5);
+        line.setCapStyle(Qt::RoundCap);
+        painter->setPen(line);
+        painter->drawLine(QPointF(parts.card.left() + 10, y), QPointF(parts.card.right() - 10, y));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(palette::kColorPrimary));
+        painter->drawEllipse(QPointF(parts.card.left() + 6, y), 3.5, 3.5);
+        painter->restore();
+    }
+}
+
+QAbstractItemView* EntryRowDelegate::view() const {
+    return qobject_cast<QAbstractItemView*>(parent());
+}
+
+bool EntryRowDelegate::isHotSpot(const QRect& rect, const QModelIndex& index, const QPoint& pos) const {
+    const Parts parts = layoutFor(rect, index.data(EntryListModel::CategoryNameRole).toString(), uiFont(type::kNav));
+    return parts.star.contains(pos) || parts.menu.contains(pos);
+}
+
+QPixmap EntryRowDelegate::rowPicture(const QStyleOptionViewItem& option, const QModelIndex& index) const {
+    const qreal ratio = view() != nullptr ? view()->devicePixelRatioF() : 1.0;
+    QPixmap picture(option.rect.size() * ratio);
+    picture.setDevicePixelRatio(ratio);
+    picture.fill(Qt::transparent);
+    QPainter painter(&picture);
+    QStyleOptionViewItem copy(option);
+    copy.rect = QRect(QPoint(0, 0), option.rect.size());
+    copy.widget = nullptr;  // no clipping, hover or slide state: just the card
+    copy.state &= ~QStyle::State_MouseOver;
+    paint(&painter, copy, index);
+    return picture;
+}
+
+void EntryRowDelegate::setDraggedRow(qlonglong entryId) {
+    draggedId_ = entryId;
+}
+
+void EntryRowDelegate::setDropGap(int gap) {
+    dropGap_ = gap;
+}
+
+void EntryRowDelegate::startSlide(const QHash<qlonglong, qreal>& fromOffsets, qlonglong movedId,
+                                  const QPixmap& picture, const QPoint& from, const QPoint& to) {
+    QAbstractItemView* list = view();
+    if (!motion::enabled() || list == nullptr) {
+        return;
+    }
+    slide_->stop();
+    slideFrom_ = fromOffsets;
+    slideId_ = movedId;
+    slideFromPos_ = from;
+    slideToPos_ = to;
+    if (slideCover_ == nullptr) {
+        slideCover_ = new QLabel(list->viewport());
+        slideCover_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    slideCover_->setPixmap(picture);
+    slideCover_->resize(picture.size() / picture.devicePixelRatio());
+    slideCover_->move(from);
+    slideCover_->show();
+    slideCover_->raise();
+    slideProgress_ = 0.0;
+    slide_->start();
 }
 
 QSize EntryRowDelegate::sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const {

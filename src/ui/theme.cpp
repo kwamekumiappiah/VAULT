@@ -98,7 +98,9 @@ QToolButton#rowMenuButton:hover  { background-color: @color-deep-blue; }
 QToolButton#rowMenuButton[active="true"]:hover { background-color: @color-primary; }
 
 /* Menus */
-QMenu                  { background-color: @bg-elevated; border: none; padding: 6px; }
+/* Menus draw their own 12 px corners (the window is see-through; see native_window.cpp) */
+QMenu                  { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 12px;
+                         padding: 6px; }
 QMenu::item            { padding: 8px 20px 8px 12px; border-radius: 6px; color: @text-primary; }
 QMenu::item:selected   { background-color: @bg-card; }
 QMenu::icon            { padding-left: 6px; }
@@ -174,9 +176,10 @@ QFrame#listCard              { background-color: @bg-deep; border: 1px solid @bo
 QPushButton#listTab          { background: transparent; border: 1px solid transparent; border-radius: 10px;
                                padding: 0; outline: none; }
 QPushButton#listTab:hover:!checked { background-color: @bg-secondary; }
-QPushButton#listTab:checked  { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+QPushButton#listTab:checked  { background: transparent; }  /* the sliding pill behind it shows through */
+QWidget#tabHighlight         { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
                                                            stop: 0 @color-blue, stop: 1 @color-deep-blue);
-                               border-color: @color-primary; }
+                               border: 1px solid @color-primary; border-radius: 10px; }
 QPushButton#listTab:focus    { border-color: @color-cyan; }
 QLabel#tabText               { background: transparent; color: @text-secondary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#tabText[active="true"] { color: @text-primary; }

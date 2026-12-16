@@ -11,7 +11,10 @@
 #include "core/entry_list.h"
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
+class QAction;
 class QButtonGroup;
+class QPropertyAnimation;
+class QTimer;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
@@ -92,6 +95,20 @@ private:
     core::EntryFilter currentFilter() const;
     void rebuildFilterMenu();
     void selectEntry(std::int64_t id);  // keeps the selection on this entry if it is listed
+
+    // --- Rearranging items ("My order") ---
+    // Items can be rearranged unless the Recent tab is showing (it is always newest first).
+    bool canRearrange(QString* why = nullptr) const;
+    // Moves the entry to the gap before row `gap` (= row count: after the last row) of the
+    // list as shown. Another sort is first turned into "My order", keeping what you see.
+    // The rows then slide; the moved one travels from `from` (viewport point) or from its old
+    // row. Returns false if nothing moved.
+    bool moveToGap(qlonglong id, int gap, std::optional<QPoint> from = std::nullopt);
+    void setSortOrder(core::SortOrder order);  // also ticks it in the sort menu
+    void startDrag();
+    void updateDrag(const QPoint& pos);
+    void finishDrag(bool drop);
+    void moveTabHighlight(bool animate);  // the chosen tab's blue pill slides to it
     // Arrow keys, Home/End and Page Up/Down move the keyboard cursor (an outline) without
     // choosing a row; Enter or Space chooses the row under it. Returns true if handled.
     bool handleListKey(QKeyEvent* event);
@@ -123,6 +140,20 @@ private:
     QLabel* searchKeycap_ = nullptr;
     QWidget* listHolder_ = nullptr;  // holds the list; the list's height snaps to whole rows
     QToolButton* sortButton_ = nullptr;
+    QList<QAction*> sortActions_;           // in the order of core::SortOrder
+    QWidget* tabHighlight_ = nullptr;      // the blue pill behind the chosen tab
+    QPropertyAnimation* tabSlide_ = nullptr;
+    class EntryRowDelegate* rowDelegate_ = nullptr;
+
+    // Dragging a row to rearrange
+    qlonglong pressId_ = 0;   // row the left button went down on (not on its star or "...")
+    QPoint pressPos_;
+    bool dragging_ = false;
+    QLabel* dragGhost_ = nullptr;   // the row's picture, following the mouse
+    int dragGrabY_ = 0;             // where in the row it was picked up
+    int dropGap_ = -1;
+    QPoint lastDragPos_;
+    QTimer* dragScroll_ = nullptr;  // scrolls while the mouse is near the list's top or bottom
     QToolButton* filterButton_ = nullptr;
     QMenu* filterMenu_ = nullptr;
     QLabel* footer_ = nullptr;
@@ -138,7 +169,7 @@ private:
     std::vector<std::string> tagFilter_;  // from the filter menu: any of these tags
     bool withoutCategory_ = false;        // from the filter menu
     core::ListTab tab_ = core::ListTab::All;
-    core::SortOrder sort_ = core::SortOrder::NameAscending;
+    core::SortOrder sort_ = core::SortOrder::Custom;  // "My order"
 };
 
 }  // namespace vault::ui

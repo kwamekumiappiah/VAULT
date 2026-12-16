@@ -51,6 +51,8 @@ std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryF
             return a.id < b.id;
         }
         switch (sort) {
+        case SortOrder::Custom:
+            return ia < ib;  // the entries' own order
         case SortOrder::NameAscending:
             if (!same_ignore_case(a.title, b.title)) {
                 return less_ignore_case(a.title, b.title);
@@ -124,6 +126,37 @@ bool mark_used(std::vector<Entry>& entries, std::int64_t id, std::int64_t now) {
         }
     }
     return false;
+}
+
+void adopt_order(std::vector<Entry>& entries, SortOrder sort) {
+    if (sort == SortOrder::Custom) {
+        return;
+    }
+    const std::vector<std::size_t> order = arrange(entries, EntryFilter{}, ListTab::All, sort);
+    std::vector<Entry> sorted;
+    sorted.reserve(entries.size());
+    for (const std::size_t i : order) {
+        sorted.push_back(std::move(entries[i]));
+    }
+    entries = std::move(sorted);
+}
+
+bool move_entry(std::vector<Entry>& entries, std::int64_t id, std::int64_t neighbour_id, bool after) {
+    if (id == neighbour_id) {
+        return false;
+    }
+    auto byId = [&entries](std::int64_t wanted) {
+        return std::find_if(entries.begin(), entries.end(), [wanted](const Entry& e) { return e.id == wanted; });
+    };
+    auto moving = byId(id);
+    if (moving == entries.end() || byId(neighbour_id) == entries.end()) {
+        return false;
+    }
+    Entry entry = std::move(*moving);
+    entries.erase(moving);
+    auto neighbour = byId(neighbour_id);  // found again: erasing moved the ones after it
+    entries.insert(after ? neighbour + 1 : neighbour, std::move(entry));
+    return true;
 }
 
 std::size_t monogram_colour(const std::string& title, std::size_t colours) {

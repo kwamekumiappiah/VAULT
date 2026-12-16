@@ -33,6 +33,8 @@ opened); they never decorate or slow a task down.
 | Category dialog: name | A name problem fades in; Enter on a bad name shakes the field | `kFast` / `kEmphasis` |
 | Entry list | The rows cross-fade when the tab, sort, filter or sidebar choice changes (not while typing a search) | `kFast` |
 | Entry detail | Cross-fades from one entry to the next; the tab underline slides to the chosen tab | `kFast` / `kNormal` |
+| Entry list: rearranging | Rows slide to their new places when an item is moved (drag, Alt+↑/↓, Move up/down/to top/to bottom); the moved one passes over the others, which fade as they're covered. A cancelled drag slides back | `kNormal` |
+| Entry list: tabs | The blue pill (and its glow) slides from the old tab to the chosen one | `kNormal` |
 | Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |
 
 ## Ideas for later (suggest these when working on the area)

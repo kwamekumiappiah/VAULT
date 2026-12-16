@@ -610,6 +610,8 @@
     <file>icons/usb.svg</file>
     <file>icons/user.svg</file>
     <file>icons/arrow-up-down.svg</file>
+    <file>icons/arrow-down-to-line.svg</file>
+    <file>icons/arrow-up-to-line.svg</file>
     <file>icons/check.svg</file>
     <file>icons/funnel.svg</file>
     <file>icons/external-link.svg</file>

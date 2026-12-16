@@ -94,6 +94,34 @@ int main() {
     CHECK(!entries[1].favorite);
     CHECK(!toggle_favorite(entries, 99));
 
+    // "My order": the entries' own order, and moving entries within it.
+    std::vector<Entry> mine = {make(1, "c", 3, 3), make(2, "a", 1, 1), make(3, "d", 4, 4), make(4, "b", 2, 2)};
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{1, 2, 3, 4}));
+    adopt_order(mine, SortOrder::NameAscending);  // what you see becomes your order
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{2, 4, 1, 3}));
+    adopt_order(mine, SortOrder::Custom);         // no change
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{2, 4, 1, 3}));
+    CHECK(move_entry(mine, 3, 2, false));         // to the top: before the first
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{3, 2, 4, 1}));
+    CHECK(move_entry(mine, 3, 1, true));          // to the bottom: after the last
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{2, 4, 1, 3}));
+    CHECK(move_entry(mine, 2, 4, true));          // down one
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{4, 2, 1, 3}));
+    CHECK(move_entry(mine, 1, 2, false));         // up one
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{4, 1, 2, 3}));
+    CHECK(!move_entry(mine, 1, 1, false));        // onto itself
+    CHECK(!move_entry(mine, 99, 1, false));       // unknown entry
+    CHECK(!move_entry(mine, 1, 99, true));        // unknown neighbour
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{4, 1, 2, 3}));  // unchanged
+    CHECK(mine.size() == 4 && mine[1].password == "synthetic-Secret-1");  // nothing lost or mixed up
+    // Moving within a filtered view: the entry lands next to its visible neighbour.
+    mine[0].favorite = true;  // 4
+    mine[3].favorite = true;  // 3
+    CHECK(ids(mine, arrange(mine, all, ListTab::Favorites, SortOrder::Custom)) == (Ids{4, 3}));
+    CHECK(move_entry(mine, 3, 4, false));
+    CHECK(ids(mine, arrange(mine, all, ListTab::Favorites, SortOrder::Custom)) == (Ids{3, 4}));
+    CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{3, 4, 1, 2}));
+
     // Monogram colours: stable, in range, ignore case, and spread out.
     CHECK(monogram_colour("Example Mail", 8) == monogram_colour("Example Mail", 8));
     CHECK(monogram_colour("Example Mail", 8) == monogram_colour("example mail", 8));
