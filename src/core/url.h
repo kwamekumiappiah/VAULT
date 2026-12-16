@@ -1,0 +1,14 @@
+#pragma once
+
+#include <string>
+
+namespace vault::core {
+
+// The part of a URL worth showing in a list: just the host name, lower case.
+//   "https://www.Mail.Example.com:8443/login?x=1"  ->  "mail.example.com"
+// Removes the scheme ("https://"), any "user:password@" part (so credentials hidden
+// in a URL are never displayed), the port, path, query, fragment and a leading "www.".
+// Returns an empty string if no host can be found.
+[[nodiscard]] std::string display_domain(const std::string& url);
+
+}  // namespace vault::core

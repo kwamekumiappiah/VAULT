@@ -1,0 +1,36 @@
+#include "check.h"
+#include "core/url.h"
+
+using vault::core::display_domain;
+
+int main() {
+    // Typical URLs.
+    CHECK(display_domain("https://mail.example.com") == "mail.example.com");
+    CHECK(display_domain("http://example.org/") == "example.org");
+    CHECK(display_domain("https://www.example.com/login?next=1#top") == "example.com");
+
+    // Each part that gets removed.
+    CHECK(display_domain("https://shop.example.com:8443") == "shop.example.com");      // port
+    CHECK(display_domain("https://shop.example.com/a/b/c") == "shop.example.com");     // path
+    CHECK(display_domain("https://shop.example.com?q=x") == "shop.example.com");       // query
+    CHECK(display_domain("https://shop.example.com#part") == "shop.example.com");      // fragment
+    CHECK(display_domain("HTTPS://WWW.Shop.EXAMPLE.com") == "shop.example.com");       // case
+
+    // Credentials inside a URL are never shown.
+    CHECK(display_domain("https://demo_user:synthetic-Pass1@host.example.net/x") == "host.example.net");
+    CHECK(display_domain("ftp://demo@files.example.org:21") == "files.example.org");
+
+    // No scheme, IP addresses, odd input.
+    CHECK(display_domain("example.net") == "example.net");
+    CHECK(display_domain("www.example.net/path") == "example.net");
+    CHECK(display_domain("http://192.0.2.1") == "192.0.2.1");
+    CHECK(display_domain("http://192.0.2.1:8080/admin") == "192.0.2.1");
+    CHECK(display_domain("").empty());
+    CHECK(display_domain("https://").empty());
+    CHECK(display_domain("/just/a/path").empty());
+
+    // "www." is only removed at the start.
+    CHECK(display_domain("https://mywww.example.com") == "mywww.example.com");
+
+    return vault::test::result();
+}

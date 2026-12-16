@@ -12,13 +12,13 @@
 class QLabel;
 class QLineEdit;
 class QListView;
-class QListWidget;
 class QStackedWidget;
 
 namespace vault::ui {
 
 class EntryDetail;
 class EntryListModel;
+class Sidebar;
 
 // The unlocked vault, laid out like docs/design/reference/vault-main.png:
 // sidebar | header + (list card, detail card) | dashboard column.
@@ -43,6 +43,7 @@ public slots:
 
 signals:
     void lockRequested();
+    void quitRequested();  // lock and close VAULT (sidebar power button)
     // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
     // `what` is a non-secret name for messages, e.g. "Username".
     void copyRequested(const QString& text, bool sensitive, const QString& what);
@@ -51,7 +52,9 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private slots:
-    void onCategoryRowChanged(int row);
+    void showAllItems();
+    void showFavorites();
+    void showCategory(qlonglong categoryId);
     void onSearchTextChanged(const QString& text);
     void onCurrentEntryChanged(const QModelIndex& current);
 
@@ -60,7 +63,7 @@ private:
     const core::Entry* currentEntry() const;
     QString categoryName(std::optional<std::int64_t> id) const;
 
-    QListWidget* sidebar_ = nullptr;
+    Sidebar* sidebar_ = nullptr;
     QLineEdit* search_ = nullptr;
     QStackedWidget* listStack_ = nullptr;
     QListView* list_ = nullptr;

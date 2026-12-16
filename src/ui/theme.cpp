@@ -45,6 +45,32 @@ QWidget#pageHeader   { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
                        border: 1px solid @border-default; border-radius: 14px; }
 QFrame#card          { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 
+/* Sidebar navigation */
+QScrollArea#navScroll, QWidget#navContent { background: transparent; border: none; }
+QPushButton#navItem, QPushButton#navHeader { background: transparent; border: none; border-radius: 10px; padding: 0; }
+QPushButton#navItem:hover, QPushButton#navHeader:hover { background-color: @bg-secondary; }
+QPushButton#navItem:checked  { background-color: @bg-elevated; }
+QPushButton#navItem:disabled { background: transparent; }
+QPushButton#navItem:focus, QPushButton#navHeader:focus { border: 1px solid @border-default; }
+QPushButton#navPage          { background-color: @color-primary; border: none; border-radius: 12px; padding: 0; }
+QLabel#navText               { color: @text-secondary; }
+QLabel#navText[active="true"] { color: @text-primary; }
+QLabel#navText:disabled      { color: @text-disabled; }
+QLabel#navPageText           { color: @text-primary; font-weight: 600; }
+QLabel#countBadge            { background-color: @bg-elevated; color: @text-secondary; border-radius: 10px;
+                               padding: 0 8px; font-size: 9pt; min-width: 12px; }
+QLabel#countBadge[active="true"] { background-color: @color-deep-blue; color: @text-primary; }
+QFrame#divider               { background-color: @border-subtle; border: none; }
+
+/* Sidebar status card */
+QFrame#statusCard         { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+QFrame#statusCard QLabel  { background: transparent; }
+QLabel#statusTitle        { font-size: 11pt; font-weight: 600; }
+QLabel#shortcutHint       { color: @text-muted; font-size: 9pt; }
+QPushButton#lockButton    { padding: 0; }
+QToolButton#powerButton   { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 10px; }
+QToolButton#powerButton:hover { background-color: @bg-card; }
+
 /* Inputs */
 QLineEdit       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
                   padding: 8px 10px; selection-background-color: @color-primary; }

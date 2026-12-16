@@ -9,11 +9,12 @@
 namespace vault::core {
 
 struct EntryFilter {
-    std::optional<std::int64_t> category_id;  // empty = All items
+    std::optional<std::int64_t> category_id;  // empty = any category
     std::string query;                        // empty = no search
+    bool favorites_only = false;              // true = only entries marked favorite
 };
 
-// True if the entry should be listed for this filter.
+// True if the entry should be listed for this filter. All set parts must match.
 // Search is case-insensitive (ASCII letters only for now) and looks at the
 // title, username and URL. It never looks at the password or the notes.
 [[nodiscard]] bool matches(const Entry& entry, const EntryFilter& filter);

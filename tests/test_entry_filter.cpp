@@ -36,6 +36,23 @@ int main() {
     CHECK(!matches(e, EntryFilter{std::nullopt, "remember"}));       // never searches notes
     CHECK(!matches(e, EntryFilter{3, "mail"}));                      // category AND search must both match
 
+    // Favorites.
+    EntryFilter favorites;
+    favorites.favorites_only = true;
+    CHECK(!matches(e, favorites));                                   // e is not a favorite
+
+    Entry starred = e;
+    starred.favorite = true;
+    CHECK(matches(starred, favorites));
+    CHECK(matches(starred, EntryFilter{}));                          // still listed under All Items
+
+    favorites.query = "mail";
+    CHECK(matches(starred, favorites));                              // favorites AND search
+    favorites.query = "zzz";
+    CHECK(!matches(starred, favorites));
+    favorites.query = "Secret";
+    CHECK(!matches(starred, favorites));                             // still never the password
+
     Entry uncategorized = e;
     uncategorized.category_id.reset();
     CHECK(matches(uncategorized, EntryFilter{}));                    // shows under All items

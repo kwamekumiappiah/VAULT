@@ -8,7 +8,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QShortcut>
@@ -17,17 +16,18 @@
 #include <QVBoxLayout>
 #include <utility>
 
+#include "core/vault_stats.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
+#include "ui/widgets/sidebar.h"
 
 namespace vault::ui {
 
 namespace {
 
-constexpr int kSidebarWidth = 270;
 constexpr int kDashboardWidth = 320;
 constexpr int kShowDashboardFrom = 1380;  // narrower than this: the dashboard column hides
 
@@ -57,38 +57,8 @@ QFrame* makePlaceholderCard(const QString& title, QWidget* parent) {
 }  // namespace
 
 VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
-    // --- Sidebar ---
-    auto* sidebarPanel = new QWidget(this);
-    sidebarPanel->setObjectName("sidebarPanel");
-    sidebarPanel->setFixedWidth(kSidebarWidth);
-
-    auto* logo = new QLabel(sidebarPanel);
-    logo->setPixmap(iconPixmap("shield", QColor(palette::kColorPrimary), 48));
-    logo->setAlignment(Qt::AlignCenter);
-
-    auto* wordmark = new QLabel("VAULT", sidebarPanel);
-    wordmark->setFont(wordmarkFont(18));
-    wordmark->setAlignment(Qt::AlignCenter);
-
-    auto* tagline = new QLabel("Password Manager", sidebarPanel);
-    tagline->setObjectName("subtitle");
-    tagline->setAlignment(Qt::AlignCenter);
-
-    sidebar_ = new QListWidget(sidebarPanel);
-
-    auto* lockButton = new QPushButton("Lock Vault", sidebarPanel);
-    lockButton->setIcon(icon("lock", QColor(palette::kTextSecondary), 16));
-
-    auto* sidebarLayout = new QVBoxLayout(sidebarPanel);
-    sidebarLayout->setContentsMargins(18, 22, 18, 18);
-    sidebarLayout->setSpacing(4);
-    sidebarLayout->addWidget(logo);
-    sidebarLayout->addSpacing(4);
-    sidebarLayout->addWidget(wordmark);
-    sidebarLayout->addWidget(tagline);
-    sidebarLayout->addSpacing(24);
-    sidebarLayout->addWidget(sidebar_, 1);
-    sidebarLayout->addWidget(lockButton);
+    // --- Sidebar (logo, filters, status card) ---
+    sidebar_ = new Sidebar(this);
 
     // --- Page header ("My Vault"); the banner image arrives in R4 ---
     auto* header = new QWidget(this);
@@ -172,15 +142,18 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(sidebarPanel);
+    layout->addWidget(sidebar_);
     layout->addLayout(mainArea, 1);
 
     // --- Wiring ---
-    connect(sidebar_, &QListWidget::currentRowChanged, this, &VaultScreen::onCategoryRowChanged);
+    connect(sidebar_, &Sidebar::allItemsChosen, this, &VaultScreen::showAllItems);
+    connect(sidebar_, &Sidebar::favoritesChosen, this, &VaultScreen::showFavorites);
+    connect(sidebar_, &Sidebar::categoryChosen, this, &VaultScreen::showCategory);
+    connect(sidebar_, &Sidebar::lockRequested, this, &VaultScreen::lockRequested);
+    connect(sidebar_, &Sidebar::quitRequested, this, &VaultScreen::quitRequested);
     connect(search_, &QLineEdit::textChanged, this, &VaultScreen::onSearchTextChanged);
     connect(list_->selectionModel(), &QItemSelectionModel::currentChanged,
             this, &VaultScreen::onCurrentEntryChanged);
-    connect(lockButton, &QPushButton::clicked, this, &VaultScreen::lockRequested);
 
     connect(detail_, &EntryDetail::copyUsernameRequested, this, [this] {
         if (const core::Entry* e = currentEntry()) {
@@ -213,18 +186,11 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
 void VaultScreen::loadVault(std::vector<core::Category> categories,
                             std::vector<core::Entry> entries) {
     categories_ = std::move(categories);
+    sidebar_->setData(categories_, core::count_entries(entries));  // selects All Items
     model_->setEntries(std::move(entries));
 
     {
-        const QSignalBlocker blockSidebar(sidebar_);
         const QSignalBlocker blockSearch(search_);
-        sidebar_->clear();
-        sidebar_->addItem("All items");  // no category id = All items
-        for (const auto& c : categories_) {
-            auto* item = new QListWidgetItem(QString::fromStdString(c.name), sidebar_);
-            item->setData(Qt::UserRole, QVariant::fromValue<qlonglong>(c.id));
-        }
-        sidebar_->setCurrentRow(0);
         search_->clear();
     }
 
@@ -233,7 +199,6 @@ void VaultScreen::loadVault(std::vector<core::Category> categories,
 }
 
 void VaultScreen::clearSensitiveData() {
-    const QSignalBlocker blockSidebar(sidebar_);
     const QSignalBlocker blockSearch(search_);
     model_->clear();
     detail_->clear();
@@ -250,9 +215,7 @@ void VaultScreen::hideRevealedPassword() {
 }
 
 void VaultScreen::setGlobalSearch(const QString& text) {
-    if (sidebar_->count() > 0 && sidebar_->currentRow() != 0) {
-        sidebar_->setCurrentRow(0);  // whole vault: switch to All items
-    }
+    sidebar_->selectAllItems();      // whole vault: switch to All Items
     search_->setText(text);          // filters through onSearchTextChanged
 }
 
@@ -261,13 +224,21 @@ void VaultScreen::resizeEvent(QResizeEvent* event) {
     dashboard_->setVisible(event->size().width() >= kShowDashboardFrom);
 }
 
-void VaultScreen::onCategoryRowChanged(int row) {
-    const QListWidgetItem* item = sidebar_->item(row);
-    if (item == nullptr) {
-        return;
-    }
-    const QVariant id = item->data(Qt::UserRole);
-    filter_.category_id = id.isValid() ? std::optional<std::int64_t>(id.toLongLong()) : std::nullopt;
+void VaultScreen::showAllItems() {
+    filter_.category_id.reset();
+    filter_.favorites_only = false;
+    applyFilter();
+}
+
+void VaultScreen::showFavorites() {
+    filter_.category_id.reset();
+    filter_.favorites_only = true;
+    applyFilter();
+}
+
+void VaultScreen::showCategory(qlonglong categoryId) {
+    filter_.category_id = static_cast<std::int64_t>(categoryId);
+    filter_.favorites_only = false;
     applyFilter();
 }
 
@@ -290,8 +261,9 @@ void VaultScreen::applyFilter() {
     detail_->clear();  // resetting the model drops the selection
 
     if (model_->rowCount() == 0) {
-        emptyLabel_->setText(filter_.query.empty() ? "No items in this category."
-                                                   : "No items match your search.");
+        emptyLabel_->setText(!filter_.query.empty() ? "No items match your search."
+                             : filter_.favorites_only ? "No favorites yet."
+                                                      : "No items in this category.");
         listStack_->setCurrentWidget(emptyLabel_);
     } else {
         listStack_->setCurrentWidget(list_);

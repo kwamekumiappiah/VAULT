@@ -41,6 +41,10 @@ add_library(vault_core STATIC
   src/core/clipboard_countdown.cpp
   src/core/text_template.h
   src/core/text_template.cpp
+  src/core/url.h
+  src/core/url.cpp
+  src/core/vault_stats.h
+  src/core/vault_stats.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -62,6 +66,10 @@ add_executable(vault
   src/ui/theme.cpp
   src/ui/widgets/title_bar.h
   src/ui/widgets/title_bar.cpp
+  src/ui/widgets/sidebar.h
+  src/ui/widgets/sidebar.cpp
+  src/ui/widgets/status_card.h
+  src/ui/widgets/status_card.cpp
   src/ui/entry_list_model.h
   src/ui/entry_list_model.cpp
   src/ui/widgets/entry_detail.h

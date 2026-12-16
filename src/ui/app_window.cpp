@@ -75,9 +75,20 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
 
     connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::showVault);
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
+    connect(vaultScreen_, &VaultScreen::quitRequested, this, [this] {
+        lock();   // wipe the clipboard and clear the screens first
+        close();
+    });
     connect(vaultScreen_, &VaultScreen::copyRequested, this, &AppWindow::onCopyRequested);
     connect(titleBar_, &TitleBar::searchTextChanged, vaultScreen_, &VaultScreen::setGlobalSearch);
     connect(titleBar_, &TitleBar::maximizeClicked, this, &AppWindow::toggleMaximized);
+
+    auto* lockShortcut = new QShortcut(QKeySequence("Ctrl+L"), this);
+    connect(lockShortcut, &QShortcut::activated, this, [this] {
+        if (stack_->currentWidget() == vaultScreen_) {  // only when unlocked
+            lock();
+        }
+    });
 
     auto* searchShortcut = new QShortcut(QKeySequence("Ctrl+K"), this);
     connect(searchShortcut, &QShortcut::activated, titleBar_, &TitleBar::focusSearch);
