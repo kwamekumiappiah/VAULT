@@ -1,10 +1,16 @@
 #pragma once
 
+#include <QFont>
+
 class QApplication;
 
 namespace vault::ui {
 
-// One dark theme for now. Light/dark that follows Windows comes in M17.
-void applyDarkTheme(QApplication& app);
+// Applies VAULT's look: the Fusion style, the Segoe UI Variable font and the stylesheet,
+// with every "@name" colour placeholder filled from palette.h.
+void applyTheme(QApplication& app);
+
+// Bold, letter-spaced font for the "VAULT" wordmark.
+QFont wordmarkFont(int pointSize);
 
 }  // namespace vault::ui

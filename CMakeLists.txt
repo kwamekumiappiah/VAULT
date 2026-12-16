@@ -9,9 +9,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(VAULT_WARNING_FLAGS -Wall -Wextra -Wpedantic)
 
 # --- Dependencies ---
-find_package(Qt6 COMPONENTS Widgets)
+find_package(Qt6 COMPONENTS Widgets Svg)
 if(NOT Qt6Widgets_FOUND)
   message(FATAL_ERROR "Qt 6 Widgets not found. Install it with: pacman -S mingw-w64-ucrt-x86_64-qt6-base")
+endif()
+if(NOT Qt6Svg_FOUND)
+  message(FATAL_ERROR "Qt 6 Svg not found. Install it with: pacman -S mingw-w64-ucrt-x86_64-qt6-svg")
 endif()
 
 find_package(PkgConfig REQUIRED)
@@ -36,6 +39,8 @@ add_library(vault_core STATIC
   src/core/entry_filter.cpp
   src/core/clipboard_countdown.h
   src/core/clipboard_countdown.cpp
+  src/core/text_template.h
+  src/core/text_template.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -43,13 +48,20 @@ target_link_libraries(vault_core PRIVATE PkgConfig::SODIUM SQLite3::SQLite3)
 
 # --- App: Qt Widgets UI, links the core ---
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)  # packs files listed in .qrc resource files into the executable
 
 add_executable(vault
   src/main.cpp
+  resources/resources.qrc
   src/ui/app_window.h
   src/ui/app_window.cpp
+  src/ui/palette.h
+  src/ui/icons.h
+  src/ui/icons.cpp
   src/ui/theme.h
   src/ui/theme.cpp
+  src/ui/widgets/title_bar.h
+  src/ui/widgets/title_bar.cpp
   src/ui/entry_list_model.h
   src/ui/entry_list_model.cpp
   src/ui/widgets/entry_detail.h
@@ -67,7 +79,11 @@ add_executable(vault
 )
 target_include_directories(vault PRIVATE src)
 target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})
-target_link_libraries(vault PRIVATE Qt6::Widgets vault_core)
+target_link_libraries(vault PRIVATE Qt6::Widgets Qt6::Svg vault_core)
+if(WIN32)
+  # dwmapi is part of Windows (nothing to install); used to round the frameless window's corners.
+  target_link_libraries(vault PRIVATE dwmapi)
+endif()
 
 # --- Tests ---
 enable_testing()

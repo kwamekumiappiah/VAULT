@@ -1,5 +1,7 @@
 #include "ui/screens/vault_screen.h"
 
+#include <QColor>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QItemSelectionModel>
 #include <QKeySequence>
@@ -8,45 +10,115 @@
 #include <QListView>
 #include <QListWidget>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QShortcut>
 #include <QSignalBlocker>
-#include <QSplitter>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <utility>
 
 #include "ui/entry_list_model.h"
+#include "ui/icons.h"
+#include "ui/palette.h"
+#include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
 
 namespace vault::ui {
 
+namespace {
+
+constexpr int kSidebarWidth = 270;
+constexpr int kDashboardWidth = 320;
+constexpr int kShowDashboardFrom = 1380;  // narrower than this: the dashboard column hides
+
+QFrame* makeCard(QWidget* parent) {
+    auto* card = new QFrame(parent);
+    card->setObjectName("card");
+    return card;
+}
+
+// An empty dashboard card with its title. The contents arrive in R4.
+QFrame* makePlaceholderCard(const QString& title, QWidget* parent) {
+    QFrame* card = makeCard(parent);
+    auto* heading = new QLabel(title, card);
+    heading->setObjectName("cardTitle");
+    auto* note = new QLabel("Coming in R4", card);
+    note->setObjectName("hint");
+
+    auto* layout = new QVBoxLayout(card);
+    layout->setContentsMargins(18, 16, 18, 16);
+    layout->setSpacing(6);
+    layout->addWidget(heading);
+    layout->addWidget(note);
+    layout->addStretch();
+    return card;
+}
+
+}  // namespace
+
 VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
-    // --- Left: sidebar ---
+    // --- Sidebar ---
     auto* sidebarPanel = new QWidget(this);
     sidebarPanel->setObjectName("sidebarPanel");
-    sidebarPanel->setMinimumWidth(180);
+    sidebarPanel->setFixedWidth(kSidebarWidth);
 
-    auto* appTitle = new QLabel("VAULT", sidebarPanel);
-    appTitle->setObjectName("sidebarTitle");
+    auto* logo = new QLabel(sidebarPanel);
+    logo->setPixmap(iconPixmap("shield", QColor(palette::kColorPrimary), 48));
+    logo->setAlignment(Qt::AlignCenter);
+
+    auto* wordmark = new QLabel("VAULT", sidebarPanel);
+    wordmark->setFont(wordmarkFont(18));
+    wordmark->setAlignment(Qt::AlignCenter);
+
+    auto* tagline = new QLabel("Password Manager", sidebarPanel);
+    tagline->setObjectName("subtitle");
+    tagline->setAlignment(Qt::AlignCenter);
 
     sidebar_ = new QListWidget(sidebarPanel);
-    auto* lockButton = new QPushButton("Lock", sidebarPanel);
+
+    auto* lockButton = new QPushButton("Lock Vault", sidebarPanel);
+    lockButton->setIcon(icon("lock", QColor(palette::kTextSecondary), 16));
 
     auto* sidebarLayout = new QVBoxLayout(sidebarPanel);
-    sidebarLayout->addWidget(appTitle);
+    sidebarLayout->setContentsMargins(18, 22, 18, 18);
+    sidebarLayout->setSpacing(4);
+    sidebarLayout->addWidget(logo);
+    sidebarLayout->addSpacing(4);
+    sidebarLayout->addWidget(wordmark);
+    sidebarLayout->addWidget(tagline);
+    sidebarLayout->addSpacing(24);
     sidebarLayout->addWidget(sidebar_, 1);
     sidebarLayout->addWidget(lockButton);
 
-    // --- Middle: search + list ---
-    auto* listPanel = new QWidget(this);
-    listPanel->setMinimumWidth(260);
+    // --- Page header ("My Vault"); the banner image arrives in R4 ---
+    auto* header = new QWidget(this);
+    header->setObjectName("pageHeader");
+    header->setFixedHeight(110);
 
-    search_ = new QLineEdit(listPanel);
-    search_->setPlaceholderText("Search (Ctrl+F)");
+    auto* pageTitle = new QLabel("My Vault", header);
+    pageTitle->setObjectName("pageTitle");
+    auto* pageSubtitle = new QLabel("Welcome back.", header);
+    pageSubtitle->setObjectName("pageSubtitle");
+
+    auto* headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(28, 18, 28, 18);
+    headerLayout->setSpacing(2);
+    headerLayout->addStretch();
+    headerLayout->addWidget(pageTitle);
+    headerLayout->addWidget(pageSubtitle);
+    headerLayout->addStretch();
+
+    // --- List card: search + list ---
+    QFrame* listCard = makeCard(this);
+    listCard->setMinimumWidth(320);
+
+    search_ = new QLineEdit(listCard);
+    search_->setPlaceholderText("Search credentials...   (Ctrl+F)");
     search_->setClearButtonEnabled(true);
+    search_->addAction(icon("search", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
 
     model_ = new EntryListModel(this);
-    listStack_ = new QStackedWidget(listPanel);
+    listStack_ = new QStackedWidget(listCard);
     list_ = new QListView(listStack_);
     list_->setModel(model_);
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -56,25 +128,52 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     listStack_->addWidget(list_);
     listStack_->addWidget(emptyLabel_);
 
-    auto* listLayout = new QVBoxLayout(listPanel);
+    auto* listLayout = new QVBoxLayout(listCard);
+    listLayout->setContentsMargins(14, 14, 14, 14);
+    listLayout->setSpacing(10);
     listLayout->addWidget(search_);
     listLayout->addWidget(listStack_, 1);
 
-    // --- Right: detail ---
-    detail_ = new EntryDetail(this);
+    // --- Detail card ---
+    QFrame* detailCard = makeCard(this);
+    detailCard->setMinimumWidth(380);
+    detail_ = new EntryDetail(detailCard);
+    auto* detailLayout = new QVBoxLayout(detailCard);
+    detailLayout->setContentsMargins(0, 0, 0, 0);
+    detailLayout->addWidget(detail_);
 
-    // --- The three panes, resizable ---
-    auto* splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->addWidget(sidebarPanel);
-    splitter->addWidget(listPanel);
-    splitter->addWidget(detail_);
-    splitter->setChildrenCollapsible(false);
-    splitter->setStretchFactor(2, 1);  // the detail pane gets the extra space
-    splitter->setSizes({200, 320, 480});
+    // --- Dashboard column (filled in R4) ---
+    dashboard_ = new QWidget(this);
+    dashboard_->setFixedWidth(kDashboardWidth);
+    auto* dashboardLayout = new QVBoxLayout(dashboard_);
+    dashboardLayout->setContentsMargins(0, 0, 0, 0);
+    dashboardLayout->setSpacing(16);
+    dashboardLayout->addWidget(makePlaceholderCard("Vault Health", dashboard_), 3);
+    dashboardLayout->addWidget(makePlaceholderCard("Quick Actions", dashboard_), 2);
+    dashboardLayout->addWidget(makePlaceholderCard("Insights", dashboard_), 2);
+
+    // --- Assemble: sidebar | (header over list + detail) | dashboard ---
+    auto* columns = new QHBoxLayout;
+    columns->setSpacing(16);
+    columns->addWidget(listCard, 5);
+    columns->addWidget(detailCard, 6);
+
+    auto* centre = new QVBoxLayout;
+    centre->setSpacing(16);
+    centre->addWidget(header);
+    centre->addLayout(columns, 1);
+
+    auto* mainArea = new QHBoxLayout;
+    mainArea->setContentsMargins(20, 20, 20, 20);
+    mainArea->setSpacing(16);
+    mainArea->addLayout(centre, 1);
+    mainArea->addWidget(dashboard_);
 
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(splitter);
+    layout->setSpacing(0);
+    layout->addWidget(sidebarPanel);
+    layout->addLayout(mainArea, 1);
 
     // --- Wiring ---
     connect(sidebar_, &QListWidget::currentRowChanged, this, &VaultScreen::onCategoryRowChanged);
@@ -148,6 +247,18 @@ void VaultScreen::clearSensitiveData() {
 
 void VaultScreen::hideRevealedPassword() {
     detail_->hidePassword();
+}
+
+void VaultScreen::setGlobalSearch(const QString& text) {
+    if (sidebar_->count() > 0 && sidebar_->currentRow() != 0) {
+        sidebar_->setCurrentRow(0);  // whole vault: switch to All items
+    }
+    search_->setText(text);          // filters through onSearchTextChanged
+}
+
+void VaultScreen::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    dashboard_->setVisible(event->size().width() >= kShowDashboardFrom);
 }
 
 void VaultScreen::onCategoryRowChanged(int row) {

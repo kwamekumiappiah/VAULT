@@ -1,48 +1,70 @@
 #include "ui/screens/unlock_screen.h"
 
+#include <QColor>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include "ui/icons.h"
+#include "ui/palette.h"
+#include "ui/theme.h"
+
 namespace vault::ui {
 
 UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
-    auto* form = new QWidget(this);
-    form->setFixedWidth(360);
+    auto* card = new QFrame(this);
+    card->setObjectName("card");
+    card->setFixedWidth(400);
 
-    auto* title = new QLabel("VAULT", form);
-    title->setObjectName("screenTitle");
-    title->setAlignment(Qt::AlignCenter);
+    auto* logo = new QLabel(card);
+    logo->setPixmap(iconPixmap("shield", QColor(palette::kColorCyan), 64));
+    logo->setAlignment(Qt::AlignCenter);
 
-    auto* subtitle = new QLabel("Enter your master password", form);
-    subtitle->setObjectName("hint");
-    subtitle->setAlignment(Qt::AlignCenter);
+    auto* wordmark = new QLabel("VAULT", card);
+    wordmark->setFont(wordmarkFont(22));
+    wordmark->setAlignment(Qt::AlignCenter);
 
-    passwordEdit_ = new QLineEdit(form);
+    auto* tagline = new QLabel("Password Manager", card);
+    tagline->setObjectName("subtitle");
+    tagline->setAlignment(Qt::AlignCenter);
+
+    auto* prompt = new QLabel("Enter your master password", card);
+    prompt->setObjectName("hint");
+    prompt->setAlignment(Qt::AlignCenter);
+
+    passwordEdit_ = new QLineEdit(card);
     passwordEdit_->setEchoMode(QLineEdit::Password);
     passwordEdit_->setPlaceholderText("Master password");
+    passwordEdit_->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
 
-    unlockButton_ = new QPushButton("Unlock", form);
+    unlockButton_ = new QPushButton("Unlock", card);
     unlockButton_->setObjectName("primaryButton");
     unlockButton_->setEnabled(false);
 
-    auto* notice = new QLabel("Temporary placeholder: no password is checked yet.", form);
+    auto* notice = new QLabel("Temporary placeholder: no password is checked yet.", card);
     notice->setObjectName("hint");
     notice->setAlignment(Qt::AlignCenter);
+    notice->setWordWrap(true);
 
-    auto* column = new QVBoxLayout(form);
-    column->setSpacing(12);
-    column->addWidget(title);
-    column->addWidget(subtitle);
-    column->addSpacing(8);
+    auto* column = new QVBoxLayout(card);
+    column->setContentsMargins(36, 36, 36, 32);
+    column->setSpacing(10);
+    column->addWidget(logo);
+    column->addSpacing(6);
+    column->addWidget(wordmark);
+    column->addWidget(tagline);
+    column->addSpacing(20);
+    column->addWidget(prompt);
     column->addWidget(passwordEdit_);
     column->addWidget(unlockButton_);
+    column->addSpacing(6);
     column->addWidget(notice);
 
     auto* outer = new QVBoxLayout(this);
     outer->addStretch();
-    outer->addWidget(form, 0, Qt::AlignHCenter);
+    outer->addWidget(card, 0, Qt::AlignHCenter);
     outer->addStretch();
 
     // The button is only clickable when the field isn't empty.

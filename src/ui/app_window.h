@@ -7,15 +7,24 @@ class QStackedWidget;
 namespace vault::ui {
 
 class ClipboardGuard;
+class TitleBar;
 class Toast;
 class UnlockScreen;
 class VaultScreen;
 
+// VAULT's frameless main window: our own TitleBar on top, the Unlock/Vault screens below.
+// On Windows it keeps a real (invisible) frame so Windows handles moving, resizing,
+// snapping and the snap-layouts menu; see nativeEvent().
 class AppWindow : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit AppWindow(QWidget* parent = nullptr);
+
+protected:
+    void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
 
 private slots:
     void showVault();
@@ -23,11 +32,15 @@ private slots:
     void onCopyRequested(const QString& text, bool sensitive, const QString& what);
 
 private:
+    void toggleMaximized();
+
+    TitleBar* titleBar_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     UnlockScreen* unlockScreen_ = nullptr;
     VaultScreen* vaultScreen_ = nullptr;
     ClipboardGuard* clipboard_ = nullptr;
     Toast* toast_ = nullptr;
+    bool nativeFrameReady_ = false;
 };
 
 }  // namespace vault::ui

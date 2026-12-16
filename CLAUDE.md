@@ -2,8 +2,9 @@
 
 Local-first Windows password manager in C++17.
 Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
-Current state: Milestone 7 (3-pane vault on TEMPORARY synthetic demo data; copy/reveal with a
-toast bar and 20 s clipboard clear; Unlock is still a TEMPORARY placeholder). Roadmap: `docs/roadmap.md`.
+Current state: Redesign R1 (new palette, Lucide icons, frameless window + title bar, layout skeleton;
+M7 features on TEMPORARY demo data; Unlock is still a TEMPORARY placeholder). Roadmap: `docs/roadmap.md`.
+Dependencies: Qt 6 (Widgets, Svg), libsodium, SQLite; Lucide icons 1.92.0 (ISC) in `resources/icons/`.
 
 ## Environment
 - Windows 11, MSYS2 UCRT64 toolchain: g++, CMake, Ninja (in `C:\msys64\ucrt64\bin`).

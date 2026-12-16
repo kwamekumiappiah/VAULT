@@ -21,7 +21,7 @@ int main(int argc, char* argv[]) {
     std::cout << "SQLite:    " << vault::core::sqlite_version() << std::endl;
 
     QApplication app(argc, argv);
-    vault::ui::applyDarkTheme(app);
+    vault::ui::applyTheme(app);
 
     vault::ui::AppWindow window;
     window.show();

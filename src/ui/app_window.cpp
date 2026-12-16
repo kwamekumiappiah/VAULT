@@ -1,46 +1,93 @@
 #include "ui/app_window.h"
 
 #include <QApplication>
+#include <QKeySequence>
+#include <QScreen>
+#include <QShortcut>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <algorithm>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX  // stop windows.h defining min/max macros, which break std::min
+#endif
+#include <windows.h>
+#include <windowsx.h>  // GET_X_LPARAM / GET_Y_LPARAM
+#include <dwmapi.h>
+#endif
 
 #include "core/demo_data.h"
 #include "ui/screens/unlock_screen.h"
 #include "ui/screens/vault_screen.h"
 #include "ui/services/clipboard_guard.h"
+#include "ui/widgets/title_bar.h"
 #include "ui/widgets/toast.h"
 
 namespace vault::ui {
 
+namespace {
+constexpr int kResizeBorder = 6;     // how close to the edge (layout pixels) the mouse resizes
+constexpr int kDesignWidth = 1600;   // default size, from docs/design/reference/vault-main.png
+constexpr int kDesignHeight = 940;
+constexpr int kMinWidth = 1100;
+constexpr int kMinHeight = 700;
+}  // namespace
+
 AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
-    // The screen stack fills the central area; the toast floats on top of it
-    // (it is not in the layout, so showing it never moves anything).
-    auto* central = new QWidget(this);
-    stack_ = new QStackedWidget(central);
+    setObjectName("appWindow");
+    setWindowFlags(windowFlags() | Qt::FramelessWindowHint);  // no Windows title bar; we draw our own
+
+    auto* root = new QWidget(this);
+    root->setObjectName("appRoot");
+
+    titleBar_ = new TitleBar(this, root);
+    stack_ = new QStackedWidget(root);
     unlockScreen_ = new UnlockScreen(stack_);
     vaultScreen_ = new VaultScreen(stack_);
     stack_->addWidget(unlockScreen_);
     stack_->addWidget(vaultScreen_);
 
-    auto* layout = new QVBoxLayout(central);
+    auto* layout = new QVBoxLayout(root);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(stack_);
-    setCentralWidget(central);
+    layout->setSpacing(0);
+    layout->addWidget(titleBar_);
+    layout->addWidget(stack_, 1);
+    setCentralWidget(root);
 
-    toast_ = new Toast(central);
+    // The toast floats on top of the content (not in the layout).
+    toast_ = new Toast(root);
 
     setWindowTitle("VAULT");
-    resize(1000, 640);
+    setMinimumSize(kMinWidth, kMinHeight);
+    if (const QScreen* screen = this->screen()) {
+        // The design's size, shrunk to fit this screen, and centred.
+        const QRect available = screen->availableGeometry();
+        const int width = std::min(kDesignWidth, available.width() * 92 / 100);
+        const int height = std::min(kDesignHeight, available.height() * 92 / 100);
+        resize(width, height);
+        move(available.center() - QPoint(this->width() / 2, this->height() / 2));
+    } else {
+        resize(kDesignWidth, kDesignHeight);
+    }
 
     clipboard_ = new ClipboardGuard(this);
 
     connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::showVault);
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
     connect(vaultScreen_, &VaultScreen::copyRequested, this, &AppWindow::onCopyRequested);
+    connect(titleBar_, &TitleBar::searchTextChanged, vaultScreen_, &VaultScreen::setGlobalSearch);
+    connect(titleBar_, &TitleBar::maximizeClicked, this, &AppWindow::toggleMaximized);
+
+    auto* searchShortcut = new QShortcut(QKeySequence("Ctrl+K"), this);
+    connect(searchShortcut, &QShortcut::activated, titleBar_, &TitleBar::focusSearch);
 
     connect(clipboard_, &ClipboardGuard::countdownStarted, toast_, &Toast::startCountdown);
     connect(clipboard_, &ClipboardGuard::countdownTick, this, [this](int secondsLeft) {
-        toast_->setCountdownText(QString("Password copied. Clipboard clears in %1 s.").arg(secondsLeft));
+        // Shown like a clock: "0:20", "0:19", ... ("%2" is padded to two digits with '0').
+        toast_->setCountdownText(QString::fromUtf8("Password copied · Auto-clear %1:%2")
+                                     .arg(secondsLeft / 60)
+                                     .arg(secondsLeft % 60, 2, 10, QLatin1Char('0')));
     });
     connect(clipboard_, &ClipboardGuard::cleared, this, [this] { toast_->showMessage("Clipboard cleared."); });
     connect(clipboard_, &ClipboardGuard::cancelled, toast_, &Toast::dismiss);
@@ -59,11 +106,13 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
 void AppWindow::showVault() {
     // TEMPORARY: demo data until real storage and unlock (M14/M16).
     vaultScreen_->loadVault(core::demo_categories(), core::demo_entries());
+    titleBar_->setSearchEnabled(true);
     stack_->setCurrentWidget(vaultScreen_);
 }
 
 void AppWindow::lock() {
     clipboard_->clearNow();              // wipe a pending password first
+    titleBar_->setSearchEnabled(false);  // hide and clear the vault search
     vaultScreen_->clearSensitiveData();  // clear first, then hide
     unlockScreen_->reset();
     stack_->setCurrentWidget(unlockScreen_);
@@ -74,6 +123,148 @@ void AppWindow::onCopyRequested(const QString& text, bool sensitive, const QStri
     if (!sensitive) {
         toast_->showMessage(what + " copied.");
     }
+}
+
+void AppWindow::toggleMaximized() {
+    if (isMaximized()) {
+        showNormal();
+    } else {
+        showMaximized();
+    }
+}
+
+void AppWindow::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::WindowStateChange) {
+        titleBar_->setMaximized(isMaximized());
+    }
+    QMainWindow::changeEvent(event);
+}
+
+// --- Windows frame integration ---
+//
+// Qt's frameless flag removes the window's frame *styles*, and without them Windows offers
+// no snapping (drag to edges, Win+arrows, snap layouts). So on first show we:
+//   1. give the window the normal frame styles back (WS_OVERLAPPEDWINDOW),
+//   2. answer WM_NCCALCSIZE with "all of the window is content", so Windows draws no frame,
+//   3. answer WM_NCHITTEST with what is under the mouse (an edge, the title bar's empty
+//      space, the maximize button, or content), so Windows does moving, resizing,
+//      snapping, double-click-to-maximize and the snap-layouts menu itself.
+
+void AppWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+#ifdef Q_OS_WIN
+    if (!nativeFrameReady_) {
+        nativeFrameReady_ = true;
+        const auto hwnd = reinterpret_cast<HWND>(winId());  // the native window handle
+
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style &= ~static_cast<LONG_PTR>(WS_POPUP);
+        style |= WS_OVERLAPPEDWINDOW;  // caption, resizable frame, minimize and maximize boxes
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+        // Windows 11 rounded corners (square again when maximized or snapped).
+        const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+    }
+#endif
+}
+
+bool AppWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
+#ifdef Q_OS_WIN
+    if (eventType != "windows_generic_MSG") {
+        return QMainWindow::nativeEvent(eventType, message, result);
+    }
+    MSG* msg = static_cast<MSG*>(message);
+
+    switch (msg->message) {
+    case WM_NCCALCSIZE:
+        if (msg->wParam == TRUE) {
+            // Leave the whole window as content. When maximized, Windows makes the window a bit
+            // larger than the screen (to hide the frame), so shrink the content to the work area.
+            if (IsZoomed(msg->hwnd)) {
+                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+                MONITORINFO monitor{};
+                monitor.cbSize = sizeof(monitor);
+                if (GetMonitorInfoW(MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+                    params->rgrc[0] = monitor.rcWork;
+                }
+            }
+            *result = 0;
+            return true;
+        }
+        break;
+
+    case WM_NCHITTEST: {
+        // The mouse position arrives in physical screen pixels; convert to our layout pixels.
+        POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+        ScreenToClient(msg->hwnd, &point);
+        const qreal ratio = devicePixelRatioF();
+        const QPoint pos(qRound(point.x / ratio), qRound(point.y / ratio));
+
+        LRESULT hit = HTCLIENT;
+        if (!isMaximized()) {
+            const bool left = pos.x() < kResizeBorder;
+            const bool right = pos.x() >= width() - kResizeBorder;
+            const bool top = pos.y() < kResizeBorder;
+            const bool bottom = pos.y() >= height() - kResizeBorder;
+            if (top && left) hit = HTTOPLEFT;
+            else if (top && right) hit = HTTOPRIGHT;
+            else if (bottom && left) hit = HTBOTTOMLEFT;
+            else if (bottom && right) hit = HTBOTTOMRIGHT;
+            else if (left) hit = HTLEFT;
+            else if (right) hit = HTRIGHT;
+            else if (top) hit = HTTOP;
+            else if (bottom) hit = HTBOTTOM;
+        }
+        if (hit == HTCLIENT) {
+            const QPoint inBar = titleBar_->mapFrom(this, pos);
+            if (titleBar_->rect().contains(inBar)) {
+                switch (titleBar_->hitTest(inBar)) {
+                case TitleBar::Hit::Caption: hit = HTCAPTION; break;
+                case TitleBar::Hit::MaximizeButton: hit = HTMAXBUTTON; break;
+                case TitleBar::Hit::Content: break;
+                }
+            }
+        }
+        titleBar_->setMaximizeHovered(hit == HTMAXBUTTON);
+        *result = hit;
+        return true;
+    }
+
+    // The maximize button is "Windows' maximize button" now (that's what shows the snap-layouts
+    // menu), so its clicks arrive as non-client messages instead of normal Qt clicks.
+    case WM_NCMOUSEMOVE: {
+        TRACKMOUSEEVENT track{};
+        track.cbSize = sizeof(track);
+        track.dwFlags = TME_LEAVE | TME_NONCLIENT;  // ask for WM_NCMOUSELEAVE
+        track.hwndTrack = msg->hwnd;
+        TrackMouseEvent(&track);
+        break;
+    }
+    case WM_NCMOUSELEAVE:
+        titleBar_->setMaximizeHovered(false);
+        break;
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+        if (msg->wParam == HTMAXBUTTON) {
+            *result = 0;  // handled: stop Windows drawing its own classic button
+            return true;
+        }
+        break;
+    case WM_NCLBUTTONUP:
+        if (msg->wParam == HTMAXBUTTON) {
+            toggleMaximized();
+            *result = 0;
+            return true;
+        }
+        break;
+    default:
+        break;
+    }
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
 }
 
 }  // namespace vault::ui

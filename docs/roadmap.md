@@ -4,8 +4,23 @@ The reference for milestone planning. Each milestone gets its own detailed plan 
 and its own branch from `main` (for example `m4-core-library`).
 
 ## Decisions
-- **Layout:** 3-pane: sidebar | entry list | detail panel.
-- **Entries:** credentials only: title, username, password, URL, notes, optional category.
+- **Layout:** the design in `docs/design/reference/vault-main.png`: a custom frameless top bar, then
+  sidebar | "My Vault" header over list + detail | dashboard column (Vault Health, Quick Actions, Insights).
+  Colours come only from `docs/design/palette.md`. (Replaces the earlier 3-pane layout; redesign R1–R4.)
+- **Redesign decisions (2026-12-16):**
+  - Favorites are back (star on rows and detail, sidebar item and list tab).
+  - Custom title bar, Lucide SVG icons, Segoe UI Variable font.
+  - Panels for features not built yet are shown in place but clearly disabled, with no fake numbers.
+  - The list scrolls with "Showing N items" (no pagination).
+  - The sparkle, bell and avatar from the image are left out.
+  - Entries show monogram tiles, never brand logos.
+  - The greeting doesn't contain a real name, and demo data stays synthetic.
+  - The banner is an owner-supplied image (`resources/images/banner.png`).
+  - Two searches, as in the design: the list search (Ctrl+F) filters the current list; the top-bar
+    search (Ctrl+K) searches the whole vault. Once pages and actions exist (M8+), the top search becomes
+    a quick-jump with a drop-down of entries, pages and actions.
+- **Entries:** credentials only: title, username, password, URL, notes, optional category; from R2 also
+  favorite, subtitle, tags, created/updated times.
 - **Categories:** user-defined names (defaults: Personal, Work, Finance). The sidebar shows All items, then
   the categories.
 - **Features:** password generator, auto-lock + clipboard clear, strength meter, categories.
@@ -15,7 +30,9 @@ and its own branch from `main` (for example `m4-core-library`).
   - `src/core/` builds the `vault_core` static library. It's plain C++17 + libsodium + SQLite, with no Qt,
     and it's tested in `tests/`.
   - `src/ui/` is Qt Widgets. It only displays and calls the core.
-- **No new dependencies.** Tests use plain C++ `CHECK` macros run by CTest.
+- **Dependencies:** Qt 6 (Widgets, Svg), libsodium, SQLite, and Lucide icons 1.92.0 (ISC/MIT, only the
+  icons used, in `resources/icons/` with `LICENSE`). Nothing else without asking. Tests use plain C++
+  `CHECK` macros run by CTest.
 
 ## Code structure
 ```
@@ -75,6 +92,10 @@ docs/       roadmap.md, search-design.md (before M14)
 | 5  | **App shell:** AppWindow + QStackedWidget: Unlock (TEMPORARY placeholder) and Vault (placeholder); one dark QSS; demo MainWindow removed | Done |
 | 6  | **Vault 3-pane** with synthetic entries and default categories; search; read-only detail; Lock with clear-on-lock | Done |
 | 7  | **Toast + clipboard guard**, reveal/copy | Done |
+| R1 | **Redesign foundation:** palette in code (`palette.h` + `@name` stylesheet template, tested), Lucide icons via Qt SVG + resources, frameless window with custom title bar (Ctrl+K search), layout skeleton (sidebar, header, list/detail cards, dashboard column), restyled unlock card | New look; all M6/M7 features still work |
+| R2 | **Sidebar + core data:** favorite/subtitle/tags/timestamps in `Entry`, favorites filter, counts, URL→domain (tests); ~28 demo entries; sidebar nav with icons, counts, collapsible categories, status card, Lock Vault (Ctrl+L) | Sidebar matches the design |
+| R3 | **List + detail:** tabs (All/Favorites/Recent), sort, row delegate (monogram, chip, star, ⋯ menu), detail header card, tabs, field cards, tags, timestamps | List and detail match the design |
+| R4 | **Dashboard + banner + glows:** Vault Health / Quick Actions / Insights (disabled until their milestones), banner image, glow effects, side-by-side check against the reference | Whole window matches the design |
 | 8  | **Entry editor + category management** (add/edit/delete, Undo toast) on the in-memory model | Full add/edit/delete on demo data and categories |
 | 9  | **Password generator logic** in core + tests | `ctest` passes the generator tests |
 | 10 | **Strength scoring logic** in core + tests (hint never contains the input) | `ctest` passes the strength tests |

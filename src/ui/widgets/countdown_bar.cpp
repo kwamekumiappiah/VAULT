@@ -5,12 +5,13 @@
 #include <QRectF>
 #include <algorithm>
 
+#include "ui/palette.h"
+
 namespace vault::ui {
 
 namespace {
-// Same colours as the dark theme. They move into the theme when light/dark arrives (M17).
-const QColor kTrackColor("#3c3f45");
-const QColor kFillColor("#4f8cff");
+const QColor kTrackColor(palette::kBorderDefault);
+const QColor kFillColor(palette::kColorPrimary);
 }  // namespace
 
 CountdownBar::CountdownBar(QWidget* parent) : QWidget(parent) {

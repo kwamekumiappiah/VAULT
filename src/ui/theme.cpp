@@ -1,41 +1,112 @@
 #include "ui/theme.h"
 
 #include <QApplication>
+#include <QStringList>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/text_template.h"
+#include "ui/palette.h"
 
 namespace vault::ui {
 
 namespace {
-const char* const kDarkStyleSheet = R"(
-QWidget            { background-color: #1e1f22; color: #e6e6e6; font-size: 10pt; }
-QLabel#screenTitle { font-size: 24pt; font-weight: 600; }
-QLabel#hint        { color: #9aa0a6; }
-QLineEdit          { background: #2b2d31; border: 1px solid #3c3f45; border-radius: 6px; padding: 8px; }
-QLineEdit:focus    { border-color: #4f8cff; }
-QPushButton        { background: #2b2d31; border: 1px solid #3c3f45; border-radius: 6px; padding: 8px 16px; }
-QPushButton:hover  { background: #34373c; }
-QPushButton#primaryButton          { background: #4f8cff; border: none; color: #ffffff; font-weight: 600; }
-QPushButton#primaryButton:hover    { background: #6a9dff; }
-QPushButton#primaryButton:disabled { background: #2b2d31; color: #6b6f76; }
-QWidget#sidebarPanel  { background-color: #232428; }
-QLabel#sidebarTitle   { font-size: 14pt; font-weight: 600; padding: 6px 4px; }
-QLabel#detailTitle    { font-size: 18pt; font-weight: 600; }
-QLabel#fieldName      { color: #9aa0a6; }
-QListView, QListWidget              { background: transparent; border: none; outline: 0; }
-QListView::item, QListWidget::item  { padding: 8px 10px; border-radius: 6px; }
-QListView::item:hover:!selected, QListWidget::item:hover:!selected { background: #2b2d31; }
-QListView::item:selected, QListWidget::item:selected { background: #2f3b55; color: #ffffff; }
-QSplitter::handle     { background: #2b2d31; }
-QSplitter::handle:horizontal { width: 1px; }
-QFrame#toast            { background: #2b2d31; border: 1px solid #3c3f45; border-radius: 10px; }
-QFrame#toast QLabel     { background: transparent; }
-QPushButton#smallButton { padding: 4px 10px; font-size: 9pt; }
-QLabel#passwordValue    { font-family: "Consolas", monospace; }
+
+// The stylesheet, written with "@name" placeholders from docs/design/palette.md.
+// applyTheme() fills them in from palette.h. No hex colours here.
+const char* const kStyleTemplate = R"(
+QMainWindow#appWindow, QWidget#appRoot { background-color: @bg-main; }
+QWidget  { color: @text-primary; }
+QToolTip { background-color: @bg-elevated; color: @text-primary; border: 1px solid @border-default; padding: 4px 8px; }
+
+/* Title bar */
+QWidget#titleBar          { background-color: @bg-deep; border-bottom: 1px solid @border-subtle; }
+QLineEdit#globalSearch    { background-color: @bg-secondary; border-radius: 10px; padding: 7px 10px; }
+QToolButton#windowButton, QToolButton#closeButton { background: transparent; border: none; border-radius: 6px; }
+QToolButton#windowButton:hover, QToolButton#windowButton[hovered="true"] { background-color: @bg-elevated; }
+QToolButton#closeButton:hover  { background-color: @danger; }
+
+/* Text */
+QLabel#hint          { color: @text-muted; }
+QLabel#subtitle      { color: @text-secondary; }
+QLabel#pageTitle     { font-size: 22pt; font-weight: 700; }
+QLabel#pageSubtitle  { color: @text-secondary; font-size: 11pt; }
+QLabel#cardTitle     { font-size: 12pt; font-weight: 600; }
+QLabel#detailTitle   { font-size: 18pt; font-weight: 600; }
+QLabel#fieldName     { color: @text-muted; }
+QLabel#passwordValue { font-family: "Consolas", monospace; }
+
+/* Panels and cards */
+QWidget#sidebarPanel { background-color: @bg-deep; border-right: 1px solid @border-subtle; }
+QWidget#pageHeader   { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                                   stop: 0 @bg-secondary, stop: 1 @color-deep-blue);
+                       border: 1px solid @border-default; border-radius: 14px; }
+QFrame#card          { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+
+/* Inputs */
+QLineEdit       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
+                  padding: 8px 10px; selection-background-color: @color-primary; }
+QLineEdit:focus { border-color: @color-primary; }
+
+/* Buttons */
+QPushButton          { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 10px;
+                       padding: 8px 16px; }
+QPushButton:hover    { background-color: @bg-card; }
+QPushButton:disabled { color: @text-disabled; }
+QPushButton#primaryButton          { background-color: @color-primary; border: none; color: @text-primary; font-weight: 600; }
+QPushButton#primaryButton:hover    { background-color: @color-blue; }
+QPushButton#primaryButton:disabled { background-color: @bg-elevated; color: @text-disabled; }
+QPushButton#smallButton            { padding: 4px 10px; font-size: 9pt; border-radius: 8px; }
+
+/* Lists */
+QListView, QListWidget             { background: transparent; border: none; outline: 0; }
+QListView::item, QListWidget::item { padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; }
+QListView::item:hover:!selected, QListWidget::item:hover:!selected { background-color: @bg-elevated; }
+QListView::item:selected, QListWidget::item:selected {
+    background-color: @bg-elevated; border: 1px solid @color-primary; color: @text-primary; }
+
+/* Scrollbars */
+QScrollBar:vertical                 { background: transparent; width: 16px; margin: 2px 2px 2px 8px; } /* 8 px gap from the rows */
+QScrollBar::handle:vertical         { background: @border-default; border-radius: 3px; min-height: 24px; }
+QScrollBar::handle:vertical:hover   { background: @bg-card; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+
+/* Toast */
+QFrame#toast        { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 12px; }
+QFrame#toast QLabel { background: transparent; }
 )";
+
 }  // namespace
 
-void applyDarkTheme(QApplication& app) {
+void applyTheme(QApplication& app) {
     app.setStyle("Fusion");
-    app.setStyleSheet(kDarkStyleSheet);
+
+    // Segoe UI Variable ships with Windows 11; Segoe UI is the fallback on older systems.
+    QFont font;
+    font.setFamilies({"Segoe UI Variable Text", "Segoe UI"});
+    font.setPointSizeF(10);
+    app.setFont(font);
+
+    std::vector<std::pair<std::string, std::string>> colours;
+    for (const auto& swatch : palette::kAll) {
+        colours.emplace_back(swatch.name, swatch.hex);
+    }
+    const core::TemplateResult result = core::fill_template(kStyleTemplate, colours);
+    for (const std::string& name : result.unknown) {
+        std::cerr << "VAULT: stylesheet uses unknown colour @" << name << '\n';
+    }
+    app.setStyleSheet(QString::fromStdString(result.text));
+}
+
+QFont wordmarkFont(int pointSize) {
+    QFont font = QApplication::font();
+    font.setPointSize(pointSize);
+    font.setWeight(QFont::Bold);
+    font.setLetterSpacing(QFont::AbsoluteSpacing, pointSize * 0.45);
+    return font;
 }
 
 }  // namespace vault::ui

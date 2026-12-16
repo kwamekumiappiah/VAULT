@@ -20,7 +20,8 @@ namespace vault::ui {
 class EntryDetail;
 class EntryListModel;
 
-// The unlocked vault: sidebar (All items + categories) | searchable list | detail.
+// The unlocked vault, laid out like docs/design/reference/vault-main.png:
+// sidebar | header + (list card, detail card) | dashboard column.
 class VaultScreen : public QWidget {
     Q_OBJECT
 
@@ -36,11 +37,18 @@ public:
     // Hides a revealed password (used when VAULT stops being the active app).
     void hideRevealedPassword();
 
+public slots:
+    // Search from the title bar (Ctrl+K): searches the whole vault (switches to All items).
+    void setGlobalSearch(const QString& text);
+
 signals:
     void lockRequested();
     // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
     // `what` is a non-secret name for messages, e.g. "Username".
     void copyRequested(const QString& text, bool sensitive, const QString& what);
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
 
 private slots:
     void onCategoryRowChanged(int row);
@@ -59,6 +67,7 @@ private:
     QLabel* emptyLabel_ = nullptr;
     EntryDetail* detail_ = nullptr;
     EntryListModel* model_ = nullptr;
+    QWidget* dashboard_ = nullptr;
 
     std::vector<core::Category> categories_;
     core::EntryFilter filter_;

@@ -42,6 +42,7 @@ Toast::Toast(QWidget* parent) : QFrame(parent) {
 }
 
 void Toast::showMessage(const QString& text, int durationMs) {
+    label_->setAlignment(Qt::AlignCenter);  // a plain message sits in the middle of the pill
     label_->setText(text);
     barAnimation_->stop();
     bar_->hide();
@@ -58,6 +59,7 @@ void Toast::startCountdown(int remainingMs, int totalMs) {
         barAnimation_->setDuration(remainingMs);  // ends exactly at the guard's deadline
         barAnimation_->start();
     }
+    label_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);  // text on the left, bar on the right
     bar_->show();
     showFloating();
 }
