@@ -168,6 +168,76 @@ QScrollBar::handle:vertical:hover   { background: @bg-card; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 
+/* Entry list card (R3), measured from the reference: a dark card, the rows a step lighter */
+QFrame#listCard              { background-color: @bg-deep; border: 1px solid @border-subtle; border-radius: 14px; }
+/* Tabs are pills: [icon] name [count]. The chosen one is blue (and glows, set in code). */
+QPushButton#listTab          { background: transparent; border: 1px solid transparent; border-radius: 10px;
+                               padding: 0; outline: none; }
+QPushButton#listTab:hover:!checked { background-color: @bg-secondary; }
+QPushButton#listTab:checked  { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                                                           stop: 0 @color-blue, stop: 1 @color-deep-blue);
+                               border-color: @color-primary; }
+QPushButton#listTab:focus    { border-color: @color-cyan; }
+QLabel#tabText               { background: transparent; color: @text-secondary; font-size: @size-nav; font-weight: @weight-nav; }
+QLabel#tabText[active="true"] { color: @text-primary; }
+QLabel#tabBadge              { background-color: @bg-elevated; border-radius: 8px; padding: 1px 0px; color: @text-primary;
+                               font-size: @size-label; font-weight: @weight-label; }
+QLabel#tabBadge[active="true"] { background-color: @color-deep-blue; }
+/* Search: taller, with a 20 px icon (a child label) and a "Ctrl + F" key-cap at the right */
+QLineEdit#listSearch         { padding-left: 44px; padding-right: 10px; background-color: @bg-secondary;
+                               border-color: @border-subtle; font-size: @size-subtitle; font-weight: @weight-subtitle; }
+QLineEdit#listSearch:focus   { border-color: @color-cyan; background-color: @bg-panel; }
+QLabel#keycap                { background-color: @bg-elevated; border-radius: 7px; padding: 3px 9px;
+                               color: @text-secondary; font-size: @size-label; font-weight: @weight-caption; }
+QToolButton#listTool         { background-color: @bg-secondary; border: 1px solid transparent; border-radius: 10px; }
+QToolButton#listTool:hover   { background-color: @bg-elevated; }
+QToolButton#listTool:focus   { border-color: @color-cyan; }
+QToolButton#listTool:disabled { background-color: transparent; }
+QToolButton#listTool[active="true"] { background-color: @color-primary; }
+QToolButton#listTool::menu-indicator { image: none; width: 0; }
+QListView#entryList          { background: transparent; }
+QListView#entryList::item    { padding: 0; border: none; background: transparent; }  /* the row delegate draws the card */
+/* A thin scrollbar floating over the rows' right edge (OverlayScrollBar) */
+QScrollBar#overlayScroll                { background: transparent; width: 8px; margin: 0; }
+QScrollBar#overlayScroll::handle:vertical { background: @bg-card; border-radius: 3px; min-height: 32px; margin: 0 1px; }
+QScrollBar#overlayScroll::handle:vertical:hover { background: @border-default; }
+QScrollBar#overlayScroll::add-line:vertical, QScrollBar#overlayScroll::sub-line:vertical { height: 0; }
+QScrollBar#overlayScroll::add-page:vertical, QScrollBar#overlayScroll::sub-page:vertical { background: transparent; }
+QLabel#listFooter            { color: @text-secondary; font-size: @size-subtitle; font-weight: @weight-subtitle; }
+
+/* Entry detail (R3): header card, tabs, field cards, footer */
+QFrame#detailHeader          { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#detailHeader QLabel   { background: transparent; }
+QLabel#detailSubtitle        { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QFrame#actionBar             { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 10px; }
+QToolButton#actionButton, QToolButton#fieldButton { background: transparent; border: none; border-radius: 8px; outline: none; }
+QToolButton#actionButton:hover:enabled, QToolButton#fieldButton:hover:enabled { background-color: @bg-card; }
+QToolButton#actionButton:focus, QToolButton#fieldButton:focus { border: 1px solid @color-cyan; }
+QToolButton#actionButton:disabled, QToolButton#fieldButton:disabled { background: transparent; }
+QPushButton#detailTab        { background: transparent; border: none; border-radius: 8px; padding: 8px 6px;
+                               color: @text-secondary; font-size: @size-nav; font-weight: @weight-nav; outline: none; }
+QPushButton#detailTab:hover  { background-color: @bg-elevated; color: @text-primary; }
+QPushButton#detailTab:checked { color: @text-primary; }
+QPushButton#detailTab:focus  { border: 1px solid @color-cyan; }
+QFrame#tabLine               { background-color: @border-default; border: none; }
+QWidget#tabUnderline         { background-color: @color-primary; border-radius: 1px; }
+QScrollArea#detailScroll, QScrollArea#detailScroll > QWidget > QWidget { background: transparent; border: none; }
+QFrame#fieldCard             { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#fieldCard QLabel      { background: transparent; }
+QLabel#fieldValue            { font-size: @size-body; font-weight: @weight-body; }
+QLabel#fieldValue[empty="true"] { color: @text-muted; }
+QLabel#linkValue             { color: @color-sky; font-size: @size-body; font-weight: @weight-body; }
+QFrame#categoryChip          { background-color: @bg-card; border: 1px solid @border-default; border-radius: 9px; }
+QFrame#categoryChip QLabel   { font-size: @size-label; font-weight: @weight-label; color: @text-primary; }
+QLabel#tagPill               { background-color: @color-deep-blue; border-radius: 9px; padding: 3px 10px;
+                               color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
+QFrame#fieldCard QLabel#tagPill { background-color: @color-deep-blue; }
+QToolButton#addTag           { background: transparent; border: 1px dashed @border-default; border-radius: 9px;
+                               padding: 2px 10px; color: @text-disabled; font-size: @size-caption; font-weight: @weight-caption; }
+QFrame#detailFooter          { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#detailFooter QLabel   { background: transparent; }
+QLabel#footerText            { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }
+
 /* Toast */
 QFrame#toast        { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 12px; }
 QFrame#toast QLabel { background: transparent; }
@@ -231,6 +301,13 @@ QFont wordmarkFont(int pixelSize) {
 QFont monoFont() {
     QFont font(type::kFamilyMono);
     font.setPixelSize(type::kBody.px);
+    return font;
+}
+
+QFont uiFont(const type::Level& level) {
+    QFont font(type::kFamilyUi);
+    font.setPixelSize(level.px);
+    font.setWeight(static_cast<QFont::Weight>(level.weight));
     return font;
 }
 

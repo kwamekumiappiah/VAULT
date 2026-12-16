@@ -8,12 +8,18 @@
 
 #include "core/entry.h"
 #include "core/entry_filter.h"
+#include "core/entry_list.h"
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
+class QButtonGroup;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QListView;
+class QMenu;
+class QPushButton;
 class QStackedWidget;
+class QToolButton;
 
 namespace vault::ui {
 
@@ -22,6 +28,8 @@ class EntryListModel;
 
 // The unlocked vault, laid out like docs/design/reference/vault-main.png:
 // sidebar | header + (list card, detail card) | dashboard column.
+// The list card has tabs (All Items / Favorites / Recent), search, sort and filter menus,
+// the entries drawn as cards, and a "Showing N of M items" footer.
 class VaultScreen : public QWidget {
     Q_OBJECT
 
@@ -55,6 +63,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private slots:
     void applySelection(const vault::ui::SidebarSelection& selection);
@@ -63,17 +72,60 @@ private slots:
     void deleteCategory(qlonglong categoryId);
     void moveCategory(qlonglong categoryId, int position);
     void onSearchTextChanged(const QString& text);
-    void onCurrentEntryChanged(const QModelIndex& current);
+    void onEntrySelectionChanged();  // the chosen (blue) row changed: show it in the detail
+    void toggleFavorite(qlonglong entryId);
+    void showRowMenu(qlonglong entryId, const QPoint& globalPos);
 
 private:
-    void applyFilter();
-    void refreshVault();  // after a change: sidebar counts, list and filter
+    // How the list is narrowed down and ordered changed: rebuild it. `fade` = the rows
+    // cross-fade (tab, sort, filter and sidebar changes; not while typing a search).
+    void applyFilter(bool fade = true);
+    void refreshVault();     // after a change: sidebar counts, list and filter
+    void reloadEntries();    // the entries changed (favourite, last used): list + detail, same selection
+    void updateListChrome(); // tab counts, filter button state, footer, empty message
+    void refreshListTabs();  // the chosen tab's pill look (text colour, icon colour, glow)
+    // Narrow list card: the tabs step down until they fit, never overlapping: first without
+    // icons, then without counts, then the tabs not chosen show only their icon.
+    void fitListTabs();
+    void placeSearchExtras();  // the search icon and the "Ctrl + F" key-cap inside the search box
+    void fitListToWholeRows();  // the list ends on a whole row, never half a card
+    core::EntryFilter currentFilter() const;
+    void rebuildFilterMenu();
+    void selectEntry(std::int64_t id);  // keeps the selection on this entry if it is listed
+    // Arrow keys, Home/End and Page Up/Down move the keyboard cursor (an outline) without
+    // choosing a row; Enter or Space chooses the row under it. Returns true if handled.
+    bool handleListKey(QKeyEvent* event);
+
+    // Copy / reveal / open for the entry with this id; each one counts as "using" it.
+    void copyField(std::int64_t id, const char* field);
+    void revealPassword(std::int64_t id);
+    void openWebsite(std::int64_t id);
+    void markUsed(std::int64_t id);
+
     const core::Category* findCategory(std::int64_t id) const;
-    const core::Entry* currentEntry() const;
+    const core::Entry* findEntry(std::int64_t id) const;
     QString categoryName(std::optional<std::int64_t> id) const;
+    QString categoryIcon(std::optional<std::int64_t> id) const;
 
     Sidebar* sidebar_ = nullptr;  // shown by AppWindow, beside the top bar (see app_window.cpp)
     QLineEdit* search_ = nullptr;
+    QButtonGroup* listTabs_ = nullptr;
+    struct ListTabParts {
+        QPushButton* button = nullptr;
+        QLabel* icon = nullptr;
+        QLabel* text = nullptr;
+        QLabel* badge = nullptr;  // the count (none for Recent)
+        const char* iconName = "";
+    };
+    std::vector<ListTabParts> listTabParts_;
+    QWidget* listTabBar_ = nullptr;
+    QLabel* searchIcon_ = nullptr;
+    QLabel* searchKeycap_ = nullptr;
+    QWidget* listHolder_ = nullptr;  // holds the list; the list's height snaps to whole rows
+    QToolButton* sortButton_ = nullptr;
+    QToolButton* filterButton_ = nullptr;
+    QMenu* filterMenu_ = nullptr;
+    QLabel* footer_ = nullptr;
     QStackedWidget* listStack_ = nullptr;
     QListView* list_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
@@ -82,7 +134,11 @@ private:
     QWidget* dashboard_ = nullptr;
 
     core::VaultData* vault_ = nullptr;  // not owned; nullptr while locked
-    core::EntryFilter filter_;
+    core::EntryFilter sidebarFilter_;   // from the sidebar (category, Favorites, Uncategorized) and search
+    std::vector<std::string> tagFilter_;  // from the filter menu: any of these tags
+    bool withoutCategory_ = false;        // from the filter menu
+    core::ListTab tab_ = core::ListTab::All;
+    core::SortOrder sort_ = core::SortOrder::NameAscending;
 };
 
 }  // namespace vault::ui

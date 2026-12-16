@@ -1,4 +1,5 @@
 #include <optional>
+#include <string>
 
 #include "check.h"
 #include "core/entry_filter.h"
@@ -19,22 +20,29 @@ Entry make_entry() {  // synthetic test data only
     e.category_id = 2;
     return e;
 }
+// A filter with just a category and a search text (the other parts left at "any").
+EntryFilter filter_for(std::optional<std::int64_t> category, const std::string& query) {
+    EntryFilter filter;
+    filter.category_id = category;
+    filter.query = query;
+    return filter;
+}
 }  // namespace
 
 int main() {
     const Entry e = make_entry();
 
     CHECK(matches(e, EntryFilter{}));                                // empty filter shows everything
-    CHECK(matches(e, EntryFilter{2, ""}));                           // matching category
-    CHECK(!matches(e, EntryFilter{3, ""}));                          // other category
-    CHECK(matches(e, EntryFilter{std::nullopt, "mail"}));            // title, lower case
-    CHECK(matches(e, EntryFilter{std::nullopt, "MAIL"}));            // any case
-    CHECK(matches(e, EntryFilter{std::nullopt, "demo_u"}));          // username
-    CHECK(matches(e, EntryFilter{std::nullopt, "example.com"}));     // URL
-    CHECK(!matches(e, EntryFilter{std::nullopt, "zzz"}));            // no match
-    CHECK(!matches(e, EntryFilter{std::nullopt, "Secret"}));         // never searches the password
-    CHECK(!matches(e, EntryFilter{std::nullopt, "remember"}));       // never searches notes
-    CHECK(!matches(e, EntryFilter{3, "mail"}));                      // category AND search must both match
+    CHECK(matches(e, filter_for(2, "")));                           // matching category
+    CHECK(!matches(e, filter_for(3, "")));                          // other category
+    CHECK(matches(e, filter_for(std::nullopt, "mail")));            // title, lower case
+    CHECK(matches(e, filter_for(std::nullopt, "MAIL")));            // any case
+    CHECK(matches(e, filter_for(std::nullopt, "demo_u")));          // username
+    CHECK(matches(e, filter_for(std::nullopt, "example.com")));     // URL
+    CHECK(!matches(e, filter_for(std::nullopt, "zzz")));            // no match
+    CHECK(!matches(e, filter_for(std::nullopt, "Secret")));         // never searches the password
+    CHECK(!matches(e, filter_for(std::nullopt, "remember")));       // never searches notes
+    CHECK(!matches(e, filter_for(3, "mail")));                      // category AND search must both match
 
     // Favorites.
     EntryFilter favorites;
@@ -56,7 +64,19 @@ int main() {
     Entry uncategorized = e;
     uncategorized.category_id.reset();
     CHECK(matches(uncategorized, EntryFilter{}));                    // shows under All items
-    CHECK(!matches(uncategorized, EntryFilter{2, ""}));              // not under a category
+    CHECK(!matches(uncategorized, filter_for(2, "")));              // not under a category
+
+    // Tags: the entry needs at least one of the chosen tags.
+    Entry tagged = make_entry();
+    tagged.tags = {"Streaming", "Personal"};
+    EntryFilter byTag;
+    byTag.tags = {"Personal"};
+    CHECK(matches(tagged, byTag));
+    byTag.tags = {"Work", "Streaming"};
+    CHECK(matches(tagged, byTag));
+    byTag.tags = {"Work"};
+    CHECK(!matches(tagged, byTag));
+    CHECK(!matches(make_entry(), byTag));  // no tags at all
 
     return vault::test::result();
 }

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "core/entry.h"
 
@@ -13,6 +14,7 @@ struct EntryFilter {
     std::string query;                        // empty = no search
     bool favorites_only = false;              // true = only entries marked favorite
     bool uncategorized_only = false;          // true = only entries without a category
+    std::vector<std::string> tags;            // empty = any; else the entry has at least one of them
 };
 
 // True if the entry should be listed for this filter. All set parts must match.

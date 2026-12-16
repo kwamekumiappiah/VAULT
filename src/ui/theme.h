@@ -2,6 +2,8 @@
 
 #include <QFont>
 
+#include "ui/typography.h"
+
 class QApplication;
 
 namespace vault::ui {
@@ -15,5 +17,9 @@ QFont wordmarkFont(int pixelSize);
 
 // JetBrains Mono at body size, for passwords and technical text set from code.
 QFont monoFont();
+
+// Inter at one of the type scale's levels (size and weight), for text painted from code
+// (e.g. the entry list's rows). Widgets get theirs from the stylesheet instead.
+QFont uiFont(const type::Level& level);
 
 }  // namespace vault::ui

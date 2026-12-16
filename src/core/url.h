@@ -11,4 +11,10 @@ namespace vault::core {
 // Returns an empty string if no host can be found.
 [[nodiscard]] std::string display_domain(const std::string& url);
 
+// True only for a web address VAULT may hand to the browser: it starts with "http://" or
+// "https://" (any case), has a host, and contains no spaces or control characters.
+// Anything else (file:, javascript:, mailto:, a program path, ...) is refused, so an entry's
+// URL can never launch something other than a web page.
+[[nodiscard]] bool is_openable_web_url(const std::string& url);
+
 }  // namespace vault::core

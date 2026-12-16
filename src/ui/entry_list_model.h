@@ -1,28 +1,45 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QString>
 #include <cstddef>
+#include <cstdint>
+#include <map>
 #include <vector>
 
 #include "core/entry.h"
 #include "core/entry_filter.h"
+#include "core/entry_list.h"
 
 namespace vault::ui {
 
-// Holds the unlocked entries and exposes the ones that pass the current filter
-// to a QListView. Filtering itself is core::matches().
+// Holds the unlocked entries and exposes the ones to list, in order, to a QListView.
+// What to list and in what order is decided by core::arrange() (filter, tab, sort).
 class EntryListModel : public QAbstractListModel {
     Q_OBJECT
 
 public:
+    // What the row delegate reads for each row.
+    enum Role {
+        IdRole = Qt::UserRole + 1,
+        TitleRole,         // QString
+        DomainRole,        // QString: the website's host, e.g. "mail.example.com"
+        CategoryNameRole,  // QString, empty = no category
+        CategoryIconRole,  // QString: Lucide icon name
+        FavoriteRole,      // bool
+    };
+
     explicit EntryListModel(QObject* parent = nullptr);
 
     void setEntries(std::vector<core::Entry> entries);
-    void setFilter(core::EntryFilter filter);
+    void setCategories(const std::vector<core::Category>& categories);
+    void setView(core::EntryFilter filter, core::ListTab tab, core::SortOrder sort);
     void clear();  // removes every entry (used on lock)
 
     // The entry shown at `row`, or nullptr if there is none.
     const core::Entry* entryAt(int row) const;
+    // The row showing the entry with this id, or -1.
+    int rowOf(std::int64_t id) const;
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
@@ -30,9 +47,17 @@ public:
 private:
     void rebuildVisibleRows();
 
+    struct CategoryLook {
+        QString name;
+        QString icon;
+    };
+
     std::vector<core::Entry> entries_;
-    std::vector<std::size_t> visible_;  // positions in entries_ that pass the filter
+    std::map<std::int64_t, CategoryLook> categories_;
+    std::vector<std::size_t> visible_;  // positions in entries_, in display order
     core::EntryFilter filter_;
+    core::ListTab tab_ = core::ListTab::All;
+    core::SortOrder sort_ = core::SortOrder::NameAscending;
 };
 
 }  // namespace vault::ui

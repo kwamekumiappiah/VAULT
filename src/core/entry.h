@@ -30,6 +30,7 @@ struct Entry {
     std::vector<std::string> tags;
     std::int64_t created_at = 0;              // Unix time in seconds
     std::int64_t updated_at = 0;              // Unix time in seconds
+    std::int64_t last_used_at = 0;            // Unix time of the last copy/reveal/open; 0 = never
 };
 
 // Everything in an unlocked vault.

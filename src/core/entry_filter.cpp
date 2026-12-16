@@ -29,6 +29,14 @@ bool matches(const Entry& entry, const EntryFilter& filter) {
     if (filter.category_id && entry.category_id != filter.category_id) {
         return false;
     }
+    if (!filter.tags.empty()) {
+        const bool tagged = std::any_of(filter.tags.begin(), filter.tags.end(), [&entry](const std::string& tag) {
+            return std::find(entry.tags.begin(), entry.tags.end(), tag) != entry.tags.end();
+        });
+        if (!tagged) {
+            return false;
+        }
+    }
     if (filter.query.empty()) {
         return true;
     }

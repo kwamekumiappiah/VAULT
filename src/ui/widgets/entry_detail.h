@@ -1,29 +1,47 @@
 #pragma once
 
+#include <QString>
 #include <QWidget>
+#include <cstdint>
+#include <vector>
 
 #include "core/entry.h"
 
+class QButtonGroup;
+class QFrame;
+class QHBoxLayout;
 class QLabel;
 class QPropertyAnimation;
 class QPushButton;
 class QStackedWidget;
+class QToolButton;
+class QVariantAnimation;
 
 namespace vault::ui {
 
 class CountdownBar;
 
-// View of one entry with copy and show/hide buttons. It never fetches or keeps the
-// password itself: it shows a mask until revealPassword() is called, and hides it
-// again after 30 seconds (a small bar shows the time left), on hidePassword() or on clear().
+// The selected entry, like docs/design/reference/vault-main.png:
+// - a header card: monogram, title, description and actions (favourite, edit, duplicate,
+//   delete; editing arrives in M8, so those three are shown but disabled);
+// - tabs: Details (website, username, password, category, tags), Security, Activity, Notes;
+// - a footer with when it was created and last changed.
+// It never fetches or keeps the password itself: it shows a mask until revealPassword() is
+// called, and hides it again after 30 seconds (a small bar shows the time left), on
+// hidePassword(), on showing another entry or on clear().
 class EntryDetail : public QWidget {
     Q_OBJECT
 
 public:
     explicit EntryDetail(QWidget* parent = nullptr);
 
-    void showEntry(const core::Entry& entry, const QString& categoryName);
+    // Shows `entry`. If it is the entry already shown (e.g. after its favourite mark or
+    // "last used" time changed), the fields are refreshed in place: a revealed password
+    // stays revealed and nothing fades.
+    void showEntry(const core::Entry& entry, const QString& categoryName, const QString& categoryIcon);
     void clear();  // empties every field, hides a revealed password, shows "select an item"
+
+    std::int64_t shownId() const { return shownId_; }  // 0 = none
 
     void revealPassword(const QString& password);  // shows it for 30 s, then hides it again
     void hidePassword();
@@ -32,28 +50,65 @@ signals:
     void copyUsernameRequested();
     void copyPasswordRequested();
     void copyUrlRequested();
+    void openUrlRequested();
     void revealPasswordRequested();
+    void favoriteToggleRequested();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
-    void resetCopyButtons();
+    void showTab(int index, bool animate);
+    void moveUnderline(bool animate);
+    void setFavorite(bool favorite, bool animate);
+    void setTags(const std::vector<std::string>& tags);
+    static void flashCopied(QToolButton* button);
 
-    QStackedWidget* stack_ = nullptr;
+    std::int64_t shownId_ = 0;
+    QStackedWidget* stack_ = nullptr;   // "select an item" or the entry
     QLabel* emptyLabel_ = nullptr;
     QWidget* content_ = nullptr;
+
+    // Header
+    QLabel* monogram_ = nullptr;
     QLabel* title_ = nullptr;
-    QLabel* category_ = nullptr;
+    QLabel* subtitle_ = nullptr;
+    QToolButton* favorite_ = nullptr;
+    QVariantAnimation* favoritePop_ = nullptr;
+    bool isFavorite_ = false;
+
+    // Tabs
+    QButtonGroup* tabs_ = nullptr;
+    QWidget* tabBar_ = nullptr;
+    QWidget* underline_ = nullptr;
+    QPropertyAnimation* underlineSlide_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
+
+    // Details tab
+    QLabel* url_ = nullptr;
     QLabel* username_ = nullptr;
     QLabel* password_ = nullptr;
-    QLabel* url_ = nullptr;
-    QLabel* notes_ = nullptr;
-
-    QPushButton* copyUsername_ = nullptr;
-    QPushButton* copyPassword_ = nullptr;
-    QPushButton* showPassword_ = nullptr;
-    QPushButton* copyUrl_ = nullptr;
-
+    QFrame* categoryChip_ = nullptr;
+    QLabel* categoryIcon_ = nullptr;
+    QLabel* categoryName_ = nullptr;
+    QLabel* noCategory_ = nullptr;
+    QWidget* tagBox_ = nullptr;
+    QHBoxLayout* tagLayout_ = nullptr;
+    QToolButton* openUrl_ = nullptr;
+    QToolButton* copyUrl_ = nullptr;
+    QToolButton* copyUsername_ = nullptr;
+    QToolButton* copyPassword_ = nullptr;
+    QToolButton* showPassword_ = nullptr;
     CountdownBar* revealBar_ = nullptr;              // time left before the password hides
     QPropertyAnimation* revealAnimation_ = nullptr;  // drains revealBar_; hides when finished
+
+    // Activity and Notes tabs, footer
+    QLabel* createdAt_ = nullptr;
+    QLabel* updatedAt_ = nullptr;
+    QLabel* usedAt_ = nullptr;
+    QLabel* notes_ = nullptr;
+    QLabel* footer_ = nullptr;
+
     bool hasPassword_ = false;
     bool revealed_ = false;
 };

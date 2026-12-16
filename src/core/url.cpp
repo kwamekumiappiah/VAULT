@@ -38,4 +38,19 @@ std::string display_domain(const std::string& url) {
     return rest;
 }
 
+bool is_openable_web_url(const std::string& url) {
+    for (const char c : url) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u <= 0x20 || u == 0x7F) {  // spaces and control characters
+            return false;
+        }
+    }
+    std::string start = url.substr(0, 8);
+    for (char& c : start) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const bool web = start.rfind("https://", 0) == 0 || start.rfind("http://", 0) == 0;
+    return web && !display_domain(url).empty();
+}
+
 }  // namespace vault::core

@@ -47,6 +47,8 @@ add_library(vault_core STATIC
   src/core/vault_stats.cpp
   src/core/categories.h
   src/core/categories.cpp
+  src/core/entry_list.h
+  src/core/entry_list.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -66,6 +68,8 @@ add_executable(vault
   src/ui/motion.h
   src/ui/icons.h
   src/ui/icons.cpp
+  src/ui/painting.h
+  src/ui/painting.cpp
   src/ui/theme.h
   src/ui/theme.cpp
   src/ui/widgets/title_bar.h
@@ -94,6 +98,10 @@ add_executable(vault
   src/ui/widgets/toast.cpp
   src/ui/widgets/countdown_bar.h
   src/ui/widgets/countdown_bar.cpp
+  src/ui/widgets/entry_row_delegate.h
+  src/ui/widgets/entry_row_delegate.cpp
+  src/ui/widgets/overlay_scroll_bar.h
+  src/ui/widgets/overlay_scroll_bar.cpp
   src/ui/services/clipboard_guard.h
   src/ui/services/clipboard_guard.cpp
   src/ui/screens/unlock_screen.h

@@ -2,6 +2,7 @@
 #include "core/url.h"
 
 using vault::core::display_domain;
+using vault::core::is_openable_web_url;
 
 int main() {
     // Typical URLs.
@@ -31,6 +32,21 @@ int main() {
 
     // "www." is only removed at the start.
     CHECK(display_domain("https://mywww.example.com") == "mywww.example.com");
+
+    // Only real web addresses may be opened in the browser.
+    CHECK(is_openable_web_url("https://mail.example.com"));
+    CHECK(is_openable_web_url("http://example.org/login?next=1"));
+    CHECK(is_openable_web_url("HTTPS://Example.com"));
+    CHECK(!is_openable_web_url("example.com"));                     // no scheme
+    CHECK(!is_openable_web_url("https://"));                        // no host
+    CHECK(!is_openable_web_url("file:///C:/Windows/System32/cmd.exe"));
+    CHECK(!is_openable_web_url("javascript:alert(1)"));
+    CHECK(!is_openable_web_url("mailto:demo@example.com"));
+    CHECK(!is_openable_web_url("ftp://files.example.org"));
+    CHECK(!is_openable_web_url("C:\\Program Files\\app.exe"));
+    CHECK(!is_openable_web_url("https://example.com/a b"));         // a space
+    CHECK(!is_openable_web_url("https://example.com/\nx"));         // a control character
+    CHECK(!is_openable_web_url(""));
 
     return vault::test::result();
 }

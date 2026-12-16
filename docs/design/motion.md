@@ -31,13 +31,15 @@ opened); they never decorate or slow a task down.
 | Category dialog: pages | The icon grid slides left/right towards the chosen group (arrows or chips) | `kNormal` |
 | Category dialog: icon | The chosen icon "pops" (grows to 112%, settles back). The preview icon swells slightly, breaks into pieces that drift a little apart, then the new icon's pieces fly in in accent blue, lock together and settle to grey | `kEmphasis` / `kShowpiece` |
 | Category dialog: name | A name problem fades in; Enter on a bad name shakes the field | `kFast` / `kEmphasis` |
+| Entry list | The rows cross-fade when the tab, sort, filter or sidebar choice changes (not while typing a search) | `kFast` |
+| Entry detail | Cross-fades from one entry to the next; the tab underline slides to the chosen tab | `kFast` / `kNormal` |
+| Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |
 
 ## Ideas for later (suggest these when working on the area)
 - **Toast:** slides up and fades in; fades out when done.
 - **Unlock → Vault:** short fade or slide between the screens; a gentle shake on a wrong password (M16).
-- **Entry list:** rows fade in when the filter or search changes; rows slide when the sort changes (R3).
-- **Detail panel:** cross-fade when switching entries; tabs underline slides to the chosen tab (R3).
-- **Favorites star:** a small pop when starred (R3).
+- **Entry list:** rows slide to their new places when the sort changes (instead of the cross-fade).
+- **Copy buttons:** the green tick could draw itself in instead of appearing.
 - **Sidebar:** new category row fades in where it was added; a deleted one fades out and the rest close
   the gap.
 - **Status card:** the slim/full switch on short windows animates its height.
