@@ -245,6 +245,7 @@ public:
         menuButton_->setCursor(Qt::PointingHandCursor);
         menuButton_->setFocusPolicy(Qt::NoFocus);  // the row keeps the keyboard focus
         layout_->addWidget(menuButton_, 0, Qt::AlignVCenter);
+        refresh();  // the row may already be selected
         updateHoverParts();
         return menuButton_;
     }
@@ -286,6 +287,10 @@ private:
         for (QLabel* label : {text_, badge_}) {
             label->setProperty("active", isChecked());
             repolish(label);
+        }
+        if (menuButton_ != nullptr) {  // "⋯" needs its own hover colour on the blue row
+            menuButton_->setProperty("active", isChecked());
+            repolish(menuButton_);
         }
     }
 

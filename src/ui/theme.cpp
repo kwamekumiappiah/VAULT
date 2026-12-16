@@ -93,6 +93,9 @@ QPushButton#navAction:focus      { border: 1px solid @border-default; outline: n
 QLabel#navActionText             { color: @color-sky; font-size: @size-nav; font-weight: @weight-nav; }
 QToolButton#rowMenuButton        { background-color: @bg-card; border: none; border-radius: 6px; }
 QToolButton#rowMenuButton:hover  { background-color: @color-deep-blue; }
+/* On a selected row the row itself is deep blue, so "⋯" lights up in the bright accent instead
+   (the same blue as that row's count badge). */
+QToolButton#rowMenuButton[active="true"]:hover { background-color: @color-primary; }
 
 /* Menus */
 QMenu                  { background-color: @bg-elevated; border: none; padding: 6px; }
