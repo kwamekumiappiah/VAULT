@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QStyle>
@@ -51,16 +52,30 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
     auto* closeButton = makeWindowButton("x", "Close", this);
     closeButton->setObjectName("closeButton");
 
+    // The search box floats 16 px below the window's top; the window buttons sit higher, close
+    // to the window's top edge (just below its resize zone).
+    auto* searchColumn = new QVBoxLayout;
+    searchColumn->setContentsMargins(0, layout::kSearchTop, 0, 0);
+    searchColumn->addWidget(search_);
+    searchColumn->addStretch(1);
+
+    auto* buttonRow = new QHBoxLayout;
+    buttonRow->setSpacing(4);
+    buttonRow->addWidget(minimizeButton);
+    buttonRow->addWidget(maximizeButton_);
+    buttonRow->addWidget(closeButton);
+    auto* buttonColumn = new QVBoxLayout;
+    buttonColumn->setContentsMargins(0, layout::kWindowButtonsTop, 0, 0);
+    buttonColumn->addLayout(buttonRow);
+    buttonColumn->addStretch(1);
+
     auto* layout = new QHBoxLayout(this);
-    // The search box floats 16 px below the window's top; the window buttons stay level with it.
-    layout->setContentsMargins(16, layout::kSearchTop, 8, layout::kTopBarHeight - layout::kSearchTop - layout::kSearchHeight);
+    layout->setContentsMargins(16, 0, 8, 0);
     layout->setSpacing(4);
     layout->addStretch(1);
-    layout->addWidget(search_, 2);
+    layout->addLayout(searchColumn, 2);
     layout->addStretch(1);
-    layout->addWidget(minimizeButton);
-    layout->addWidget(maximizeButton_);
-    layout->addWidget(closeButton);
+    layout->addLayout(buttonColumn);
 
     connect(search_, &QLineEdit::textChanged, this, &TitleBar::searchTextChanged);
     connect(minimizeButton, &QToolButton::clicked, window, &QWidget::showMinimized);

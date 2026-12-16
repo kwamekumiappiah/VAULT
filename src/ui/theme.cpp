@@ -30,8 +30,9 @@ QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; p
 
 /* Title bar */
 QWidget#titleBar          { background: transparent; }  /* no bar: the search sits right on the window */
-QLineEdit#globalSearch    { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; padding: 8px 12px;
-                            font-size: @size-subtitle; font-weight: @weight-subtitle; }
+QLineEdit#globalSearch    { background-color: @glass-solid; border: 1px solid @border-default; border-radius: 10px; padding: 8px 12px;
+                            font-size: @size-subtitle; font-weight: @weight-subtitle; }  /* over the banner: mostly solid */
+QLineEdit#globalSearch:focus { border-color: @color-cyan; }
 QToolButton#windowButton, QToolButton#closeButton { background: transparent; border: none; border-radius: 6px; }
 QToolButton#windowButton:hover, QToolButton#windowButton[hovered="true"] { background-color: @bg-elevated; }
 QToolButton#closeButton:hover  { background-color: @danger; }

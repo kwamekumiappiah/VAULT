@@ -6,7 +6,10 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QWidget>
+#include <algorithm>
 #include <cstring>
+
+#include "ui/widgets/ambient_background.h"
 
 namespace vault::ui {
 
@@ -29,30 +32,61 @@ QColor swatch(const char* name) {
 
 }  // namespace glass
 
-void paintGlassPanel(QPainter& painter, const QRectF& rect, qreal radius) {
+void paintGlassPanel(QPainter& painter, const QRectF& rect, qreal radius, const QWidget* panel) {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF box = rect.adjusted(0.5, 0.5, -0.5, -0.5);
     QPainterPath shape;
     shape.addRoundedRect(box, radius, radius);
 
-    // The tinted, see-through body.
-    painter.fillPath(shape, glass::swatch("glass-panel"));
+    // The body: the frosted background behind the panel, lightly tinted. (No background to
+    // show: the older, plain see-through tint.)
+    const bool frosted = panel != nullptr && AmbientBackground::paintBackdrop(painter, panel, shape);
+    painter.fillPath(shape, glass::swatch(frosted ? "glass-frost" : "glass-panel"));
 
-    // A faint sheen inside the top, fading out a third of the way down.
-    QLinearGradient sheen(box.topLeft(), QPointF(box.left(), box.top() + std::min<qreal>(box.height() / 3, 160)));
-    sheen.setColorAt(0.0, glass::swatch("glass-sheen"));
+    // A sheen inside the top, and a slight shade inside the bottom: the glass is curved.
+    const qreal sheenDepth = std::min<qreal>(box.height() / 3, 160);
+    QLinearGradient sheen(box.topLeft(), QPointF(box.left(), box.top() + sheenDepth));
+    sheen.setColorAt(0.0, glass::tint(palette::kTextPrimary, 0.11));
     sheen.setColorAt(1.0, Qt::transparent);
     painter.fillPath(shape, sheen);
+    QLinearGradient shade(QPointF(box.left(), box.bottom() - std::min<qreal>(box.height() / 4, 120)), box.bottomLeft());
+    shade.setColorAt(0.0, Qt::transparent);
+    shade.setColorAt(1.0, glass::swatch("glass-shade"));
+    painter.fillPath(shape, shade);
 
-    // The rim: bright cyan-white along the top edge, settling into the normal outline.
-    QLinearGradient rim(box.topLeft(), QPointF(box.left(), box.top() + std::min<qreal>(box.height(), 220)));
-    rim.setColorAt(0.0, glass::swatch("glass-rim"));
-    rim.setColorAt(0.35, glass::swatch("glass-line"));
-    rim.setColorAt(1.0, glass::tint(palette::kBorderSubtle, 0.8));
-    painter.setPen(QPen(QBrush(rim), 1.0));
     painter.setBrush(Qt::NoBrush);
+    // The outline: brightest at the top-left where the light hits, fading along the edges to a
+    // quiet line, with a fainter cyan bounce at the bottom-right.
+    QLinearGradient rim(box.topLeft(), box.bottomRight());
+    rim.setColorAt(0.0, glass::swatch("glass-specular"));
+    rim.setColorAt(0.18, glass::swatch("glass-rim"));
+    rim.setColorAt(0.45, glass::swatch("glass-line"));
+    rim.setColorAt(0.80, glass::swatch("glass-line"));
+    rim.setColorAt(1.0, glass::swatch("glass-bounce"));
+    painter.setPen(QPen(QBrush(rim), 1.2));
     painter.drawPath(shape);
+
+    // A second, inner edge 1.5 px in: the glass's thickness catching the light.
+    const QRectF inner = box.adjusted(1.5, 1.5, -1.5, -1.5);
+    QLinearGradient thickness(inner.topLeft(), inner.bottomLeft());
+    thickness.setColorAt(0.0, glass::swatch("glass-thickness"));
+    thickness.setColorAt(0.5, Qt::transparent);
+    thickness.setColorAt(1.0, glass::tint(palette::kGlowCyan, 0.05));
+    painter.setPen(QPen(QBrush(thickness), 1.0));
+    painter.drawRoundedRect(inner, radius - 1.5, radius - 1.5);
+
+    // The highlight itself: a short bright arc along the top-left corner.
+    QLinearGradient spark(box.topLeft(), QPointF(box.left() + std::min<qreal>(box.width() * 0.45, 260), box.top()));
+    spark.setColorAt(0.0, glass::tint(palette::kGlowCyan, 0.95));  // neon blue
+    spark.setColorAt(1.0, Qt::transparent);
+    QPainterPath topLeft;
+    topLeft.moveTo(box.left(), box.top() + radius * 2.2);
+    topLeft.lineTo(box.left(), box.top() + radius);
+    topLeft.arcTo(QRectF(box.left(), box.top(), radius * 2, radius * 2), 180, -90);
+    topLeft.lineTo(box.left() + std::min<qreal>(box.width() * 0.45, 260), box.top());
+    painter.setPen(QPen(QBrush(spark), 1.4, Qt::SolidLine, Qt::RoundCap));
+    painter.drawPath(topLeft);
     painter.restore();
 }
 
@@ -68,7 +102,7 @@ public:
         if (event->type() == QEvent::Paint) {
             auto* panel = static_cast<QWidget*>(watched);
             QPainter painter(panel);
-            paintGlassPanel(painter, panel->rect(), radius_);
+            paintGlassPanel(painter, panel->rect(), radius_, panel);
             return true;
         }
         return QObject::eventFilter(watched, event);

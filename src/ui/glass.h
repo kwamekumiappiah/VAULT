@@ -28,9 +28,17 @@ inline constexpr Swatch kAll[] = {
     {"glass-inner", palette::kBgPanel, 0.50},        // cards inside a panel: rows, fields, header
     {"glass-raised", palette::kBgElevated, 0.55},    // controls on glass: search boxes, action bar
     {"glass-hover", palette::kBgElevated, 0.75},     // hovered rows and buttons
+    {"glass-solid", palette::kBgPanel, 0.85},        // controls over the banner (the top search box): easy to see
     {"glass-line", palette::kBorderDefault, 0.70},   // outlines on glass
     {"glass-rim", palette::kGlowCyan, 0.35},         // the top edge's highlight
     {"glass-sheen", palette::kTextPrimary, 0.045},   // the faint light inside the top of a panel
+    // Liquid glass (main panels over the frosted background):
+    {"glass-frost", palette::kBgSecondary, 0.30},     //   the body's tint over the frosted backdrop
+    {"glass-scatter", palette::kGlowBlue, 0.16},      //   light scattered inside the frost (screen blend)
+    {"glass-specular", palette::kGlowCyan, 0.85},     //   the neon-blue highlight where light hits the edge
+    {"glass-bounce", palette::kGlowCyan, 0.28},       //   the fainter light bouncing off the far edge
+    {"glass-thickness", palette::kGlowCyan, 0.12},    //   the inner edge line that makes it look thick
+    {"glass-shade", palette::kBgMain, 0.30},          //   the slight shadow inside the bottom
     {"glass-accent-top", palette::kColorPrimary, 0.30},   // chosen pill (tabs): blue glass, lighter at
     {"glass-accent-bottom", palette::kColorDeepBlue, 0.55}, //   the top and deeper at the bottom,
     {"glass-accent-line", palette::kColorPrimary, 0.65},  //   with a soft blue outline (like a chosen row)
@@ -41,9 +49,11 @@ QColor swatch(const char* name);
 
 }  // namespace glass
 
-// Paints a glass panel: a see-through tinted fill, a faint sheen at the top, and an outline
-// that is brightest along the top edge (light catching the rim).
-void paintGlassPanel(QPainter& painter, const QRectF& rect, qreal radius);
+// Paints a glass panel ("liquid glass"): the window's background behind it, frosted; a light
+// tint; a sheen at the top; a bright highlight on the top-left of the edge and a fainter one
+// bouncing off the bottom-right; and a thin inner edge, so the glass looks thick. Without a
+// `panel` (or a background to show) it falls back to a plain see-through tint.
+void paintGlassPanel(QPainter& painter, const QRectF& rect, qreal radius, const QWidget* panel = nullptr);
 
 // Makes `panel` draw itself as glass instead of its stylesheet background. Its children are
 // drawn as usual, on top.

@@ -7,6 +7,7 @@ namespace vault::ui::layout {
 
 inline constexpr int kEdge = 20;          // window edge to the panels, and the sidebar to the rest
 inline constexpr int kGap = 16;           // between neighbouring panels
+inline constexpr int kWindowButtonsTop = 8;  // minimize/maximize/close: just below the top resize zone
 inline constexpr int kSearchTop = 16;     // window top to the search box (and the sidebar card)
 inline constexpr int kSearchHeight = 40;
 inline constexpr int kTopBarHeight = kSearchTop + kSearchHeight + 8;  // the search row

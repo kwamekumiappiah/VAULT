@@ -70,11 +70,17 @@ VAULT's panels are see-through glass over a lit background, as in the reference.
 - **The background** (`widgets/ambient_background.*`): `bg-deep` fading to `bg-main`, with soft pools
   of `glow-blue`, `glow-cyan` and `color-deep-blue` light, the banner behind the "My Vault" strip
   (its edges fade into the window) and a faint `glow-blue` glow around the main panels.
-- **Main panels** (sidebar, list, detail, dashboard, unlock card): `glass-panel` with a `glass-sheen`
-  at the top and an outline that is `glass-rim` along the top edge, fading to `glass-line` and
-  `border-subtle` (`makeGlass()` in `glass.cpp`).
-- **Inside a panel**: rows, field cards and the header use `glass-inner`; search boxes, the list's
-  sort and filter buttons and the action bar `glass-raised` with a `glass-line` outline; hover `glass-hover`.
+- **Main panels** (sidebar, list, detail, dashboard, unlock card) are liquid glass (`paintGlassPanel()`
+  in `glass.cpp`):
+  - the background behind the panel, **frosted** (blurred, lifted with `glass-scatter`), tinted with
+    `glass-frost`
+  - a sheen inside the top and `glass-shade` inside the bottom, so the panel looks curved
+  - a **neon-blue edge**: `glass-specular` (`glow-cyan`) at the top-left, fading through `glass-rim` and
+    `glass-line` to a `glass-bounce` at the bottom-right, plus a bright `glow-cyan` arc on the top-left
+    corner
+  - a thin inner edge, `glass-thickness`, so the glass looks thick.
+- **Inside a panel**: rows, field cards and the header use `glass-inner`; search boxes (the top one, over the banner, is
+  the more solid `glass-solid`), the list's sort and filter buttons and the action bar `glass-raised` with a `glass-line` outline; hover `glass-hover`.
 - **Chosen pill** (the list's All Items / Favorites / Recent tab): blue-tinted glass,
   `glass-accent-top` to `glass-accent-bottom`, with a `glass-accent-line` outline and a soft blue halo.
 - **Pictures of see-through things** (drag ghosts, sliding rows, cross-fades) need a solid backing or

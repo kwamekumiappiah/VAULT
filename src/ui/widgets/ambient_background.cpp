@@ -33,12 +33,61 @@ void paintLight(QPainter& painter, QPointF centre, qreal radius, const QColor& c
 
 constexpr int kGlowSize = 18;  // how far the glow around a panel reaches
 constexpr qreal kPanelRadius = 14;
+constexpr int kFrostSteps = 5;  // halvings: the blur is about 2^5 = 32 px wide
+
+// A soft blur, cheap enough to run once per window size: shrink the picture in halves
+// (each step averages 2x2 pixels), then stretch it back smoothly. Then lift it a little,
+// like light scattering inside frosted glass.
+QPixmap frost(const QPixmap& picture) {
+    QImage image = picture.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const QSize full = image.size();
+    for (int i = 0; i < kFrostSteps && image.width() > 8 && image.height() > 8; ++i) {
+        image = image.scaled(image.size() / 2, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    for (int i = 0; i < 2; ++i) {  // two smooth passes hide the stretching's seams
+        image = image.scaled(image.size() * 2, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                    .scaled(image.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    image = image.scaled(full, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    {
+        QPainter painter(&image);
+        painter.setCompositionMode(QPainter::CompositionMode_Screen);
+        painter.fillRect(image.rect(), glass::swatch("glass-scatter"));
+    }
+    QPixmap frosted = QPixmap::fromImage(image);
+    frosted.setDevicePixelRatio(picture.devicePixelRatio());
+    return frosted;
+}
 
 }  // namespace
+
+AmbientBackground* AmbientBackground::instance_ = nullptr;
 
 AmbientBackground::AmbientBackground(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_OpaquePaintEvent);  // paints every pixel itself
     banner_ = QImage(":/images/banner.jpg");
+    instance_ = this;
+}
+
+AmbientBackground::~AmbientBackground() {
+    if (instance_ == this) {
+        instance_ = nullptr;
+    }
+}
+
+bool AmbientBackground::paintBackdrop(QPainter& painter, const QWidget* panel, const QPainterPath& shape) {
+    AmbientBackground* background = instance_;
+    if (background == nullptr || background->frosted_.isNull() || !background->isAncestorOf(panel)) {
+        return false;
+    }
+    const qreal ratio = background->frosted_.devicePixelRatio();
+    const QPoint at = panel->mapTo(background, QPoint(0, 0));
+    painter.save();
+    painter.setClipPath(shape, Qt::IntersectClip);
+    painter.drawPixmap(QRectF(QPointF(0, 0), QSizeF(panel->size())), background->frosted_,
+                       QRectF(QPointF(at) * ratio, QSizeF(panel->size()) * ratio));
+    painter.restore();
+    return true;
 }
 
 void AmbientBackground::setBannerRect(const QRect& rect) {
@@ -83,7 +132,7 @@ bool AmbientBackground::eventFilter(QObject* watched, QEvent* event) {
 
 void AmbientBackground::paintEvent(QPaintEvent* event) {
     if (cache_.size() != size() * devicePixelRatioF()) {
-        cache_ = render();
+        cache_ = render();  // also makes frosted_
     }
     QPainter painter(this);
     painter.drawPixmap(event->rect(), cache_,
@@ -91,7 +140,7 @@ void AmbientBackground::paintEvent(QPaintEvent* event) {
                               QSizeF(event->rect().size()) * devicePixelRatioF()));
 }
 
-QPixmap AmbientBackground::render() const {
+QPixmap AmbientBackground::render() {
     const qreal ratio = devicePixelRatioF();
     QPixmap picture(size() * ratio);
     picture.setDevicePixelRatio(ratio);
@@ -121,6 +170,12 @@ QPixmap AmbientBackground::render() const {
         }
         painter.drawPixmap(bannerRect_.topLeft(), bannerCache_);
     }
+
+    // What the glass shows: this picture so far (light and banner, not the glows), frosted.
+    painter.end();
+    frosted_ = frost(picture);
+    painter.begin(&picture);
+    painter.setRenderHint(QPainter::Antialiasing);
 
     // A soft blue glow around each visible panel: layers of faint outlines, wider and fainter
     // as they go out.
