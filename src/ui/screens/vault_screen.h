@@ -28,6 +28,10 @@ class VaultScreen : public QWidget {
 public:
     explicit VaultScreen(QWidget* parent = nullptr);
 
+    // The sidebar is created and wired here, but AppWindow places it in the window, to the
+    // left of the top bar, so it can reach up level with the search box.
+    Sidebar* sidebar() const { return sidebar_; }
+
     // Shows this vault and edits it in place (category changes). The data stays owned by
     // the caller and must outlive the screen's use of it (until clearSensitiveData()).
     void loadVault(core::VaultData* vault);
@@ -67,7 +71,7 @@ private:
     const core::Entry* currentEntry() const;
     QString categoryName(std::optional<std::int64_t> id) const;
 
-    Sidebar* sidebar_ = nullptr;
+    Sidebar* sidebar_ = nullptr;  // shown by AppWindow, beside the top bar (see app_window.cpp)
     QLineEdit* search_ = nullptr;
     QStackedWidget* listStack_ = nullptr;
     QListView* list_ = nullptr;

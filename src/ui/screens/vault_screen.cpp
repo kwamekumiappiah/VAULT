@@ -34,7 +34,8 @@ namespace vault::ui {
 namespace {
 
 constexpr int kDashboardWidth = 320;
-constexpr int kShowDashboardFrom = 1380;  // narrower than this: the dashboard column hides
+constexpr int kShowDashboardFrom = 1110;  // narrower than this: the dashboard column hides
+                                          // (the sidebar is not part of this screen; see AppWindow)
 
 QFrame* makeCard(QWidget* parent) {
     auto* card = new QFrame(parent);
@@ -147,8 +148,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(sidebar_);
-    layout->addLayout(mainArea, 1);
+    layout->addLayout(mainArea, 1);  // the sidebar is placed by AppWindow
 
     // --- Wiring ---
     connect(sidebar_, &Sidebar::selectionChanged, this, &VaultScreen::applySelection);

@@ -32,7 +32,7 @@ namespace vault::ui {
 
 namespace {
 
-constexpr int kWidth = 270;
+constexpr int kWidth = 290;
 constexpr int kGutter = 16;  // the scrollbar lane on the right; same width as every VAULT scrollbar
 constexpr int kRowHeight = 40;
 constexpr int kIconSize = 18;

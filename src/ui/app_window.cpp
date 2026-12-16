@@ -1,6 +1,7 @@
 #include "ui/app_window.h"
 
 #include <QApplication>
+#include <QHBoxLayout>
 #include <QKeySequence>
 #include <QScreen>
 #include <QShortcut>
@@ -21,6 +22,7 @@
 #include "ui/screens/unlock_screen.h"
 #include "ui/screens/vault_screen.h"
 #include "ui/services/clipboard_guard.h"
+#include "ui/widgets/sidebar.h"
 #include "ui/widgets/title_bar.h"
 #include "ui/widgets/toast.h"
 
@@ -31,6 +33,7 @@ constexpr int kDesignWidth = 1600;   // default size, from docs/design/reference
 constexpr int kDesignHeight = 940;
 constexpr int kMinWidth = 1100;
 constexpr int kMinHeight = 700;
+constexpr int kPanelGap = 20;  // window edge to the sidebar card; the same as between the panels
 }  // namespace
 
 AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
@@ -47,11 +50,25 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     stack_->addWidget(unlockScreen_);
     stack_->addWidget(vaultScreen_);
 
-    auto* layout = new QVBoxLayout(root);
+    // The vault's sidebar is a floating card on the left, from level with the search box down
+    // to level with the panels' bottom; the top bar and the screens sit to its right.
+    sidebarHost_ = new QWidget(root);
+    auto* sidebarLayout = new QVBoxLayout(sidebarHost_);
+    sidebarLayout->setContentsMargins(kPanelGap, TitleBar::contentTop(), 0, kPanelGap);
+    sidebarLayout->addWidget(vaultScreen_->sidebar());
+    sidebarHost_->hide();  // only while the vault is unlocked
+
+    auto* right = new QVBoxLayout;
+    right->setContentsMargins(0, 0, 0, 0);
+    right->setSpacing(0);
+    right->addWidget(titleBar_);
+    right->addWidget(stack_, 1);
+
+    auto* layout = new QHBoxLayout(root);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(titleBar_);
-    layout->addWidget(stack_, 1);
+    layout->addWidget(sidebarHost_);
+    layout->addLayout(right, 1);
     setCentralWidget(root);
 
     // The toast floats on top of the content (not in the layout).
@@ -122,12 +139,14 @@ void AppWindow::showVault() {
     vaultScreen_->loadVault(&vault_);
     titleBar_->setSearchEnabled(true);
     stack_->setCurrentWidget(vaultScreen_);
+    sidebarHost_->show();
 }
 
 void AppWindow::lock() {
     clipboard_->clearNow();              // wipe a pending password first
     titleBar_->setSearchEnabled(false);  // hide and clear the vault search
     vaultScreen_->clearSensitiveData();  // clear first, then hide
+    sidebarHost_->hide();
     unlockScreen_->reset();
     stack_->setCurrentWidget(unlockScreen_);
 }

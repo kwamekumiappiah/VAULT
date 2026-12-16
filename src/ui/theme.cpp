@@ -28,7 +28,7 @@ QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; p
            font-size: @size-caption; font-weight: @weight-caption; }
 
 /* Title bar */
-QWidget#titleBar          { background-color: @bg-deep; border-bottom: 1px solid @border-subtle; }
+QWidget#titleBar          { background: transparent; }  /* no bar: the search sits right on the window */
 QLineEdit#globalSearch    { background-color: @bg-secondary; border-radius: 10px; padding: 8px 12px;
                             font-size: @size-subtitle; font-weight: @weight-subtitle; }
 QToolButton#windowButton, QToolButton#closeButton { background: transparent; border: none; border-radius: 6px; }
@@ -46,7 +46,7 @@ QLabel#fieldName     { color: @text-secondary; font-size: @size-secondary; font-
 QLabel#passwordValue { font-family: @font-mono; font-size: @size-body; }
 
 /* Panels and cards */
-QWidget#sidebarPanel { background-color: @bg-deep; border-right: 1px solid @border-subtle; }
+QWidget#sidebarPanel { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 14px; }
 QWidget#pageHeader   { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
                                                    stop: 0 @bg-secondary, stop: 1 @color-deep-blue);
                        border: 1px solid @border-default; border-radius: 14px; }
@@ -55,16 +55,19 @@ QFrame#card          { background-color: @bg-panel; border: 1px solid @border-de
 /* Sidebar navigation */
 QScrollArea#navScroll, QWidget#navContent { background: transparent; border: none; }
 QPushButton#navItem, QPushButton#navHeader { background: transparent; border: none; border-radius: 10px; padding: 0; }
-QPushButton#navItem:hover, QPushButton#navHeader:hover { background-color: @bg-secondary; }
+/* Hover: a step lighter than the sidebar card (@bg-secondary) so it shows */
+QPushButton#navItem:hover:enabled:!checked, QPushButton#navHeader:hover { background-color: @bg-elevated; }
 QPushButton#navItem:checked  { background-color: @color-deep-blue; }  /* selected navigation: blue */
 QPushButton#navItem:disabled { background: transparent; }
 QPushButton#navItem:focus:!checked, QPushButton#navHeader:focus { border: 1px solid @border-default; }
 QPushButton#navPage          { background-color: @color-primary; border: none; border-radius: 12px; padding: 0; }
+QPushButton#navPage:hover    { background-color: @color-blue; }
 QLabel#navText               { color: @text-primary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#navText[active="true"] { color: @text-primary; }
 QLabel#navText:disabled      { color: @text-disabled; }
 QLabel#navPageText           { color: @text-primary; font-size: @size-nav; font-weight: @weight-item; }
-QLabel#countBadge            { background-color: @bg-elevated; color: @text-primary; border-radius: 8px;
+/* Badges use @bg-card so they stay visible on a hovered row */
+QLabel#countBadge            { background-color: @bg-card; color: @text-primary; border-radius: 8px;
                                padding: 0 8px; min-width: 12px;
                                font-size: @size-label; font-weight: @weight-label; }
 QLabel#countBadge[active="true"] { background-color: @color-primary; color: @text-primary; }
@@ -81,7 +84,7 @@ QToolButton#powerButton   { background-color: @bg-elevated; border: 1px solid @b
 QToolButton#powerButton:hover { background-color: @bg-card; }
 
 QPushButton#navAction            { background: transparent; border: none; border-radius: 10px; padding: 0; }
-QPushButton#navAction:hover      { background-color: @bg-secondary; }
+QPushButton#navAction:hover      { background-color: @bg-elevated; }
 QPushButton#navAction:focus      { border: 1px solid @border-default; }
 QLabel#navActionText             { color: @color-sky; font-size: @size-nav; font-weight: @weight-nav; }
 QToolButton#rowMenuButton        { background-color: @bg-card; border: none; border-radius: 6px; }

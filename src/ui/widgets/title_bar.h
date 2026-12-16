@@ -22,7 +22,11 @@ public:
     // the maximize button, or a control such as the search box.
     Hit hitTest(const QPoint& pos) const;
 
-    void setSearchEnabled(bool enabled);  // hidden and cleared while the vault is locked
+    void setSearchEnabled(bool enabled);
+
+    // Distance from the top of the bar to the top of the search box: the sidebar card
+    // starts at the same height so their tops line up.
+    static int contentTop();  // hidden and cleared while the vault is locked
     void focusSearch();
     void setMaximized(bool maximized);    // swaps the maximize/restore icon
     void setMaximizeHovered(bool hovered);  // hover look, set by AppWindow (see hitTest)

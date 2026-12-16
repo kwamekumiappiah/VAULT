@@ -37,6 +37,7 @@ private:
     void toggleMaximized();
 
     TitleBar* titleBar_ = nullptr;
+    QWidget* sidebarHost_ = nullptr;  // the vault's sidebar card; shown only while unlocked
     QStackedWidget* stack_ = nullptr;
     UnlockScreen* unlockScreen_ = nullptr;
     VaultScreen* vaultScreen_ = nullptr;

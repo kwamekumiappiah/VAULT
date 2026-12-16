@@ -16,6 +16,7 @@ namespace {
 
 constexpr int kHeight = 56;
 constexpr int kIconSize = 16;
+constexpr int kSearchHeight = 40;
 
 QToolButton* makeWindowButton(const QString& iconName, const QString& tooltip, QWidget* parent) {
     auto* button = new QToolButton(parent);
@@ -41,6 +42,7 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
     search_->setPlaceholderText("Search vault...   (Ctrl+K)");
     search_->setClearButtonEnabled(true);
     search_->addAction(icon("search", QColor(palette::kTextMuted), kIconSize), QLineEdit::LeadingPosition);
+    search_->setFixedHeight(kSearchHeight);
     search_->setMinimumWidth(320);
     search_->setMaximumWidth(560);
 
@@ -74,6 +76,10 @@ TitleBar::Hit TitleBar::hitTest(const QPoint& pos) const {
     }
     // childAt() finds the control under pos; nothing there means empty bar space.
     return childAt(pos) == nullptr ? Hit::Caption : Hit::Content;
+}
+
+int TitleBar::contentTop() {
+    return (kHeight - kSearchHeight) / 2;  // the search box is centred in the bar
 }
 
 void TitleBar::setSearchEnabled(bool enabled) {
