@@ -9,7 +9,7 @@ namespace vault::core {
 
 namespace {
 
-constexpr std::int64_t kAccounts = 1;
+constexpr std::int64_t kPersonal = 1;
 constexpr std::int64_t kWork = 2;
 constexpr std::int64_t kGaming = 3;
 constexpr std::int64_t kFinance = 4;
@@ -42,7 +42,7 @@ Entry make(std::int64_t id, std::string title, std::string subtitle, std::string
 
 std::vector<Category> demo_categories() {
     return {
-        {kAccounts, "Accounts", "user"},
+        {kPersonal, "Personal", "user"},
         {kWork, "Work", "briefcase"},
         {kGaming, "Gaming", "gamepad-2"},
         {kFinance, "Finance", "wallet"},
@@ -53,18 +53,18 @@ std::vector<Category> demo_categories() {
 std::vector<Entry> demo_entries() {
     // Only reserved documentation domains (example.com/.org/.net, 192.0.2.x) and made-up names.
     return {
-        make(1, "Example Mail", "Email", "demo_user@example.com", "https://mail.example.com", kAccounts, true, {"Personal"}, "Synthetic demo entry."),
-        make(2, "Social Demo", "Social network", "demo.social", "https://social.example.org", kAccounts),
-        make(3, "Photo Cloud Demo", "Photo storage", "demo_photos", "https://photos.example.net", kAccounts),
-        make(4, "Streaming Demo", "Streaming service", "demo.viewer", "https://stream.example.com", kAccounts, true, {"Streaming", "Personal"}),
-        make(5, "Music Demo", "Music streaming", "demo.listener", "https://music.example.org", kAccounts, false, {"Streaming"}),
-        make(6, "Video Share Demo", "Video sharing", "demo_creator", "https://video.example.net", kAccounts),
-        make(7, "News Reader Demo", "News subscription", "demo.reader", "https://news.example.com", kAccounts),
-        make(8, "Forum Demo", "Community forum", "demo_poster", "https://forum.example.org", kAccounts),
-        make(9, "Shopping Demo", "Online shop", "demo.shopper", "https://shop.example.com", kAccounts, true),
-        make(10, "Travel Demo", "Travel bookings", "demo_traveler", "https://travel.example.net", kAccounts),
-        make(11, "Recipe Box Demo", "Recipes", "demo.cook", "https://recipes.example.org", kAccounts),
-        make(12, "Fitness Demo", "Fitness tracker", "demo_runner", "https://fitness.example.com", kAccounts),
+        make(1, "Example Mail", "Email", "demo_user@example.com", "https://mail.example.com", kPersonal, true, {"Personal"}, "Synthetic demo entry."),
+        make(2, "Social Demo", "Social network", "demo.social", "https://social.example.org", kPersonal),
+        make(3, "Photo Cloud Demo", "Photo storage", "demo_photos", "https://photos.example.net", kPersonal),
+        make(4, "Streaming Demo", "Streaming service", "demo.viewer", "https://stream.example.com", kPersonal, true, {"Streaming", "Personal"}),
+        make(5, "Music Demo", "Music streaming", "demo.listener", "https://music.example.org", kPersonal, false, {"Streaming"}),
+        make(6, "Video Share Demo", "Video sharing", "demo_creator", "https://video.example.net", kPersonal),
+        make(7, "News Reader Demo", "News subscription", "demo.reader", "https://news.example.com", kPersonal),
+        make(8, "Forum Demo", "Community forum", "demo_poster", "https://forum.example.org", kPersonal),
+        make(9, "Shopping Demo", "Online shop", "demo.shopper", "https://shop.example.com", kPersonal, true),
+        make(10, "Travel Demo", "Travel bookings", "demo_traveler", "https://travel.example.net", kPersonal),
+        make(11, "Recipe Box Demo", "Recipes", "demo.cook", "https://recipes.example.org", kPersonal),
+        make(12, "Fitness Demo", "Fitness tracker", "demo_runner", "https://fitness.example.com", kPersonal),
         make(13, "Work Chat Demo", "Team chat", "demo.worker", "https://chat.example.net", kWork, true, {"Team"}, "Team workspace."),
         make(14, "Code Host Demo", "Code hosting", "demo-dev", "https://git.example.com", kWork, false, {"Development"}),
         make(15, "Project Tracker Demo", "Project management", "demo.pm", "https://tracker.example.org", kWork),

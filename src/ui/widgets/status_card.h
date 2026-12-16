@@ -2,9 +2,12 @@
 
 #include <QFrame>
 
+class QLabel;
+class QTime;
+
 namespace vault::ui {
 
-// The card at the bottom of the sidebar: "Vault Unlocked", the auto-lock line,
+// The card at the bottom of the sidebar: "Vault Unlocked", when it was unlocked,
 // a Lock Vault button (Ctrl+L) and a power button that locks and quits.
 class StatusCard : public QFrame {
     Q_OBJECT
@@ -12,9 +15,16 @@ class StatusCard : public QFrame {
 public:
     explicit StatusCard(QWidget* parent = nullptr);
 
+    // Shows "Unlocked at 11:24 PM" (in Windows' time format). Replaced by the
+    // auto-lock countdown in M12.
+    void setUnlockedAt(const QTime& time);
+
 signals:
     void lockRequested();
     void quitRequested();
+
+private:
+    QLabel* note_ = nullptr;
 };
 
 }  // namespace vault::ui

@@ -3,12 +3,15 @@
 #include <QColor>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
+#include <QTime>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include "ui/icons.h"
 #include "ui/palette.h"
+#include "ui/widgets/row_layout.h"
 
 namespace vault::ui {
 
@@ -23,31 +26,22 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     title->setObjectName("statusTitle");
     title->setAlignment(Qt::AlignCenter);
 
-    // No fake timer: auto-lock is built in M12.
-    auto* note = new QLabel("Auto-lock arrives in M12", this);
-    note->setObjectName("hint");
-    note->setAlignment(Qt::AlignCenter);
+    note_ = new QLabel(this);
+    note_->setObjectName("hint");
+    note_->setAlignment(Qt::AlignCenter);
 
     // Lock Vault button: icon, text, and the shortcut on the right.
     auto* lockButton = new QPushButton(this);
     lockButton->setObjectName("lockButton");
     lockButton->setFixedHeight(40);
     lockButton->setCursor(Qt::PointingHandCursor);
-    auto* lockIcon = new QLabel(lockButton);
-    lockIcon->setPixmap(iconPixmap("lock", QColor(palette::kTextSecondary), 16));
-    auto* lockText = new QLabel("Lock Vault", lockButton);
-    auto* lockHint = new QLabel("Ctrl+L", lockButton);
-    lockHint->setObjectName("shortcutHint");
-    for (QLabel* label : {lockIcon, lockText, lockHint}) {
-        label->setAttribute(Qt::WA_TransparentForMouseEvents);  // clicks go to the button
-    }
-    auto* lockLayout = new QHBoxLayout(lockButton);
-    lockLayout->setContentsMargins(12, 0, 12, 0);
-    lockLayout->setSpacing(8);
-    lockLayout->addWidget(lockIcon);
-    lockLayout->addWidget(lockText);
-    lockLayout->addStretch();
-    lockLayout->addWidget(lockHint);
+    const RowParts row = buildRow(lockButton, "Lock Vault");
+    row.icon->setPixmap(iconPixmap("lock", QColor(palette::kTextSecondary), 16));
+    row.layout->setSpacing(8);
+    auto* hint = new QLabel("Ctrl+L", lockButton);
+    hint->setObjectName("shortcutHint");
+    hint->setAttribute(Qt::WA_TransparentForMouseEvents);
+    row.layout->addWidget(hint, 0, Qt::AlignVCenter);
 
     auto* powerButton = new QToolButton(this);
     powerButton->setObjectName("powerButton");
@@ -68,12 +62,16 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     layout->addWidget(badge);
     layout->addSpacing(4);
     layout->addWidget(title);
-    layout->addWidget(note);
+    layout->addWidget(note_);
     layout->addSpacing(10);
     layout->addLayout(buttons);
 
     connect(lockButton, &QPushButton::clicked, this, &StatusCard::lockRequested);
     connect(powerButton, &QToolButton::clicked, this, &StatusCard::quitRequested);
+}
+
+void StatusCard::setUnlockedAt(const QTime& time) {
+    note_->setText("Unlocked at " + QLocale::system().toString(time, QLocale::ShortFormat));
 }
 
 }  // namespace vault::ui

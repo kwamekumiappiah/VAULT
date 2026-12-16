@@ -14,10 +14,10 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>  // GET_X_LPARAM / GET_Y_LPARAM
-#include <dwmapi.h>
 #endif
 
 #include "core/demo_data.h"
+#include "ui/native_window.h"
 #include "ui/screens/unlock_screen.h"
 #include "ui/screens/vault_screen.h"
 #include "ui/services/clipboard_guard.h"
@@ -58,6 +58,7 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     // The toast floats on top of the content (not in the layout).
     toast_ = new Toast(root);
 
+    roundAllPopups(this);  // tooltips and menus get rounded corners too
     setWindowTitle("VAULT");
     setMinimumSize(kMinWidth, kMinHeight);
     if (const QScreen* screen = this->screen()) {
@@ -72,6 +73,10 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     }
 
     clipboard_ = new ClipboardGuard(this);
+
+    // TEMPORARY: demo data until real storage and unlock (M14/M16).
+    vault_.categories = core::demo_categories();
+    vault_.entries = core::demo_entries();
 
     connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::showVault);
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
@@ -115,8 +120,7 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
 }
 
 void AppWindow::showVault() {
-    // TEMPORARY: demo data until real storage and unlock (M14/M16).
-    vaultScreen_->loadVault(core::demo_categories(), core::demo_entries());
+    vaultScreen_->loadVault(&vault_);
     titleBar_->setSearchEnabled(true);
     stack_->setCurrentWidget(vaultScreen_);
 }
@@ -175,9 +179,7 @@ void AppWindow::showEvent(QShowEvent* event) {
         SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
-        // Windows 11 rounded corners (square again when maximized or snapped).
-        const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+        requestRoundedCorners(this);  // Windows 11 rounded corners (square when maximized or snapped)
     }
 #endif
 }

@@ -45,6 +45,8 @@ add_library(vault_core STATIC
   src/core/url.cpp
   src/core/vault_stats.h
   src/core/vault_stats.cpp
+  src/core/categories.h
+  src/core/categories.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -66,6 +68,18 @@ add_executable(vault
   src/ui/theme.cpp
   src/ui/widgets/title_bar.h
   src/ui/widgets/title_bar.cpp
+  src/ui/native_window.h
+  src/ui/native_window.cpp
+  src/ui/dialogs/dialog_frame.h
+  src/ui/dialogs/dialog_frame.cpp
+  src/ui/dialogs/category_dialog.h
+  src/ui/dialogs/category_dialog.cpp
+  src/ui/dialogs/icon_catalog.h
+  src/ui/dialogs/icon_catalog.cpp
+  src/ui/dialogs/confirm_dialog.h
+  src/ui/dialogs/confirm_dialog.cpp
+  src/ui/widgets/row_layout.h
+  src/ui/widgets/row_layout.cpp
   src/ui/widgets/sidebar.h
   src/ui/widgets/sidebar.cpp
   src/ui/widgets/status_card.h

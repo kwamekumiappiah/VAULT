@@ -21,7 +21,7 @@ and its own branch from `main` (for example `m4-core-library`).
     a quick-jump with a drop-down of entries, pages and actions.
 - **Entries:** credentials only: title, username, password, URL, notes, optional category; from R2 also
   favorite, subtitle, tags, created/updated times.
-- **Categories:** user-defined names, each with a Lucide icon (defaults, from the design: Accounts, Work,
+- **Categories:** user-defined names, each with a Lucide icon (defaults, from the design: Personal, Work,
   Gaming, Finance, Others). The sidebar shows All Items, Favorites, then the categories. A row's category
   chip (R3) always shows the entry's real category, so the sidebar and the list agree.
 - **Features:** password generator, auto-lock + clipboard clear, strength meter, categories.
@@ -94,11 +94,11 @@ docs/       roadmap.md, search-design.md (before M14)
 | 6  | **Vault 3-pane** with synthetic entries and default categories; search; read-only detail; Lock with clear-on-lock | Done |
 | 7  | **Toast + clipboard guard**, reveal/copy | Done |
 | R1 | **Redesign foundation:** palette in code (`palette.h` + `@name` stylesheet template, tested), Lucide icons via Qt SVG + resources, frameless window with custom title bar (Ctrl+K search), layout skeleton (sidebar, header, list/detail cards, dashboard column), restyled unlock card | New look; all M6/M7 features still work |
-| R2 | **Sidebar + core data:** favorite/subtitle/tags/timestamps in `Entry`, favorites filter, counts, URL→domain (tests); ~28 demo entries; sidebar nav with icons, counts, collapsible categories, status card, Lock Vault (Ctrl+L) | Sidebar matches the design |
+| R2 | **Sidebar + core data + category management:** create/rename/delete categories (core rules + tests; deleting keeps entries as Uncategorized); in-memory vault kept while VAULT runs; favorite/subtitle/tags/timestamps in `Entry`, favorites filter, counts, URL→domain (tests); ~28 demo entries; sidebar nav with icons, counts, collapsible categories, status card, Lock Vault (Ctrl+L) | Sidebar matches the design |
 | R3 | **List + detail:** tabs (All/Favorites/Recent), sort, row delegate (monogram, chip, star, ⋯ menu), detail header card, tabs, field cards, tags, timestamps | List and detail match the design |
 | R4 | **Dashboard + banner + glows:** Vault Health / Quick Actions / Insights (disabled until their milestones), banner image, glow effects, side-by-side check against the reference | Whole window matches the design |
 | —  | **Security page** (after M10): weak and reused passwords, using the strength scoring. Milestone to be scheduled | Shown disabled in the sidebar until then |
-| 8  | **Entry editor + category management** (add/edit/delete, Undo toast) on the in-memory model | Full add/edit/delete on demo data and categories |
+| 8  | **Entry editor** (add/edit/delete entries, Undo toast) on the in-memory model (categories were done in R2) | Full add/edit/delete of entries on demo data |
 | 9  | **Password generator logic** in core + tests | `ctest` passes the generator tests |
 | 10 | **Strength scoring logic** in core + tests (hint never contains the input) | `ctest` passes the strength tests |
 | 11 | **Generator page + strength meter widgets** (display only) | Generate and copy; the meter updates live |

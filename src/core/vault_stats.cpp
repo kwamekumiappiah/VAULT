@@ -16,6 +16,8 @@ VaultCounts count_entries(const std::vector<Entry>& entries) {
         }
         if (entry.category_id) {
             ++counts.per_category[*entry.category_id];
+        } else {
+            ++counts.uncategorized;
         }
     }
     return counts;

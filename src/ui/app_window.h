@@ -2,6 +2,8 @@
 
 #include <QMainWindow>
 
+#include "core/entry.h"
+
 class QStackedWidget;
 
 namespace vault::ui {
@@ -41,6 +43,10 @@ private:
     ClipboardGuard* clipboard_ = nullptr;
     Toast* toast_ = nullptr;
     bool nativeFrameReady_ = false;
+
+    // TEMPORARY: the synthetic demo vault, kept in memory while VAULT runs so category
+    // changes survive lock/unlock. Lost on quit until real storage (M14); wiped on lock from M16.
+    core::VaultData vault_;
 };
 
 }  // namespace vault::ui

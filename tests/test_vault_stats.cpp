@@ -45,6 +45,7 @@ int main() {
     CHECK(counts.in_category(2) == 1);
     CHECK(counts.in_category(99) == 0);     // unknown category
     CHECK(counts.per_category.size() == 2); // entries without a category add no key
+    CHECK(counts.uncategorized == 2);
 
     return vault::test::result();
 }

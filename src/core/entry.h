@@ -7,7 +7,7 @@
 
 namespace vault::core {
 
-// A user-defined category such as "Accounts", "Work" or "Finance".
+// A user-defined category such as "Personal", "Work" or "Finance".
 struct Category {
     std::int64_t id = 0;
     std::string name;
@@ -30,6 +30,12 @@ struct Entry {
     std::vector<std::string> tags;
     std::int64_t created_at = 0;              // Unix time in seconds
     std::int64_t updated_at = 0;              // Unix time in seconds
+};
+
+// Everything in an unlocked vault.
+struct VaultData {
+    std::vector<Category> categories;
+    std::vector<Entry> entries;
 };
 
 }  // namespace vault::core

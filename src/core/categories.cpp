@@ -1,0 +1,109 @@
+#include "core/categories.h"
+
+#include <algorithm>
+#include <cctype>
+
+namespace vault::core {
+
+namespace {
+
+std::string lower(std::string text) {
+    for (char& c : text) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+// Number of characters in UTF-8 text: count every byte that is not a continuation byte
+// (continuation bytes look like 10xxxxxx), so "Café" counts as 4, not 5.
+std::size_t utf8_length(const std::string& text) {
+    std::size_t count = 0;
+    for (const char c : text) {
+        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+}  // namespace
+
+std::string clean_category_name(const std::string& name) {
+    const auto first = name.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = name.find_last_not_of(" \t");
+    std::string cleaned = name.substr(first, last - first + 1);
+    // Category names start with a capital letter: "travel" -> "Travel".
+    // Only a-z is changed here; the dialog also capitalises other letters (é -> É) as you type.
+    if (cleaned[0] >= 'a' && cleaned[0] <= 'z') {
+        cleaned[0] = static_cast<char>(cleaned[0] - 'a' + 'A');
+    }
+    return cleaned;
+}
+
+NameProblem validate_category_name(const std::string& name, const std::vector<Category>& categories,
+                                   std::optional<std::int64_t> ignore_id) {
+    const std::string cleaned = clean_category_name(name);
+    if (cleaned.empty()) {
+        return NameProblem::Empty;
+    }
+    if (utf8_length(cleaned) > kMaxCategoryNameLength) {
+        return NameProblem::TooLong;
+    }
+    const std::string key = lower(cleaned);
+    if (key == "all items" || key == "favorites" || key == "uncategorized") {
+        return NameProblem::Reserved;
+    }
+    for (const Category& category : categories) {
+        if (ignore_id && category.id == *ignore_id) {
+            continue;
+        }
+        if (lower(category.name) == key) {
+            return NameProblem::Duplicate;
+        }
+    }
+    return NameProblem::None;
+}
+
+std::int64_t add_category(std::vector<Category>& categories, const std::string& name, const std::string& icon) {
+    std::int64_t next_id = 1;
+    for (const Category& category : categories) {
+        next_id = std::max(next_id, category.id + 1);
+    }
+    categories.push_back(Category{next_id, clean_category_name(name), icon});
+    return next_id;
+}
+
+bool rename_category(std::vector<Category>& categories, std::int64_t id,
+                     const std::string& name, const std::string& icon) {
+    for (Category& category : categories) {
+        if (category.id == id) {
+            category.name = clean_category_name(name);
+            category.icon = icon;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::size_t delete_category(std::vector<Category>& categories, std::vector<Entry>& entries, std::int64_t id) {
+    const auto it = std::find_if(categories.begin(), categories.end(),
+                                 [id](const Category& category) { return category.id == id; });
+    if (it == categories.end()) {
+        return 0;
+    }
+    categories.erase(it);
+
+    std::size_t affected = 0;
+    for (Entry& entry : entries) {
+        if (entry.category_id == id) {
+            entry.category_id.reset();  // the entry stays, just without a category
+            ++affected;
+        }
+    }
+    return affected;
+}
+
+}  // namespace vault::core

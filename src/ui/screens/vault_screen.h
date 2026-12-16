@@ -8,6 +8,7 @@
 
 #include "core/entry.h"
 #include "core/entry_filter.h"
+#include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
 class QLabel;
 class QLineEdit;
@@ -18,7 +19,6 @@ namespace vault::ui {
 
 class EntryDetail;
 class EntryListModel;
-class Sidebar;
 
 // The unlocked vault, laid out like docs/design/reference/vault-main.png:
 // sidebar | header + (list card, detail card) | dashboard column.
@@ -28,8 +28,9 @@ class VaultScreen : public QWidget {
 public:
     explicit VaultScreen(QWidget* parent = nullptr);
 
-    // Shows these categories and entries (demo data until M16).
-    void loadVault(std::vector<core::Category> categories, std::vector<core::Entry> entries);
+    // Shows this vault and edits it in place (category changes). The data stays owned by
+    // the caller and must outlive the screen's use of it (until clearSensitiveData()).
+    void loadVault(core::VaultData* vault);
 
     // Clear-on-lock rule: removes all vault data from this screen's widgets.
     void clearSensitiveData();
@@ -52,14 +53,17 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private slots:
-    void showAllItems();
-    void showFavorites();
-    void showCategory(qlonglong categoryId);
+    void applySelection(const vault::ui::SidebarSelection& selection);
+    void addCategory();
+    void renameCategory(qlonglong categoryId);
+    void deleteCategory(qlonglong categoryId);
     void onSearchTextChanged(const QString& text);
     void onCurrentEntryChanged(const QModelIndex& current);
 
 private:
     void applyFilter();
+    void refreshVault();  // after a change: sidebar counts, list and filter
+    const core::Category* findCategory(std::int64_t id) const;
     const core::Entry* currentEntry() const;
     QString categoryName(std::optional<std::int64_t> id) const;
 
@@ -72,7 +76,7 @@ private:
     EntryListModel* model_ = nullptr;
     QWidget* dashboard_ = nullptr;
 
-    std::vector<core::Category> categories_;
+    core::VaultData* vault_ = nullptr;  // not owned; nullptr while locked
     core::EntryFilter filter_;
 };
 

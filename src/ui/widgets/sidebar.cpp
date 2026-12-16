@@ -3,18 +3,27 @@
 #include <QButtonGroup>
 #include <QColor>
 #include <QEvent>
+#include <QFocusEvent>
 #include <QFile>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStyle>
+#include <QTime>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <utility>
 
 #include "ui/icons.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
+#include "ui/widgets/row_layout.h"
 #include "ui/widgets/status_card.h"
 
 namespace vault::ui {
@@ -51,27 +60,21 @@ public:
         setCheckable(true);
         setFixedHeight(kRowHeight);
         setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::TabFocus);  // reachable with Tab, but clicking doesn't leave a focus frame
+        setFocusPolicy(Qt::StrongFocus);  // clicking or Tab focuses it, so F2 / Delete reach it
 
-        icon_ = new QLabel(this);
-        text_ = new QLabel(text, this);
+        const RowParts row = buildRow(this, text, 12 + indent);
+        layout_ = row.layout;
+        icon_ = row.icon;
+        text_ = row.text;
         text_->setObjectName("navText");
+
         badge_ = new QLabel(this);
         badge_->setObjectName("countBadge");
         badge_->setAlignment(Qt::AlignCenter);
         badge_->setFixedHeight(kBadgeHeight);  // a small pill, not the full row height
+        badge_->setAttribute(Qt::WA_TransparentForMouseEvents);
         badge_->hide();
-        for (QLabel* label : {icon_, text_, badge_}) {
-            label->setAttribute(Qt::WA_TransparentForMouseEvents);  // clicks go to the row
-        }
-
-        auto* layout = new QHBoxLayout(this);
-        layout->setContentsMargins(12 + indent, 0, 10, 0);
-        layout->setSpacing(12);
-        layout->addWidget(icon_);
-        layout->addWidget(text_);
-        layout->addStretch();
-        layout->addWidget(badge_, 0, Qt::AlignVCenter);  // without this, a layout stretches it to the row's height
+        row.layout->addWidget(badge_, 0, Qt::AlignVCenter);  // without this, a layout stretches it to the row's height
 
         connect(this, &QPushButton::toggled, this, [this] { refresh(); });
         refresh();
@@ -79,15 +82,52 @@ public:
 
     void setCount(std::size_t count) {
         badge_->setText(QString::number(count));
-        badge_->show();
+        hasCount_ = true;
+        updateHoverParts();
     }
 
     void clearCount() {
         badge_->clear();
-        badge_->hide();
+        hasCount_ = false;
+        updateHoverParts();
+    }
+
+    // Adds a "⋯" button that appears (in place of the count) while the row is hovered or
+    // focused. Returns it so the sidebar can open the row's menu from it.
+    QToolButton* addMenuButton(const QString& tooltip) {
+        menuButton_ = new QToolButton(this);
+        menuButton_->setObjectName("rowMenuButton");
+        menuButton_->setIcon(vault::ui::icon("ellipsis", QColor(palette::kTextPrimary), 16));
+        menuButton_->setIconSize(QSize(16, 16));
+        menuButton_->setFixedSize(26, 22);
+        menuButton_->setToolTip(tooltip);
+        menuButton_->setCursor(Qt::PointingHandCursor);
+        menuButton_->setFocusPolicy(Qt::NoFocus);  // the row keeps the keyboard focus
+        layout_->addWidget(menuButton_, 0, Qt::AlignVCenter);
+        updateHoverParts();
+        return menuButton_;
     }
 
 protected:
+    bool event(QEvent* event) override {
+        switch (event->type()) {
+        case QEvent::Enter: hovered_ = true; break;
+        case QEvent::Leave: hovered_ = false; break;
+        case QEvent::FocusIn:
+            // Only keyboard focus (Tab, arrows) shows the menu button; a click shouldn't hide the count.
+            focused_ = static_cast<QFocusEvent*>(event)->reason() != Qt::MouseFocusReason;
+            break;
+        case QEvent::FocusOut: focused_ = false; break;
+        default: break;
+        }
+        const bool result = QPushButton::event(event);
+        if (event->type() == QEvent::Enter || event->type() == QEvent::Leave
+            || event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut) {
+            updateHoverParts();
+        }
+        return result;
+    }
+
     void changeEvent(QEvent* event) override {
         QPushButton::changeEvent(event);
         if (event->type() == QEvent::EnabledChange) {
@@ -108,10 +148,24 @@ private:
         }
     }
 
+    // While hovered or focused, a row with a menu shows "⋯" instead of its count.
+    void updateHoverParts() {
+        const bool showMenu = menuButton_ != nullptr && (hovered_ || focused_);
+        if (menuButton_ != nullptr) {
+            menuButton_->setVisible(showMenu);
+        }
+        badge_->setVisible(hasCount_ && !showMenu);
+    }
+
     QString iconName_;
+    QHBoxLayout* layout_ = nullptr;
     QLabel* icon_ = nullptr;
     QLabel* text_ = nullptr;
     QLabel* badge_ = nullptr;
+    QToolButton* menuButton_ = nullptr;
+    bool hasCount_ = false;
+    bool hovered_ = false;
+    bool focused_ = false;
 };
 
 Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
@@ -142,19 +196,9 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     vaultPage->setObjectName("navPage");
     vaultPage->setFixedHeight(44);
     vaultPage->setFocusPolicy(Qt::NoFocus);
-    auto* vaultIcon = new QLabel(vaultPage);
-    vaultIcon->setPixmap(iconPixmap("house", QColor(palette::kTextPrimary), kIconSize));
-    auto* vaultText = new QLabel("Vault", vaultPage);
-    vaultText->setObjectName("navPageText");
-    for (QLabel* label : {vaultIcon, vaultText}) {
-        label->setAttribute(Qt::WA_TransparentForMouseEvents);
-    }
-    auto* vaultLayout = new QHBoxLayout(vaultPage);
-    vaultLayout->setContentsMargins(12, 0, 10, 0);
-    vaultLayout->setSpacing(12);
-    vaultLayout->addWidget(vaultIcon);
-    vaultLayout->addWidget(vaultText);
-    vaultLayout->addStretch();
+    const RowParts vaultRow = buildRow(vaultPage, "Vault");
+    vaultRow.icon->setPixmap(iconPixmap("house", QColor(palette::kTextPrimary), kIconSize));
+    vaultRow.text->setObjectName("navPageText");
     nav->addWidget(vaultPage);
     nav->addSpacing(8);
 
@@ -169,33 +213,43 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     nav->addWidget(allItems_);
     nav->addWidget(favorites_);
 
-    // "Categories" heading: click to collapse or expand the rows under it.
+    // "Categories" heading: click to collapse or expand.
     auto* header = new QPushButton(content);
     header->setObjectName("navHeader");
     header->setFixedHeight(kRowHeight);
     header->setCursor(Qt::PointingHandCursor);
     header->setFocusPolicy(Qt::TabFocus);
-    auto* headerIcon = new QLabel(header);
-    headerIcon->setPixmap(iconPixmap("layers", QColor(palette::kTextSecondary), kIconSize));
-    auto* headerText = new QLabel("Categories", header);
-    headerText->setObjectName("navText");
+    const RowParts headerRow = buildRow(header, "Categories");
+    headerRow.icon->setPixmap(iconPixmap("layers", QColor(palette::kTextSecondary), kIconSize));
+    headerRow.text->setObjectName("navText");
     chevron_ = new QLabel(header);
-    for (QLabel* label : {headerIcon, headerText, chevron_}) {
-        label->setAttribute(Qt::WA_TransparentForMouseEvents);
-    }
-    auto* headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(12, 0, 12, 0);
-    headerLayout->setSpacing(12);
-    headerLayout->addWidget(headerIcon);
-    headerLayout->addWidget(headerText);
-    headerLayout->addStretch();
-    headerLayout->addWidget(chevron_);
+    chevron_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    headerRow.layout->setContentsMargins(12, 0, 12, 0);
+    headerRow.layout->addWidget(chevron_, 0, Qt::AlignVCenter);
+    categoryHeader_ = header;
     nav->addWidget(header);
 
     categoryBox_ = new QWidget(content);
     categoryLayout_ = new QVBoxLayout(categoryBox_);
     categoryLayout_->setContentsMargins(0, 0, 0, 0);
     categoryLayout_->setSpacing(2);
+    // Only shown when some entries have no category (e.g. after deleting a category).
+    uncategorized_ = new NavItem("inbox", "Uncategorized", kCategoryIndent, categoryBox_);
+    uncategorized_->hide();
+    filters_->addButton(uncategorized_);
+    categoryLayout_->addWidget(uncategorized_);
+
+    // Last row of the list: create a new category.
+    auto* newCategory = new QPushButton(categoryBox_);
+    newCategory->setObjectName("navAction");
+    newCategory->setFixedHeight(kRowHeight);
+    newCategory->setCursor(Qt::PointingHandCursor);
+    newCategory->setFocusPolicy(Qt::TabFocus);
+    const RowParts newRow = buildRow(newCategory, "Create new category", 12 + kCategoryIndent);
+    newRow.icon->setPixmap(iconPixmap("plus", QColor(palette::kColorSky), kIconSize));
+    newRow.text->setObjectName("navActionText");
+    newCategory_ = newCategory;
+    categoryLayout_->addWidget(newCategory);
     nav->addWidget(categoryBox_);
 
     auto* divider = new QFrame(content);
@@ -229,7 +283,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
-    auto* status = new StatusCard(this);
+    status_ = new StatusCard(this);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 22, 16, 16);
@@ -241,41 +295,69 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     layout->addSpacing(20);
     layout->addWidget(scroll, 1);
     layout->addSpacing(12);
-    layout->addWidget(status);
+    layout->addWidget(status_);
 
     // --- Wiring ---
-    connect(allItems_, &QPushButton::clicked, this, &Sidebar::allItemsChosen);
-    connect(favorites_, &QPushButton::clicked, this, &Sidebar::favoritesChosen);
+    connect(allItems_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::AllItems, 0}); });
+    connect(favorites_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Favorites, 0}); });
+    connect(uncategorized_, &QPushButton::clicked, this,
+            [this] { choose({SidebarSelection::Kind::Uncategorized, 0}); });
     connect(header, &QPushButton::clicked, this, [this] { setCategoriesExpanded(!categoriesExpanded_); });
-    connect(status, &StatusCard::lockRequested, this, &Sidebar::lockRequested);
-    connect(status, &StatusCard::quitRequested, this, &Sidebar::quitRequested);
+    connect(newCategory, &QPushButton::clicked, this, &Sidebar::addCategoryRequested);
+    connect(status_, &StatusCard::lockRequested, this, &Sidebar::lockRequested);
+    connect(status_, &StatusCard::quitRequested, this, &Sidebar::quitRequested);
+
+    // Arrow keys: watch the rows' key presses.
+    for (QWidget* row : {static_cast<QWidget*>(allItems_), static_cast<QWidget*>(favorites_),
+                         categoryHeader_, static_cast<QWidget*>(uncategorized_), newCategory_}) {
+        row->installEventFilter(this);
+    }
 
     setCategoriesExpanded(true);
     allItems_->setChecked(true);
 }
 
 void Sidebar::setData(const std::vector<core::Category>& categories, const core::VaultCounts& counts) {
+    const SidebarSelection wanted = selection_;
     removeCategoryItems();
+
     for (const core::Category& category : categories) {
         auto* item = new NavItem(categoryIcon(category.icon), QString::fromStdString(category.name),
                                  kCategoryIndent, categoryBox_);
         item->setCount(counts.in_category(category.id));
+        item->setContextMenuPolicy(Qt::CustomContextMenu);  // right-click or the Menu key
+        QToolButton* menuButton = item->addMenuButton("Edit or delete");
+        item->installEventFilter(this);
         const qlonglong id = category.id;
-        connect(item, &QPushButton::clicked, this, [this, id] { emit categoryChosen(id); });
+        connect(item, &QPushButton::clicked, this, [this, id] { choose({SidebarSelection::Kind::Category, id}); });
+        connect(item, &QWidget::customContextMenuRequested, this,
+                [this, item, id](const QPoint& pos) { showCategoryMenu(item, id, pos); });
+        connect(menuButton, &QToolButton::clicked, this, [this, item, id, menuButton] {
+            // Open the menu just under the "⋯" button.
+            showCategoryMenu(item, id, menuButton->geometry().bottomLeft());
+        });
         filters_->addButton(item);
-        categoryLayout_->addWidget(item);
-        categoryItems_.push_back(item);
+        // Insert before the last two rows: Uncategorized and "Create new category".
+        categoryLayout_->insertWidget(categoryLayout_->count() - 2, item);
+        categoryItems_.emplace_back(item, id);
     }
+
     allItems_->setCount(counts.all);
     favorites_->setCount(counts.favorites);
-    allItems_->setChecked(true);  // setChecked() doesn't emit clicked(), so no filter signal
+    uncategorized_->setCount(counts.uncategorized);
+    uncategorized_->setVisible(counts.uncategorized > 0);
+
+    checkRowFor(wanted);  // keeps the selection if that row still exists
 }
 
 void Sidebar::selectAllItems() {
-    if (!allItems_->isChecked()) {
-        allItems_->setChecked(true);
-        emit allItemsChosen();
+    if (selection_.kind != SidebarSelection::Kind::AllItems) {
+        choose({SidebarSelection::Kind::AllItems, 0});
     }
+}
+
+void Sidebar::setUnlockedAt(const QTime& time) {
+    status_->setUnlockedAt(time);
 }
 
 void Sidebar::clear() {
@@ -283,7 +365,70 @@ void Sidebar::clear() {
     // Counts are vault data too: replace them with nothing.
     allItems_->clearCount();
     favorites_->clearCount();
-    allItems_->setChecked(true);
+    uncategorized_->clearCount();
+    uncategorized_->hide();
+    checkRowFor({});
+}
+
+bool Sidebar::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        // A category menu is open: F2 / Delete choose its items (a QMenu ignores them otherwise).
+        if (auto* menu = qobject_cast<QMenu*>(watched); menu != nullptr) {
+            if (key == Qt::Key_F2 || key == Qt::Key_Delete) {
+                menuKeyChoice_ = key;
+                menu->close();  // exec() returns; showCategoryMenu() reads menuKeyChoice_
+                return true;
+            }
+            return QWidget::eventFilter(watched, event);
+        }
+        auto* row = qobject_cast<QPushButton*>(watched);
+        if (row != nullptr && (key == Qt::Key_Up || key == Qt::Key_Down)) {
+            moveFocus(row, key == Qt::Key_Down ? 1 : -1);
+            return true;
+        }
+        for (const auto& [item, id] : categoryItems_) {
+            if (watched == item && key == Qt::Key_F2) {
+                emit renameCategoryRequested(id);
+                return true;
+            }
+            if (watched == item && key == Qt::Key_Delete) {
+                emit deleteCategoryRequested(id);
+                return true;
+            }
+        }
+        if (row != nullptr && (key == Qt::Key_Return || key == Qt::Key_Enter)) {
+            row->click();  // Space already clicks a button; make Enter do the same
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void Sidebar::choose(const SidebarSelection& selection) {
+    checkRowFor(selection);
+    emit selectionChanged(selection_);
+}
+
+void Sidebar::checkRowFor(const SidebarSelection& selection) {
+    using Kind = SidebarSelection::Kind;
+    QPushButton* row = allItems_;
+    selection_ = {};
+    if (selection.kind == Kind::Favorites) {
+        row = favorites_;
+        selection_ = selection;
+    } else if (selection.kind == Kind::Uncategorized && !uncategorized_->isHidden()) {
+        row = uncategorized_;
+        selection_ = selection;
+    } else if (selection.kind == Kind::Category) {
+        for (const auto& [item, id] : categoryItems_) {
+            if (id == selection.categoryId) {
+                row = item;
+                selection_ = selection;
+            }
+        }
+    }
+    row->setChecked(true);  // setChecked() doesn't emit clicked(), so no extra signal
 }
 
 void Sidebar::setCategoriesExpanded(bool expanded) {
@@ -294,14 +439,49 @@ void Sidebar::setCategoriesExpanded(bool expanded) {
 }
 
 void Sidebar::removeCategoryItems() {
-    for (NavItem* item : categoryItems_) {
+    for (const auto& [item, id] : categoryItems_) {
         filters_->removeButton(item);
+        item->hide();
         item->deleteLater();  // deleted safely once Qt is back in its event loop
     }
     categoryItems_.clear();
-    // If a category was selected, fall back to All Items.
-    if (filters_->checkedButton() == nullptr) {
-        allItems_->setChecked(true);
+}
+
+void Sidebar::showCategoryMenu(NavItem* item, qlonglong categoryId, const QPoint& pos) {
+    QMenu menu(this);
+    menu.installEventFilter(this);  // so F2 / Delete work while the menu is open
+    menuKeyChoice_ = 0;
+    QAction* rename = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Edit name or icon…");
+    rename->setShortcut(QKeySequence(Qt::Key_F2));  // shown in the menu as a hint
+    QAction* remove = menu.addAction(icon("trash", QColor(palette::kDanger), 16), "Delete…");
+    remove->setShortcut(QKeySequence(QKeySequence::Delete));
+    const QAction* picked = menu.exec(item->mapToGlobal(pos));  // waits until the menu closes
+    if (picked == rename || menuKeyChoice_ == Qt::Key_F2) {
+        emit renameCategoryRequested(categoryId);
+    } else if (picked == remove || menuKeyChoice_ == Qt::Key_Delete) {
+        emit deleteCategoryRequested(categoryId);
+    }
+}
+
+void Sidebar::moveFocus(QWidget* from, int step) {
+    // The rows in screen order that can take focus right now.
+    std::vector<QWidget*> rows = {allItems_, favorites_, categoryHeader_};
+    if (categoriesExpanded_) {
+        for (const auto& [item, id] : categoryItems_) {
+            rows.push_back(item);
+        }
+        if (!uncategorized_->isHidden()) {
+            rows.push_back(uncategorized_);
+        }
+        rows.push_back(newCategory_);
+    }
+    const auto it = std::find(rows.begin(), rows.end(), from);
+    if (it == rows.end()) {
+        return;
+    }
+    const auto index = static_cast<int>(it - rows.begin()) + step;
+    if (index >= 0 && index < static_cast<int>(rows.size())) {
+        rows[static_cast<std::size_t>(index)]->setFocus(Qt::TabFocusReason);  // shows the focus frame
     }
 }
 

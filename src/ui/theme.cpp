@@ -19,7 +19,8 @@ namespace {
 const char* const kStyleTemplate = R"(
 QMainWindow#appWindow, QWidget#appRoot { background-color: @bg-main; }
 QWidget  { color: @text-primary; }
-QToolTip { background-color: @bg-elevated; color: @text-primary; border: 1px solid @border-default; padding: 4px 8px; }
+/* Tooltips and menus: Windows rounds them and draws their outline (see native_window.cpp). */
+QToolTip { background-color: @bg-elevated; color: @text-primary; border: none; padding: 2px 6px; font-size: 9pt; }
 
 /* Title bar */
 QWidget#titleBar          { background-color: @bg-deep; border-bottom: 1px solid @border-subtle; }
@@ -51,7 +52,7 @@ QPushButton#navItem, QPushButton#navHeader { background: transparent; border: no
 QPushButton#navItem:hover, QPushButton#navHeader:hover { background-color: @bg-secondary; }
 QPushButton#navItem:checked  { background-color: @bg-elevated; }
 QPushButton#navItem:disabled { background: transparent; }
-QPushButton#navItem:focus, QPushButton#navHeader:focus { border: 1px solid @border-default; }
+QPushButton#navItem:focus:!checked, QPushButton#navHeader:focus { border: 1px solid @border-default; }
 QPushButton#navPage          { background-color: @color-primary; border: none; border-radius: 12px; padding: 0; }
 QLabel#navText               { color: @text-secondary; }
 QLabel#navText[active="true"] { color: @text-primary; }
@@ -70,6 +71,37 @@ QLabel#shortcutHint       { color: @text-muted; font-size: 9pt; }
 QPushButton#lockButton    { padding: 0; }
 QToolButton#powerButton   { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 10px; }
 QToolButton#powerButton:hover { background-color: @bg-card; }
+
+QPushButton#navAction            { background: transparent; border: none; border-radius: 10px; padding: 0; }
+QPushButton#navAction:hover      { background-color: @bg-secondary; }
+QPushButton#navAction:focus      { border: 1px solid @border-default; }
+QLabel#navActionText             { color: @color-sky; }
+QToolButton#rowMenuButton        { background-color: @bg-card; border: none; border-radius: 6px; }
+QToolButton#rowMenuButton:hover  { background-color: @color-deep-blue; }
+
+/* Menus */
+QMenu                  { background-color: @bg-elevated; border: none; padding: 6px; }
+QMenu::item            { padding: 7px 20px 7px 10px; border-radius: 6px; color: @text-primary; }
+QMenu::item:selected   { background-color: @bg-card; }
+QMenu::icon            { padding-left: 6px; }
+
+/* Dialogs */
+QDialog#vaultDialog    { background-color: @bg-panel; }
+QLabel#dialogTitle     { font-size: 14pt; font-weight: 600; }
+QLabel#fieldError      { color: @danger; }
+QFrame#previewCard     { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
+QFrame#previewCard QLabel { background: transparent; }
+QLabel#previewName     { font-weight: 600; }
+QListWidget#iconList   { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; padding: 2px; }
+QListWidget#iconList::item { background-color: @bg-panel; border: 1px solid @border-subtle; border-radius: 9px; margin: 0; padding: 0; }
+QListWidget#iconList::item:hover:!selected { background-color: @bg-elevated; }
+QListWidget#iconList::item:selected { background-color: @bg-elevated; border: 1px solid @color-primary; }
+QToolButton#pageButton { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 8px; }
+QToolButton#pageButton:hover    { background-color: @bg-elevated; }
+QToolButton#pageButton:disabled { background-color: transparent; border-color: transparent; }
+QLabel#pageTitleLabel  { color: @text-secondary; font-size: 9pt; font-weight: 600; }
+QPushButton#dangerButton       { background-color: @danger; border: none; color: @text-primary; font-weight: 600; }
+QPushButton#dangerButton:hover { background-color: @danger; border: 1px solid @text-primary; }
 
 /* Inputs */
 QLineEdit       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;

@@ -13,10 +13,15 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QTime>
 #include <QVBoxLayout>
+#include <string>
 #include <utility>
 
+#include "core/categories.h"
 #include "core/vault_stats.h"
+#include "ui/dialogs/category_dialog.h"
+#include "ui/dialogs/confirm_dialog.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
 #include "ui/palette.h"
@@ -146,9 +151,10 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     layout->addLayout(mainArea, 1);
 
     // --- Wiring ---
-    connect(sidebar_, &Sidebar::allItemsChosen, this, &VaultScreen::showAllItems);
-    connect(sidebar_, &Sidebar::favoritesChosen, this, &VaultScreen::showFavorites);
-    connect(sidebar_, &Sidebar::categoryChosen, this, &VaultScreen::showCategory);
+    connect(sidebar_, &Sidebar::selectionChanged, this, &VaultScreen::applySelection);
+    connect(sidebar_, &Sidebar::addCategoryRequested, this, &VaultScreen::addCategory);
+    connect(sidebar_, &Sidebar::renameCategoryRequested, this, &VaultScreen::renameCategory);
+    connect(sidebar_, &Sidebar::deleteCategoryRequested, this, &VaultScreen::deleteCategory);
     connect(sidebar_, &Sidebar::lockRequested, this, &VaultScreen::lockRequested);
     connect(sidebar_, &Sidebar::quitRequested, this, &VaultScreen::quitRequested);
     connect(search_, &QLineEdit::textChanged, this, &VaultScreen::onSearchTextChanged);
@@ -183,19 +189,16 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     });
 }
 
-void VaultScreen::loadVault(std::vector<core::Category> categories,
-                            std::vector<core::Entry> entries) {
-    categories_ = std::move(categories);
-    sidebar_->setData(categories_, core::count_entries(entries));  // selects All Items
-    model_->setEntries(std::move(entries));
-
+void VaultScreen::loadVault(core::VaultData* vault) {
+    vault_ = vault;
+    sidebar_->clear();  // start from All Items
+    sidebar_->setUnlockedAt(QTime::currentTime());
     {
         const QSignalBlocker blockSearch(search_);
         search_->clear();
     }
-
     filter_ = core::EntryFilter{};
-    applyFilter();
+    refreshVault();
 }
 
 void VaultScreen::clearSensitiveData() {
@@ -204,7 +207,7 @@ void VaultScreen::clearSensitiveData() {
     detail_->clear();
     search_->clear();
     sidebar_->clear();
-    categories_.clear();
+    vault_ = nullptr;
     filter_ = core::EntryFilter{};
     emptyLabel_->clear();
     listStack_->setCurrentWidget(list_);
@@ -224,22 +227,69 @@ void VaultScreen::resizeEvent(QResizeEvent* event) {
     dashboard_->setVisible(event->size().width() >= kShowDashboardFrom);
 }
 
-void VaultScreen::showAllItems() {
-    filter_.category_id.reset();
-    filter_.favorites_only = false;
+void VaultScreen::applySelection(const SidebarSelection& selection) {
+    using Kind = SidebarSelection::Kind;
+    filter_.favorites_only = selection.kind == Kind::Favorites;
+    filter_.uncategorized_only = selection.kind == Kind::Uncategorized;
+    if (selection.kind == Kind::Category) {
+        filter_.category_id = static_cast<std::int64_t>(selection.categoryId);
+    } else {
+        filter_.category_id.reset();
+    }
     applyFilter();
 }
 
-void VaultScreen::showFavorites() {
-    filter_.category_id.reset();
-    filter_.favorites_only = true;
-    applyFilter();
+void VaultScreen::addCategory() {
+    if (vault_ == nullptr) {
+        return;
+    }
+    CategoryDialog dialog(CategoryDialog::Mode::Create, QString(), "folder",
+                          [this](const std::string& name) {
+                              return core::validate_category_name(name, vault_->categories);
+                          },
+                          window());
+    if (dialog.exec() == QDialog::Accepted) {  // exec() waits until the dialog closes
+        core::add_category(vault_->categories, dialog.name().toStdString(), dialog.iconName().toStdString());
+        refreshVault();
+    }
 }
 
-void VaultScreen::showCategory(qlonglong categoryId) {
-    filter_.category_id = static_cast<std::int64_t>(categoryId);
-    filter_.favorites_only = false;
-    applyFilter();
+void VaultScreen::renameCategory(qlonglong categoryId) {
+    const core::Category* category = vault_ != nullptr ? findCategory(categoryId) : nullptr;
+    if (category == nullptr) {
+        return;
+    }
+    CategoryDialog dialog(CategoryDialog::Mode::Edit, QString::fromStdString(category->name),
+                          QString::fromStdString(category->icon),
+                          [this, categoryId](const std::string& name) {
+                              return core::validate_category_name(name, vault_->categories, categoryId);
+                          },
+                          window());
+    if (dialog.exec() == QDialog::Accepted) {
+        core::rename_category(vault_->categories, categoryId, dialog.name().toStdString(),
+                              dialog.iconName().toStdString());
+        refreshVault();
+    }
+}
+
+void VaultScreen::deleteCategory(qlonglong categoryId) {
+    const core::Category* category = vault_ != nullptr ? findCategory(categoryId) : nullptr;
+    if (category == nullptr) {
+        return;
+    }
+    const std::size_t items = core::count_entries(vault_->entries).in_category(categoryId);
+    const QString name = QString::fromStdString(category->name);
+    const QString message =
+        items == 0 ? QString("Delete the category \u201c%1\u201d? It has no items.").arg(name)
+                   : QString("Delete the category \u201c%1\u201d? Its %2 %3 stay in your vault under Uncategorized.")
+                         .arg(name)
+                         .arg(items)
+                         .arg(QString(items == 1 ? "item" : "items"));
+    ConfirmDialog dialog("Delete category", message, "Delete", window());
+    if (dialog.exec() == QDialog::Accepted) {
+        core::delete_category(vault_->categories, vault_->entries, categoryId);
+        refreshVault();  // the sidebar falls back to All Items if this category was selected
+    }
 }
 
 void VaultScreen::onSearchTextChanged(const QString& text) {
@@ -263,7 +313,7 @@ void VaultScreen::applyFilter() {
     if (model_->rowCount() == 0) {
         emptyLabel_->setText(!filter_.query.empty() ? "No items match your search."
                              : filter_.favorites_only ? "No favorites yet."
-                                                      : "No items in this category.");
+                                                      : "No items in this category yet.");
         listStack_->setCurrentWidget(emptyLabel_);
     } else {
         listStack_->setCurrentWidget(list_);
@@ -274,16 +324,30 @@ const core::Entry* VaultScreen::currentEntry() const {
     return model_->entryAt(list_->currentIndex().row());
 }
 
-QString VaultScreen::categoryName(std::optional<std::int64_t> id) const {
-    if (!id) {
-        return {};
+void VaultScreen::refreshVault() {
+    if (vault_ == nullptr) {
+        return;
     }
-    for (const auto& c : categories_) {
-        if (c.id == *id) {
-            return QString::fromStdString(c.name);
+    sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
+    model_->setEntries(vault_->entries);  // the list keeps its own copy
+    applySelection(sidebar_->selection());  // re-filters (and falls back to All Items if needed)
+}
+
+const core::Category* VaultScreen::findCategory(std::int64_t id) const {
+    if (vault_ == nullptr) {
+        return nullptr;
+    }
+    for (const auto& c : vault_->categories) {
+        if (c.id == id) {
+            return &c;
         }
     }
-    return {};
+    return nullptr;
+}
+
+QString VaultScreen::categoryName(std::optional<std::int64_t> id) const {
+    const core::Category* category = id ? findCategory(*id) : nullptr;
+    return category != nullptr ? QString::fromStdString(category->name) : QString();
 }
 
 }  // namespace vault::ui

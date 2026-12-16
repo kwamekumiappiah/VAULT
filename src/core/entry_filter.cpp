@@ -23,6 +23,9 @@ bool matches(const Entry& entry, const EntryFilter& filter) {
     if (filter.favorites_only && !entry.favorite) {
         return false;
     }
+    if (filter.uncategorized_only && entry.category_id) {
+        return false;
+    }
     if (filter.category_id && entry.category_id != filter.category_id) {
         return false;
     }
