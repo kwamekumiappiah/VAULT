@@ -171,7 +171,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 
 /* Entry list card (R3), measured from the reference: a dark card, the rows a step lighter */
-QFrame#listCard              { background-color: @bg-deep; border: 1px solid @border-subtle; border-radius: 14px; }
+QFrame#listCard, QFrame#detailCard { background-color: @bg-deep; border: 1px solid @border-subtle; border-radius: 14px; }
 /* Tabs are pills: [icon] name [count]. The chosen one is blue (and glows, set in code). */
 QPushButton#listTab          { background: transparent; border: 1px solid transparent; border-radius: 10px;
                                padding: 0; outline: none; }

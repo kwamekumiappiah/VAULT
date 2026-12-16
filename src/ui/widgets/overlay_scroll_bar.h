@@ -3,6 +3,8 @@
 #include <QScrollBar>
 
 class QAbstractScrollArea;
+class QGraphicsOpacityEffect;
+class QPropertyAnimation;
 class QTimer;
 
 namespace vault::ui {
@@ -29,6 +31,9 @@ private:
     QAbstractScrollArea* area_;
     QWidget* host_;
     QTimer* hideTimer_;
+    QGraphicsOpacityEffect* opacity_ = nullptr;
+    QPropertyAnimation* fade_ = nullptr;
+    void fadeOut();
 };
 
 }  // namespace vault::ui

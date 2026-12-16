@@ -2,7 +2,11 @@
 
 #include <QAbstractScrollArea>
 #include <QEvent>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
 #include <QTimer>
+
+#include "ui/motion.h"
 
 namespace vault::ui {
 
@@ -34,13 +38,24 @@ OverlayScrollBar::OverlayScrollBar(QAbstractScrollArea* area, QWidget* host)
     });
     connect(this, &QScrollBar::valueChanged, inner, &QScrollBar::setValue);
 
+    // Fades in when it appears and out when it goes (instead of popping).
+    opacity_ = new QGraphicsOpacityEffect(this);
+    opacity_->setOpacity(0.0);
+    setGraphicsEffect(opacity_);
+    fade_ = new QPropertyAnimation(opacity_, "opacity", this);
+    connect(fade_, &QPropertyAnimation::finished, this, [this] {
+        if (opacity_->opacity() <= 0.0) {
+            hide();
+        }
+    });
+
     hideTimer_->setSingleShot(true);
     hideTimer_->setInterval(kHideAfterMs);
     connect(hideTimer_, &QTimer::timeout, this, [this] {
         if (underMouse() || isSliderDown()) {
             hideTimer_->start();  // still in use: look again later
         } else {
-            hide();
+            fadeOut();
         }
     });
 
@@ -64,6 +79,35 @@ void OverlayScrollBar::reveal() {
     place();
     show();
     hideTimer_->start();
+    if (!motion::enabled()) {
+        fade_->stop();
+        opacity_->setOpacity(1.0);
+        return;
+    }
+    if (opacity_->opacity() < 1.0 && fade_->endValue() != QVariant(1.0)) {
+        fade_->stop();
+        fade_->setDuration(motion::kFast);
+        fade_->setEasingCurve(motion::easing());
+        fade_->setStartValue(opacity_->opacity());
+        fade_->setEndValue(1.0);
+        fade_->start();
+    } else if (fade_->state() != QAbstractAnimation::Running) {
+        opacity_->setOpacity(1.0);
+    }
+}
+
+void OverlayScrollBar::fadeOut() {
+    if (!motion::enabled()) {
+        opacity_->setOpacity(0.0);
+        hide();
+        return;
+    }
+    fade_->stop();
+    fade_->setDuration(motion::kNormal);
+    fade_->setEasingCurve(QEasingCurve::InOutQuad);
+    fade_->setStartValue(opacity_->opacity());
+    fade_->setEndValue(0.0);
+    fade_->start();
 }
 
 bool OverlayScrollBar::eventFilter(QObject* watched, QEvent* event) {

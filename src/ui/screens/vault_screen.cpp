@@ -303,6 +303,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
 
     // --- Detail card ---
     QFrame* detailCard = makeCard(this);
+    detailCard->setObjectName("detailCard");  // dark, like the list card
     detailCard->setMinimumWidth(380);
     detail_ = new EntryDetail(detailCard);
     auto* detailLayout = new QVBoxLayout(detailCard);
