@@ -1,10 +1,6 @@
 #include "ui/dialogs/dialog_frame.h"
 
-#include <QColor>
 #include <QDialog>
-
-#include "ui/native_window.h"
-#include "ui/palette.h"
 
 namespace vault::ui {
 
@@ -12,7 +8,10 @@ void makeDialogFrame(QDialog* dialog) {
     dialog->setObjectName("vaultDialog");
     dialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     dialog->setModal(true);  // the rest of VAULT waits until the dialog is closed
-    requestRoundedCorners(dialog, QColor(palette::kBorderDefault));  // Windows draws the outline
+    // Rounded corners and the palette outline are applied when the dialog is shown (see
+    // roundAllPopups in native_window.cpp). Asking for the native window handle here, before
+    // the dialog exists on screen, made Qt turn the main window's content into a separate
+    // native window, which then covered the window edges and broke resizing.
 }
 
 }  // namespace vault::ui

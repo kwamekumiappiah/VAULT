@@ -27,7 +27,6 @@
 namespace vault::ui {
 
 namespace {
-constexpr int kResizeBorder = 6;     // how close to the edge (layout pixels) the mouse resizes
 constexpr int kDesignWidth = 1600;   // default size, from docs/design/reference/vault-main.png
 constexpr int kDesignHeight = 940;
 constexpr int kMinWidth = 1100;
@@ -210,27 +209,40 @@ bool AppWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr*
         break;
 
     case WM_NCHITTEST: {
-        // The mouse position arrives in physical screen pixels; convert to our layout pixels.
+        // The mouse position arrives in physical screen pixels.
         POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
         ScreenToClient(msg->hwnd, &point);
-        const qreal ratio = devicePixelRatioF();
-        const QPoint pos(qRound(point.x / ratio), qRound(point.y / ratio));
+        RECT client{};
+        GetClientRect(msg->hwnd, &client);  // always starts at 0,0
 
         LRESULT hit = HTCLIENT;
-        if (!isMaximized()) {
-            const bool left = pos.x() < kResizeBorder;
-            const bool right = pos.x() >= width() - kResizeBorder;
-            const bool top = pos.y() < kResizeBorder;
-            const bool bottom = pos.y() >= height() - kResizeBorder;
-            if (top && left) hit = HTTOPLEFT;
-            else if (top && right) hit = HTTOPRIGHT;
-            else if (bottom && left) hit = HTBOTTOMLEFT;
-            else if (bottom && right) hit = HTBOTTOMRIGHT;
+        if (!IsZoomed(msg->hwnd)) {
+            // Edges: as wide as Windows' own resize border for this monitor's scaling
+            // (about 8 px at 100%). Corners: twice that, so diagonal resizing is easy to hit.
+            const UINT dpi = GetDpiForWindow(msg->hwnd);
+            const int edge = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+                             + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            const int corner = edge * 2;
+            const bool left = point.x < edge;
+            const bool right = point.x >= client.right - edge;
+            const bool top = point.y < edge;
+            const bool bottom = point.y >= client.bottom - edge;
+            const bool leftCorner = point.x < corner;
+            const bool rightCorner = point.x >= client.right - corner;
+            const bool topCorner = point.y < corner;
+            const bool bottomCorner = point.y >= client.bottom - corner;
+            if ((top && leftCorner) || (left && topCorner)) hit = HTTOPLEFT;
+            else if ((top && rightCorner) || (right && topCorner)) hit = HTTOPRIGHT;
+            else if ((bottom && leftCorner) || (left && bottomCorner)) hit = HTBOTTOMLEFT;
+            else if ((bottom && rightCorner) || (right && bottomCorner)) hit = HTBOTTOMRIGHT;
             else if (left) hit = HTLEFT;
             else if (right) hit = HTRIGHT;
             else if (top) hit = HTTOP;
             else if (bottom) hit = HTBOTTOM;
         }
+        // The title bar works in layout pixels (physical pixels / display scale).
+        const qreal ratio = devicePixelRatioF();
+        const QPoint pos(qRound(point.x / ratio), qRound(point.y / ratio));
         if (hit == HTCLIENT) {
             const QPoint inBar = titleBar_->mapFrom(this, pos);
             if (titleBar_->rect().contains(inBar)) {

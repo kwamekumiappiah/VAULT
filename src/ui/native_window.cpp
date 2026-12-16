@@ -35,9 +35,10 @@ void applyCorners(QWidget* window, const QColor* border) {
 #endif
 }
 
-// Watches every widget in the app; when a tooltip or pop-up menu is about to appear
-// for the first time, rounds its corners. (Qt creates these windows itself, so we
-// can't call requestRoundedCorners() on them directly.)
+// Watches every widget in the app; when a tooltip, pop-up menu or VAULT dialog appears for
+// the first time, rounds its corners. It waits until the window is shown: asking for a native
+// window handle earlier (e.g. in a constructor) can make Qt turn other widgets into native
+// windows too, which breaks the main window's edge resizing.
 class PopupRounder : public QObject {
 public:
     using QObject::QObject;
@@ -47,7 +48,8 @@ protected:
         if (event->type() == QEvent::Show && watched->isWidgetType()) {
             auto* widget = static_cast<QWidget*>(watched);
             const Qt::WindowType type = widget->windowType();
-            if (widget->isWindow() && (type == Qt::ToolTip || type == Qt::Popup)
+            const bool vaultDialog = type == Qt::Dialog && widget->objectName() == "vaultDialog";
+            if (widget->isWindow() && (type == Qt::ToolTip || type == Qt::Popup || vaultDialog)
                 && !widget->property("vaultRounded").toBool()) {
                 widget->setProperty("vaultRounded", true);  // only once per window
                 requestRoundedCorners(widget, QColor(palette::kBorderDefault));
