@@ -25,8 +25,8 @@ and its own branch from `main` (for example `m4-core-library`).
   Gaming, Finance, Others). The sidebar shows All Items, Favorites, then the categories. A row's category
   chip (R3) always shows the entry's real category, so the sidebar and the list agree.
 - **Features:** password generator, auto-lock + clipboard clear, strength meter, categories.
-- **Final look:** follows Windows light/dark, heavily animated. Until the Polish milestone (M17) there's
-  one dark theme and no animation.
+- **Final look:** follows Windows light/dark, heavily animated. Animations are added as each part is
+  built (`docs/design/motion.md`); the light theme and Reduce motion come in the Polish milestone (M17).
 - **Code split:**
   - `src/core/` builds the `vault_core` static library. It's plain C++17 + libsodium + SQLite, with no Qt,
     and it's tested in `tests/`.
@@ -96,6 +96,7 @@ docs/       roadmap.md, search-design.md (before M14)
 | 7  | **Toast + clipboard guard**, reveal/copy | Done |
 | R1 | **Redesign foundation:** palette in code (`palette.h` + `@name` stylesheet template, tested), Lucide icons via Qt SVG + resources, frameless window with custom title bar (Ctrl+K search), layout skeleton (sidebar, header, list/detail cards, dashboard column), restyled unlock card | New look; all M6/M7 features still work |
 | R2 | **Sidebar + core data + category management:** create/rename/delete categories (core rules + tests; deleting keeps entries as Uncategorized); in-memory vault kept while VAULT runs; favorite/subtitle/tags/timestamps in `Entry`, favorites filter, counts, URL→domain (tests); ~28 demo entries; sidebar nav with icons, counts, collapsible categories, status card, Lock Vault (Ctrl+L) | Sidebar matches the design |
+| C1 | **Reorder categories:** drag and drop in the sidebar (drop line, auto-scroll), Move up/down in the ⋯ menu, Alt+Up/Down; `core::move_category` + tests. Order kept in memory until M14 | Categories can be rearranged by mouse and keyboard |
 | R3 | **List + detail:** tabs (All/Favorites/Recent), sort, row delegate (monogram, chip, star, ⋯ menu), detail header card, tabs, field cards, tags, timestamps | List and detail match the design |
 | R4 | **Dashboard + banner + glows:** Vault Health / Quick Actions / Insights (disabled until their milestones), banner image, glow effects, side-by-side check against the reference | Whole window matches the design |
 | —  | **Security page** (after M10): weak and reused passwords, using the strength scoring. Milestone to be scheduled | Shown disabled in the sidebar until then |
@@ -106,7 +107,7 @@ docs/       roadmap.md, search-design.md (before M14)
 | 12 | **Settings + idle auto-lock** | Locks after idle; timers can be configured |
 | 13 | **First-run setup screen** (UI only, TEMPORARY, nothing stored) | The create-vault flow can be clicked through |
 | —  | **Design note (before M14):** `docs/search-design.md`: what's encrypted, what's searchable (never the password), where search runs, and how it avoids decrypting every password | Reviewed and approved |
-| 14 | **SQLite storage** in core: schema following the search design, prepared statements only, synthetic data, tests | Tests create, read, update and delete in a temp database; no string-built SQL |
+| 14 | **SQLite storage** in core: schema following the search design (categories need a saved `sort_order` so the user's order from C1 survives restarts), prepared statements only, synthetic data, tests | Tests create, read, update and delete in a temp database; no string-built SQL |
 | 15 | **Crypto** in core: Argon2id + XChaCha20-Poly1305, tests (round trip, wrong key fails, tamper fails) | `ctest` passes the crypto tests |
 | 16 | **Real unlock:** setup/unlock use crypto + storage; in-memory model replaced; placeholders removed | Real encrypted vault; the wrong password is rejected |
-| 17 | **Polish:** animated transitions, Motion helpers, Reduce motion, light/dark following Windows | Full animated UI; Reduce motion turns all animation off |
+| 17 | **Polish:** Reduce motion setting, light/dark following Windows, remaining animations from `docs/design/motion.md` (animations are added along the way, using `src/ui/motion.h`) | Reduce motion turns all animation off; light theme works |

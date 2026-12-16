@@ -109,5 +109,40 @@ int main() {
         CHECK(!matches(entries[2], only_uncategorized));
     }
 
+    // --- Move (reorder) ---
+    {
+        const auto ids = [](const std::vector<Category>& list) {
+            std::vector<std::int64_t> out;
+            for (const Category& category : list) {
+                out.push_back(category.id);
+            }
+            return out;
+        };
+        std::vector<Category> list = {{1, "A", "folder"}, {2, "B", "folder"}, {3, "C", "folder"},
+                                      {4, "D", "folder"}, {5, "E", "folder"}};
+
+        CHECK(move_category(list, 2, 3));  // down: B after D
+        CHECK((ids(list) == std::vector<std::int64_t>{1, 3, 4, 2, 5}));
+        CHECK(move_category(list, 2, 1));  // back up
+        CHECK((ids(list) == std::vector<std::int64_t>{1, 2, 3, 4, 5}));
+        CHECK(move_category(list, 5, 0));  // to first
+        CHECK((ids(list) == std::vector<std::int64_t>{5, 1, 2, 3, 4}));
+        CHECK(move_category(list, 5, 4));  // to last
+        CHECK((ids(list) == std::vector<std::int64_t>{1, 2, 3, 4, 5}));
+        CHECK(move_category(list, 1, 99));  // past the end means last
+        CHECK((ids(list) == std::vector<std::int64_t>{2, 3, 4, 5, 1}));
+        CHECK(move_category(list, 3, 1));  // same position: nothing changes
+        CHECK((ids(list) == std::vector<std::int64_t>{2, 3, 4, 5, 1}));
+        CHECK(!move_category(list, 42, 0));  // unknown id: nothing changes
+        CHECK((ids(list) == std::vector<std::int64_t>{2, 3, 4, 5, 1}));
+        CHECK(list[4].name == "A");  // names and icons travel with their category
+
+        // Entries keep their category: they refer to it by id, not position.
+        std::vector<Entry> entries = {make_entry(1, 2), make_entry(2, 5)};
+        CHECK(move_category(list, 2, 4));
+        CHECK(entries[0].category_id == 2);
+        CHECK(entries[1].category_id == 5);
+    }
+
     return vault::test::result();
 }

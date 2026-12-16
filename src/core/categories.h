@@ -43,4 +43,10 @@ bool rename_category(std::vector<Category>& categories, std::int64_t id,
 // category. Returns how many entries that affected (0 if no category has `id`).
 std::size_t delete_category(std::vector<Category>& categories, std::vector<Entry>& entries, std::int64_t id);
 
+// Moves a category to `new_position` (0 = first) in the list's order, which is the order the
+// sidebar shows. The others keep their order. A position past the end means "last". Entries
+// are untouched: they refer to their category by id, not by position.
+// Returns false (and changes nothing) if no category has `id`.
+bool move_category(std::vector<Category>& categories, std::int64_t id, std::size_t new_position);
+
 }  // namespace vault::core

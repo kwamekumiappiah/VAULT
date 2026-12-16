@@ -45,6 +45,17 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
+        // Before a tooltip or menu window is created: no old-style rectangular drop shadow.
+        // Windows would draw it under the rounded corners, so a square corner pokes out.
+        if (event->type() == QEvent::Polish && watched->isWidgetType()) {
+            auto* widget = static_cast<QWidget*>(watched);
+            const Qt::WindowType type = widget->windowType();
+            if (widget->isWindow() && (type == Qt::ToolTip || type == Qt::Popup)
+                && !widget->testAttribute(Qt::WA_WState_Created)
+                && !widget->windowFlags().testFlag(Qt::NoDropShadowWindowHint)) {
+                widget->setWindowFlag(Qt::NoDropShadowWindowHint);
+            }
+        }
         if (event->type() == QEvent::Show && watched->isWidgetType()) {
             auto* widget = static_cast<QWidget*>(watched);
             const Qt::WindowType type = widget->windowType();

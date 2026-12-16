@@ -1,9 +1,27 @@
 #include "ui/widgets/sidebar.h"
 
+#include <QApplication>
 #include <QButtonGroup>
+#include <QCursor>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QPointer>
+#include <QDropEvent>
+#include <QGraphicsOpacityEffect>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPixmap>
+#include <QPropertyAnimation>
+#include <QTransform>
+#include <QVariantAnimation>
 #include <QColor>
 #include <QEvent>
 #include <QFocusEvent>
+#include <QFontMetrics>
 #include <QFile>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -20,9 +38,11 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 #include "ui/icons.h"
+#include "ui/motion.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
 #include "ui/widgets/row_layout.h"
@@ -33,7 +53,9 @@ namespace vault::ui {
 namespace {
 
 constexpr int kWidth = 290;
-constexpr int kGutter = 16;  // the scrollbar lane on the right; same width as every VAULT scrollbar
+constexpr int kGutter = 16;
+const char* const kCategoryMime = "application/x-vault-category-id";  // what a dragged category carries
+constexpr int kDragScrollZone = 28;  // px from the list's top/bottom edge that scrolls it during a drag  // the scrollbar lane on the right; same width as every VAULT scrollbar
 constexpr int kRowHeight = 40;
 constexpr int kIconSize = 18;
 constexpr int kCategoryIndent = 20;
@@ -106,12 +128,52 @@ private:
     QMetaObject::Connection valueLink_;
 };
 
+// Holds the category section. Normally exactly as tall as its content. While the section
+// folds or unfolds, its own height is animated but the content keeps its full height and is
+// clipped at the bottom, so the rows slide out of view instead of squashing together.
+class FoldBox : public QWidget {
+public:
+    explicit FoldBox(QWidget* parent) : QWidget(parent), content_(new QWidget(this)) {
+        content_->installEventFilter(this);
+    }
+
+    QWidget* content() const { return content_; }
+
+    // Keep the content this tall whatever the box's height (-1: just fill the box).
+    void freeze(int contentHeight) {
+        frozenHeight_ = contentHeight;
+        placeContent();
+    }
+
+    QSize sizeHint() const override { return content_->sizeHint(); }
+    QSize minimumSizeHint() const override { return content_->minimumSizeHint(); }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        placeContent();
+    }
+
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == content_ && event->type() == QEvent::LayoutRequest) {
+            updateGeometry();  // the content's size limits changed: tell our own parent layout
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+private:
+    void placeContent() { content_->setGeometry(0, 0, width(), frozenHeight_ >= 0 ? frozenHeight_ : height()); }
+
+    QWidget* content_;
+    int frozenHeight_ = -1;
+};
+
 // One sidebar row: icon, label, and an optional count badge on the right.
 // Checkable: the checked row is the selected filter.
 class NavItem : public QPushButton {
 public:
     NavItem(const QString& iconName, const QString& text, int indent, QWidget* parent)
-        : QPushButton(parent), iconName_(iconName) {
+        : QPushButton(parent), iconName_(iconName), fullText_(text) {
         setObjectName("navItem");
         setCheckable(true);
         setFixedHeight(kRowHeight);
@@ -123,6 +185,11 @@ public:
         icon_ = row.icon;
         text_ = row.text;
         text_->setObjectName("navText");
+        // The name takes the room that's left and ends in "…" if it doesn't fit; the full
+        // name then shows in a tooltip. (Ignored: don't insist on the whole text's width.)
+        text_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        layout_->setStretchFactor(text_, 1);
+        text_->installEventFilter(this);  // re-fit the name whenever its space changes
 
         badge_ = new QLabel(this);
         badge_->setObjectName("countBadge");
@@ -139,6 +206,24 @@ public:
     void setCount(std::size_t count) {
         badge_->setText(QString::number(count));
         hasCount_ = true;
+        updateHoverParts();
+    }
+
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == text_ && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange
+                                 || event->type() == QEvent::StyleChange)) {
+            fitText();
+        }
+        return QPushButton::eventFilter(watched, event);
+    }
+
+    // While this row's menu is open: keep the "⋯" button showing and the row highlighted
+    // (the mouse has left the row for the menu, which would otherwise bring the count back).
+    void setMenuOpen(bool open) {
+        menuOpen_ = open;
+        setProperty("menuOpen", open);
+        style()->unpolish(this);  // re-apply the stylesheet for the new property
+        style()->polish(this);
         updateHoverParts();
     }
 
@@ -205,8 +290,17 @@ private:
     }
 
     // While hovered or focused, a row with a menu shows "⋯" instead of its count.
+    void fitText() {
+        const QFontMetrics metrics(text_->font());
+        const QString shown = metrics.elidedText(fullText_, Qt::ElideRight, text_->width());
+        if (text_->text() != shown) {
+            text_->setText(shown);
+        }
+        setToolTip(shown != fullText_ ? fullText_ : QString());  // full name when it's cut short
+    }
+
     void updateHoverParts() {
-        const bool showMenu = menuButton_ != nullptr && (hovered_ || focused_);
+        const bool showMenu = menuButton_ != nullptr && (hovered_ || focused_ || menuOpen_);
         if (menuButton_ != nullptr) {
             menuButton_->setVisible(showMenu);
         }
@@ -220,6 +314,8 @@ private:
     QLabel* badge_ = nullptr;
     QToolButton* menuButton_ = nullptr;
     bool hasCount_ = false;
+    bool menuOpen_ = false;
+    QString fullText_;  // the whole name; text_ may show a shortened one
     bool hovered_ = false;
     bool focused_ = false;
 };
@@ -293,36 +389,80 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     categoryBox_ = new QWidget;
     categoryBox_->setObjectName("navContent");
     categoryLayout_ = new QVBoxLayout(categoryBox_);
-    categoryLayout_->setContentsMargins(0, 0, 0, 0);
+    categoryLayout_->setContentsMargins(kCategoryIndent, 0, 0, 0);  // nested under "Categories"
     categoryLayout_->setSpacing(2);
     // Only shown when some entries have no category (e.g. after deleting a category).
-    uncategorized_ = new NavItem("inbox", "Uncategorized", kCategoryIndent, categoryBox_);
+    uncategorized_ = new NavItem("inbox", "Uncategorized", 0, categoryBox_);
     uncategorized_->hide();
     filters_->addButton(uncategorized_);
     categoryLayout_->addWidget(uncategorized_);
 
-    categoryScroll_ = new QScrollArea(content);
+    // The category list and "Create new category" form one section that folds away when
+    // the heading is clicked.
+    categorySection_ = new FoldBox(content);
+    auto* sectionLayout = new QVBoxLayout(categorySection_->content());
+    sectionLayout->setContentsMargins(0, 0, 0, 0);
+    sectionLayout->setSpacing(2);
+
+    categoryScroll_ = new QScrollArea(categorySection_->content());
     categoryScroll_->setObjectName("navScroll");
     categoryScroll_->setWidget(categoryBox_);
     categoryScroll_->setWidgetResizable(true);
     categoryScroll_->setFrameShape(QFrame::NoFrame);
     categoryScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     categoryScroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);  // gutter_ shows it instead
+
+    // Drag and drop to reorder: the list accepts dropped categories and shows a line where
+    // the dragged one will land; near its top or bottom edge it scrolls along.
+    setAcceptDrops(true);  // the whole sidebar: see dragMoveEvent()
+    dropLine_ = new QWidget(categoryBox_);
+    dropLine_->setObjectName("dropLine");
+    dropLine_->setAttribute(Qt::WA_StyledBackground);
+    dropLine_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    dropLine_->hide();
+    dragScrollTimer_ = new QTimer(this);
+    dragScrollTimer_->setInterval(30);
+    connect(dragScrollTimer_, &QTimer::timeout, this, [this] { autoScrollDuringDrag(); });
     // Grows with its rows (up to updateCategoryHeight()'s maximum), then scrolls.
     categoryScroll_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    nav->addWidget(categoryScroll_, 1);
+    sectionLayout->addWidget(categoryScroll_, 1);
 
     // Below the list, never scrolled away: create a new category.
-    auto* newCategory = new QPushButton(content);
+    auto* newCategory = new QPushButton(categorySection_->content());
     newCategory->setObjectName("navAction");
     newCategory->setFixedHeight(kRowHeight);
     newCategory->setCursor(Qt::PointingHandCursor);
     newCategory->setFocusPolicy(Qt::TabFocus);
-    const RowParts newRow = buildRow(newCategory, "Create new category", 12 + kCategoryIndent);
+    const RowParts newRow = buildRow(newCategory, "Create new category", 12);
     newRow.icon->setPixmap(iconPixmap("plus", QColor(palette::kColorSky), kIconSize));
     newRow.text->setObjectName("navActionText");
     newCategory_ = newCategory;
-    nav->addWidget(newCategory);
+    auto* newCategoryIndent = new QHBoxLayout;  // nested like the category rows above it
+    newCategoryIndent->setContentsMargins(kCategoryIndent, 0, 0, 0);
+    newCategoryIndent->addWidget(newCategory);
+    sectionLayout->addLayout(newCategoryIndent);
+    categorySection_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    nav->addWidget(categorySection_, 1);
+
+    // Folding: each step sets the section's height; the chevron turns alongside.
+    sectionAnimation_ = new QVariantAnimation(this);
+    sectionAnimation_->setDuration(motion::kNormal);
+    sectionAnimation_->setEasingCurve(motion::easing());
+    connect(sectionAnimation_, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant& height) { categorySection_->setFixedHeight(height.toInt()); });
+    connect(sectionAnimation_, &QVariantAnimation::finished, this, [this] {
+        sectionAnimating_ = false;
+        categorySection_->freeze(-1);
+        categorySection_->setMinimumHeight(0);  // back to normal sizing by its layout
+        categorySection_->setMaximumHeight(QWIDGETSIZE_MAX);
+        categorySection_->setVisible(categoriesExpanded_);
+        scheduleScrollingUpdate();
+    });
+    chevronAnimation_ = new QVariantAnimation(this);
+    chevronAnimation_->setDuration(motion::kNormal);
+    chevronAnimation_->setEasingCurve(motion::easing());
+    connect(chevronAnimation_, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant& angle) { setChevronAngle(angle.toReal()); });
 
     auto* divider = new QFrame(content);
     divider->setObjectName("divider");
@@ -400,17 +540,27 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
         row->installEventFilter(this);
     }
 
-    setCategoriesExpanded(true);
+    setCategoriesExpanded(true, false);
     allItems_->setChecked(true);
 }
 
 void Sidebar::setData(const std::vector<core::Category>& categories, const core::VaultCounts& counts) {
     const SidebarSelection wanted = selection_;
+    // After a move, the rows slide from where they were: remember those places first.
+    const bool slide = animateNextRebuild_ && motion::enabled() && isVisible();
+    animateNextRebuild_ = false;
+    const qlonglong movedId = refocusId_;
+    std::vector<std::pair<qlonglong, QPoint>> before;
+    if (slide) {
+        for (const auto& [item, id] : categoryItems_) {
+            before.emplace_back(id, item->pos());
+        }
+    }
     removeCategoryItems();
 
     for (const core::Category& category : categories) {
         auto* item = new NavItem(categoryIcon(category.icon), QString::fromStdString(category.name),
-                                 kCategoryIndent, categoryBox_);
+                                 0, categoryBox_);
         item->setCount(counts.in_category(category.id));
         item->setContextMenuPolicy(Qt::CustomContextMenu);  // right-click or the Menu key
         QToolButton* menuButton = item->addMenuButton("Edit or delete");
@@ -445,10 +595,87 @@ void Sidebar::setData(const std::vector<core::Category>& categories, const core:
             categoryScroll_->ensureWidgetVisible(item, 0, 0);
         }
     }
+    // A category was just moved: its new row takes over the old row's focus.
+    for (const auto& [item, id] : categoryItems_) {
+        if (refocusId_ != 0 && id == refocusId_) {
+            item->setFocus(refocusReason_);
+            categoryScroll_->ensureWidgetVisible(item, 0, 0);
+        }
+    }
+    refocusId_ = 0;
+
+    if (slide) {
+        categoryLayout_->activate();  // put the new rows in their final places now
+        QPropertyAnimation* movedAnimation = nullptr;
+        QWidget* movedItem = nullptr;
+        std::vector<QPointer<QWidget>> passedOver;  // rows the moved one slides across
+        for (const auto& [item, id] : categoryItems_) {
+            const auto old = std::find_if(before.begin(), before.end(),
+                                          [id = id](const auto& entry) { return entry.first == id; });
+            if (old == before.end() || old->second == item->pos()) {
+                continue;
+            }
+            auto* animation = new QPropertyAnimation(item, "pos", item);
+            animation->setDuration(motion::kNormal);
+            animation->setEasingCurve(motion::easing());
+            animation->setStartValue(old->second);
+            animation->setEndValue(item->pos());
+            item->move(old->second);
+            animation->start(QAbstractAnimation::DeleteWhenStopped);
+            if (id != movedId) {
+                passedOver.emplace_back(item);
+            }
+            if (id == movedId) {
+                movedAnimation = animation;
+                movedItem = item;
+                // The moved category slides over the others, on a solid background so the
+                // rows it passes don't show through.
+                item->raise();
+                item->setProperty("sliding", true);
+                item->style()->unpolish(item);
+                item->style()->polish(item);
+                connect(animation, &QPropertyAnimation::finished, item, [item] {
+                    item->setProperty("sliding", false);
+                    item->style()->unpolish(item);
+                    item->style()->polish(item);
+                });
+            }
+        }
+        // A row the moved one is crossing fades out quickly as it gets covered: once more than
+        // 40% of it is under the moved row it is invisible, so no thin slivers of it (icon
+        // tops, badge corners) poke out above or below the moved row.
+        if (movedAnimation != nullptr && !passedOver.empty()) {
+            for (const QPointer<QWidget>& row : passedOver) {
+                row->setGraphicsEffect(new QGraphicsOpacityEffect(row));
+            }
+            auto fade = [movedItem, passedOver] {
+                for (const QPointer<QWidget>& row : passedOver) {
+                    if (row.isNull()) {
+                        continue;
+                    }
+                    const int covered = row->geometry().intersected(movedItem->geometry()).height();
+                    const qreal opacity = std::max(0.0, 1.0 - 2.5 * covered / std::max(1, row->height()));
+                    static_cast<QGraphicsOpacityEffect*>(row->graphicsEffect())->setOpacity(opacity);
+                }
+            };
+            fade();
+            connect(movedAnimation, &QPropertyAnimation::valueChanged, movedItem, fade);
+            connect(movedAnimation, &QPropertyAnimation::finished, movedItem, [passedOver] {
+                for (const QPointer<QWidget>& row : passedOver) {
+                    if (!row.isNull()) {
+                        row->setGraphicsEffect(nullptr);
+                    }
+                }
+            });
+        }
+    }
 }
 
 void Sidebar::updateCategoryHeight() {
     scrollUpdatePending_ = false;
+    if (sectionAnimating_) {
+        return;  // the section is folding or unfolding; decided again when it has finished
+    }
     // The list may grow to exactly its rows' height (no empty space inside it), and may
     // shrink to two rows when the window is short; between those it scrolls.
     categoryLayout_->activate();
@@ -479,6 +706,12 @@ void Sidebar::updateCategoryHeight() {
         categoryScroll_->setMinimumHeight(rows);
     }
     gutter_->follow(squeezed ? navScroll_ : categoryScroll_);
+
+    // The fold-away section may grow only as tall as what it holds (the list at its maximum
+    // plus "Create new category"). Otherwise a tall window's spare height ends up inside it,
+    // as gaps around the list, instead of below Settings.
+    categorySection_->content()->layout()->invalidate();
+    categorySection_->setMaximumHeight(categorySection_->content()->layout()->maximumSize().height());
 }
 
 void Sidebar::scheduleScrollingUpdate() {
@@ -510,7 +743,8 @@ void Sidebar::clear() {
 }
 
 bool Sidebar::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == navScroll_->viewport() || watched == categoryScroll_) {
+    // (navScroll_ is created after some watched widgets, which already get events before then.)
+    if ((navScroll_ != nullptr && watched == navScroll_->viewport()) || watched == categoryScroll_) {
         switch (event->type()) {
         case QEvent::Resize:
         case QEvent::Move:
@@ -522,6 +756,31 @@ bool Sidebar::eventFilter(QObject* watched, QEvent* event) {
             break;
         }
         return QWidget::eventFilter(watched, event);
+    }
+    for (const auto& [item, id] : categoryItems_) {
+        if (watched != item) {
+            continue;
+        }
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                pressPos_ = mouse->position().toPoint();
+                pressedId_ = id;
+            }
+        } else if (event->type() == QEvent::MouseMove && pressedId_ == id) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            // A drag starts once the mouse has moved a little; a plain click stays a click.
+            if ((mouse->buttons() & Qt::LeftButton)
+                && (mouse->position().toPoint() - pressPos_).manhattanLength() >= QApplication::startDragDistance()) {
+                pressedId_ = 0;
+                static_cast<QPushButton*>(item)->setDown(false);  // no click when the drag ends
+                startCategoryDrag(item, id);
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            pressedId_ = 0;
+        }
+        break;
     }
     if (event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent*>(event)->key();
@@ -535,6 +794,18 @@ bool Sidebar::eventFilter(QObject* watched, QEvent* event) {
             return QWidget::eventFilter(watched, event);
         }
         auto* row = qobject_cast<QPushButton*>(watched);
+        const bool alt = static_cast<QKeyEvent*>(event)->modifiers() & Qt::AltModifier;
+        if (alt && (key == Qt::Key_Up || key == Qt::Key_Down)) {
+            for (const auto& [item, id] : categoryItems_) {
+                if (watched == item) {
+                    const int position = categoryPosition(id) + (key == Qt::Key_Down ? 1 : -1);
+                    if (position >= 0 && position < static_cast<int>(categoryItems_.size())) {
+                        requestMove(id, position, Qt::TabFocusReason);
+                    }
+                    return true;
+                }
+            }
+        }
         if (row != nullptr && (key == Qt::Key_Up || key == Qt::Key_Down)) {
             moveFocus(row, key == Qt::Key_Down ? 1 : -1);
             return true;
@@ -583,12 +854,69 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
     row->setChecked(true);  // setChecked() doesn't emit clicked(), so no extra signal
 }
 
-void Sidebar::setCategoriesExpanded(bool expanded) {
+void Sidebar::setCategoriesExpanded(bool expanded, bool animate) {
     categoriesExpanded_ = expanded;
-    categoryScroll_->setVisible(expanded);
-    newCategory_->setVisible(expanded);
-    chevron_->setPixmap(iconPixmap(expanded ? "chevron-down" : "chevron-right",
-                                   QColor(palette::kTextMuted), 16));
+    const bool smooth = animate && motion::enabled() && isVisible();
+    const qreal angle = expanded ? 0.0 : -90.0;
+
+    chevronAnimation_->stop();
+    sectionAnimation_->stop();
+    if (!smooth) {
+        sectionAnimating_ = false;
+        categorySection_->freeze(-1);
+        setChevronAngle(angle);
+        categorySection_->setMinimumHeight(0);
+        categorySection_->setMaximumHeight(QWIDGETSIZE_MAX);
+        categorySection_->setVisible(expanded);
+        scheduleScrollingUpdate();
+        return;
+    }
+
+    // Unfolding: find the height the section will end up with, then grow to it from 0.
+    // Folding: shrink from its current height to 0 (it hides when the animation finishes).
+    const int from = categorySection_->isVisible() ? categorySection_->height() : 0;
+    int to = 0;
+    int contentHeight = from;  // the content keeps this height while the box animates
+    if (expanded) {
+        sectionAnimating_ = false;
+        categorySection_->freeze(-1);
+        categorySection_->setMinimumHeight(0);
+        categorySection_->setMaximumHeight(QWIDGETSIZE_MAX);
+        categorySection_->show();
+        updateCategoryHeight();  // the list's own height limits, as they will be
+        navLayout_->activate();
+        to = categorySection_->height();
+        contentHeight = to;
+    }
+    sectionAnimating_ = true;
+    categorySection_->freeze(contentHeight);
+    gutter_->hide();  // comes back once the section has settled
+    categorySection_->setFixedHeight(from);
+    sectionAnimation_->setStartValue(from);
+    sectionAnimation_->setEndValue(to);
+    sectionAnimation_->start();
+
+    chevronAnimation_->setStartValue(chevronAngle_);
+    chevronAnimation_->setEndValue(angle);
+    chevronAnimation_->start();
+}
+
+void Sidebar::setChevronAngle(qreal degrees) {
+    chevronAngle_ = degrees;
+    // Draw the down-pointing chevron turned by `degrees` around its centre.
+    const QPixmap base = iconPixmap("chevron-down", QColor(palette::kTextMuted), 16);
+    QPixmap turned(base.size());
+    turned.setDevicePixelRatio(base.devicePixelRatio());
+    turned.fill(Qt::transparent);
+    QPainter painter(&turned);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    const QSizeF size = base.deviceIndependentSize();
+    painter.translate(size.width() / 2, size.height() / 2);
+    painter.rotate(degrees);
+    painter.translate(-size.width() / 2, -size.height() / 2);
+    painter.drawPixmap(0, 0, base);
+    painter.end();
+    chevron_->setPixmap(turned);
 }
 
 void Sidebar::removeCategoryItems() {
@@ -606,10 +934,26 @@ void Sidebar::showCategoryMenu(NavItem* item, qlonglong categoryId, const QPoint
     menuKeyChoice_ = 0;
     QAction* rename = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Edit name or icon…");
     rename->setShortcut(QKeySequence(Qt::Key_F2));  // shown in the menu as a hint
+    menu.addSeparator();
+    const int position = categoryPosition(categoryId);
+    const int last = static_cast<int>(categoryItems_.size()) - 1;
+    QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), "Move up");
+    up->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Up));
+    up->setEnabled(position > 0);
+    QAction* down = menu.addAction(icon("arrow-down", QColor(palette::kTextSecondary), 16), "Move down");
+    down->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Down));
+    down->setEnabled(position >= 0 && position < last);
+    menu.addSeparator();
     QAction* remove = menu.addAction(icon("trash", QColor(palette::kDanger), 16), "Delete…");
     remove->setShortcut(QKeySequence(QKeySequence::Delete));
+    item->setMenuOpen(true);
     const QAction* picked = menu.exec(item->mapToGlobal(pos));  // waits until the menu closes
-    if (picked == rename || menuKeyChoice_ == Qt::Key_F2) {
+    item->setMenuOpen(false);
+    if (picked == up) {
+        requestMove(categoryId, position - 1, Qt::OtherFocusReason);
+    } else if (picked == down) {
+        requestMove(categoryId, position + 1, Qt::OtherFocusReason);
+    } else if (picked == rename || menuKeyChoice_ == Qt::Key_F2) {
         emit renameCategoryRequested(categoryId);
     } else if (picked == remove || menuKeyChoice_ == Qt::Key_Delete) {
         emit deleteCategoryRequested(categoryId);
@@ -641,6 +985,168 @@ void Sidebar::moveFocus(QWidget* from, int step) {
         }
         navScroll_->ensureWidgetVisible(next, 0, 0);  // and the column, if that is what scrolls
     }
+}
+
+int Sidebar::categoryPosition(qlonglong categoryId) const {
+    for (std::size_t i = 0; i < categoryItems_.size(); ++i) {
+        if (categoryItems_[i].second == categoryId) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void Sidebar::requestMove(qlonglong categoryId, int position, Qt::FocusReason focus) {
+    refocusId_ = categoryId;  // setData() gives the moved row the focus
+    refocusReason_ = focus;
+    animateNextRebuild_ = true;  // and slides the rows into their new places
+    emit moveCategoryRequested(categoryId, position);
+}
+
+void Sidebar::startCategoryDrag(QWidget* item, qlonglong categoryId) {
+    // What follows the mouse: a see-through picture of the row.
+    const QPixmap row = item->grab();
+    QPixmap ghost(row.size());
+    ghost.setDevicePixelRatio(row.devicePixelRatio());
+    ghost.fill(Qt::transparent);
+    {
+        QPainter painter(&ghost);
+        painter.setOpacity(0.85);
+        painter.drawPixmap(0, 0, row);
+    }
+    auto* data = new QMimeData;
+    data->setData(kCategoryMime, QByteArray::number(categoryId));
+    auto* drag = new QDrag(this);  // Qt deletes it when the drag is over
+    drag->setMimeData(data);
+    drag->setPixmap(ghost);
+    drag->setHotSpot(pressPos_);
+
+    // The row itself fades while it is being dragged.
+    auto* fade = new QGraphicsOpacityEffect(item);
+    fade->setOpacity(0.35);
+    item->setGraphicsEffect(fade);
+
+    pendingDrop_ = -1;
+    drag->exec(Qt::MoveAction);  // waits until the drop (or Esc)
+    item->setGraphicsEffect(nullptr);
+    showDropLine(-1);
+    dragScrollTimer_->stop();
+
+    // Move only now that the drag is finished: the move rebuilds the rows, including the one
+    // the drag started from. The drop position counts the row itself; once it is taken out,
+    // every position below it is one less.
+    const int from = categoryPosition(categoryId);
+    if (pendingDrop_ >= 0 && from >= 0) {
+        const int to = pendingDrop_ > from ? pendingDrop_ - 1 : pendingDrop_;
+        if (to != from) {
+            requestMove(categoryId, to, Qt::MouseFocusReason);
+        }
+    }
+    pendingDrop_ = -1;
+}
+
+int Sidebar::dropPositionAt(const QPoint& posInBox) const {
+    // Before the first row whose middle is below the mouse; after the last row otherwise.
+    for (std::size_t i = 0; i < categoryItems_.size(); ++i) {
+        const QRect rect = categoryItems_[i].first->geometry();
+        if (posInBox.y() < rect.center().y()) {
+            return static_cast<int>(i);
+        }
+    }
+    return static_cast<int>(categoryItems_.size());
+}
+
+void Sidebar::showDropLine(int position) {
+    if (position < 0 || categoryItems_.empty()) {
+        dropLine_->hide();
+        return;
+    }
+    const int count = static_cast<int>(categoryItems_.size());
+    const QRect first = categoryItems_.front().first->geometry();
+    int y = 0;
+    if (position < count) {
+        y = categoryItems_[static_cast<std::size_t>(position)].first->geometry().top() - 2;
+    } else {
+        y = categoryItems_.back().first->geometry().bottom() - 1;
+    }
+    dropLine_->setGeometry(first.left() + 8, std::max(0, y), first.width() - 16, 3);
+    dropLine_->show();
+    dropLine_->raise();
+}
+
+void Sidebar::dragEnterEvent(QDragEnterEvent* event) {
+    if (!event->mimeData()->hasFormat(kCategoryMime) || !categorySection_->isVisible()) {
+        event->ignore();  // not one of our categories (or the list is folded away)
+        return;
+    }
+    event->acceptProposedAction();
+    trackDrag(event->position().toPoint());
+}
+
+void Sidebar::dragMoveEvent(QDragMoveEvent* event) {
+    if (!event->mimeData()->hasFormat(kCategoryMime) || !categorySection_->isVisible()) {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+    trackDrag(event->position().toPoint());
+}
+
+void Sidebar::dragLeaveEvent(QDragLeaveEvent* /*event*/) {
+    showDropLine(-1);
+    dragScrollTimer_->stop();
+    dragScrollStep_ = 0;
+}
+
+void Sidebar::dropEvent(QDropEvent* event) {
+    showDropLine(-1);
+    dragScrollTimer_->stop();
+    dragScrollStep_ = 0;
+    if (!event->mimeData()->hasFormat(kCategoryMime)) {
+        event->ignore();
+        return;
+    }
+    pendingDrop_ = dropPositionForSidebarPoint(event->position().toPoint());
+    event->acceptProposedAction();  // the move itself happens once the drag has ended
+}
+
+int Sidebar::dropPositionForSidebarPoint(const QPoint& posInSidebar) const {
+    // Above or below the visible part of the list counts as its first or last visible spot.
+    QWidget* viewport = categoryScroll_->viewport();
+    QPoint inViewport = viewport->mapFrom(this, posInSidebar);
+    inViewport.setY(std::clamp(inViewport.y(), 0, std::max(0, viewport->height() - 1)));
+    return dropPositionAt(categoryBox_->mapFrom(viewport, inViewport));
+}
+
+void Sidebar::trackDrag(const QPoint& posInSidebar) {
+    showDropLine(dropPositionForSidebarPoint(posInSidebar));
+
+    // Within kDragScrollZone of the list's top or bottom edge, or anywhere past it, the list
+    // scrolls that way; the further out the mouse is, the faster.
+    const int y = categoryScroll_->viewport()->mapFrom(this, posInSidebar).y();
+    const int height = categoryScroll_->viewport()->height();
+    int depth = 0;  // how far into the zone (or beyond it), in px; negative = upwards
+    if (y < kDragScrollZone) {
+        depth = y - kDragScrollZone;
+    } else if (y > height - kDragScrollZone) {
+        depth = y - (height - kDragScrollZone);
+    }
+    const int speed = std::min(4 + std::abs(depth) / 3, 30);  // px per tick
+    dragScrollStep_ = depth == 0 ? 0 : (depth < 0 ? -speed : speed);
+    if (dragScrollStep_ != 0 && !dragScrollTimer_->isActive()) {
+        dragScrollTimer_->start();
+    }
+}
+
+void Sidebar::autoScrollDuringDrag() {
+    QScrollBar* bar = categoryScroll_->verticalScrollBar();
+    if (dragScrollStep_ == 0 || bar->maximum() == 0) {
+        dragScrollTimer_->stop();
+        return;
+    }
+    bar->setValue(bar->value() + dragScrollStep_);
+    // The mouse hasn't moved but the rows have: move the line along with them.
+    showDropLine(dropPositionForSidebarPoint(mapFromGlobal(QCursor::pos())));
 }
 
 }  // namespace vault::ui

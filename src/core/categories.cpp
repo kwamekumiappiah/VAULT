@@ -106,4 +106,25 @@ std::size_t delete_category(std::vector<Category>& categories, std::vector<Entry
     return affected;
 }
 
+bool move_category(std::vector<Category>& categories, std::int64_t id, std::size_t new_position) {
+    const auto it = std::find_if(categories.begin(), categories.end(),
+                                 [id](const Category& category) { return category.id == id; });
+    if (it == categories.end()) {
+        return false;
+    }
+    const auto from = static_cast<std::size_t>(it - categories.begin());
+    const std::size_t to = std::min(new_position, categories.size() - 1);
+    const auto first = categories.begin();
+    // std::rotate(begin, middle, end) shifts [begin, end) so that `middle` becomes the first
+    // element: here it slides the one category along and moves the ones in between by one.
+    if (to < from) {
+        std::rotate(first + static_cast<std::ptrdiff_t>(to), first + static_cast<std::ptrdiff_t>(from),
+                    first + static_cast<std::ptrdiff_t>(from) + 1);
+    } else if (to > from) {
+        std::rotate(first + static_cast<std::ptrdiff_t>(from), first + static_cast<std::ptrdiff_t>(from) + 1,
+                    first + static_cast<std::ptrdiff_t>(to) + 1);
+    }
+    return true;
+}
+
 }  // namespace vault::core

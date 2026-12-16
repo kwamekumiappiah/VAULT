@@ -2,7 +2,7 @@
 
 Local-first Windows password manager in C++17.
 Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
-Current state: Redesign R2 (R1 look + full sidebar: favorites, user-managed categories with counts, status card;
+Current state: Redesign R2 + L1 + C1 (R1 look + floating sidebar card: favorites, user-managed and reorderable categories with counts, status card;
 M7 features on TEMPORARY demo data; Unlock is still a TEMPORARY placeholder). Roadmap: `docs/roadmap.md`.
 Dependencies: Qt 6 (Widgets, Svg), libsodium, SQLite; Lucide icons 1.92.0 (ISC) in `resources/icons/`;
 fonts Inter 4.1 + JetBrains Mono 2.304 (SIL OFL 1.1) in `resources/fonts/`.
@@ -44,6 +44,8 @@ fonts Inter 4.1 + JetBrains Mono 2.304 (SIL OFL 1.1) in `resources/fonts/`.
 - Use only palette colours, by their palette names; no other hex values in `src/ui/`.
 - Typography and component style: `docs/design/typography.md` (Inter + JetBrains Mono, the type scale).
   Use its levels by name (`@size-*`, `@weight-*` from `typography.h`); no font sizes written in `src/ui/`.
+- Motion: `docs/design/motion.md`. Whenever a UI change could be animated, suggest an animation (see
+  its ideas list) and ask before adding it; durations and easing come from `motion.h`, never hard-coded.
 
 ## Code conventions
 - C++17, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`).

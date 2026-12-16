@@ -155,6 +155,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(sidebar_, &Sidebar::addCategoryRequested, this, &VaultScreen::addCategory);
     connect(sidebar_, &Sidebar::renameCategoryRequested, this, &VaultScreen::renameCategory);
     connect(sidebar_, &Sidebar::deleteCategoryRequested, this, &VaultScreen::deleteCategory);
+    connect(sidebar_, &Sidebar::moveCategoryRequested, this, &VaultScreen::moveCategory);
     connect(sidebar_, &Sidebar::lockRequested, this, &VaultScreen::lockRequested);
     connect(sidebar_, &Sidebar::quitRequested, this, &VaultScreen::quitRequested);
     connect(search_, &QLineEdit::textChanged, this, &VaultScreen::onSearchTextChanged);
@@ -289,6 +290,13 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
     if (dialog.exec() == QDialog::Accepted) {
         core::delete_category(vault_->categories, vault_->entries, categoryId);
         refreshVault();  // the sidebar falls back to All Items if this category was selected
+    }
+}
+
+void VaultScreen::moveCategory(qlonglong categoryId, int position) {
+    if (vault_ != nullptr && position >= 0
+        && core::move_category(vault_->categories, categoryId, static_cast<std::size_t>(position))) {
+        refreshVault();  // the sidebar rebuilds its rows in the new order, keeping the selection
     }
 }
 

@@ -61,6 +61,7 @@ private slots:
     void addCategory();
     void renameCategory(qlonglong categoryId);
     void deleteCategory(qlonglong categoryId);
+    void moveCategory(qlonglong categoryId, int position);
     void onSearchTextChanged(const QString& text);
     void onCurrentEntryChanged(const QModelIndex& current);
 

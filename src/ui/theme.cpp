@@ -54,14 +54,18 @@ QFrame#card          { background-color: @bg-panel; border: 1px solid @border-de
 
 /* Sidebar navigation */
 QScrollArea#navScroll, QWidget#navContent { background: transparent; border: none; }
-QPushButton#navItem, QPushButton#navHeader { background: transparent; border: none; border-radius: 10px; padding: 0; }
+/* outline: none switches off Fusion's square focus frame; these rows draw their own rounded one. */
+QPushButton#navItem, QPushButton#navHeader { background: transparent; border: none; border-radius: 10px; padding: 0; outline: none; }
 /* Hover: a step lighter than the sidebar card (@bg-secondary) so it shows */
 QPushButton#navItem:hover:enabled:!checked, QPushButton#navHeader:hover { background-color: @bg-elevated; }
+QPushButton#navItem[menuOpen="true"]:!checked { background-color: @bg-elevated; }  /* its menu is open */
+QPushButton#navItem[sliding="true"]:!checked  { background-color: @bg-elevated; }  /* moving to a new place */
 QPushButton#navItem:checked  { background-color: @color-deep-blue; }  /* selected navigation: blue */
 QPushButton#navItem:disabled { background: transparent; }
 QPushButton#navItem:focus:!checked, QPushButton#navHeader:focus { border: 1px solid @border-default; }
 QPushButton#navPage          { background-color: @color-primary; border: none; border-radius: 12px; padding: 0; }
 QPushButton#navPage:hover    { background-color: @color-blue; }
+QWidget#dropLine             { background-color: @color-primary; border-radius: 1px; }  /* where a dragged category lands */
 QLabel#navText               { color: @text-primary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#navText[active="true"] { color: @text-primary; }
 QLabel#navText:disabled      { color: @text-disabled; }
@@ -85,7 +89,7 @@ QToolButton#powerButton:hover { background-color: @bg-card; }
 
 QPushButton#navAction            { background: transparent; border: none; border-radius: 10px; padding: 0; }
 QPushButton#navAction:hover      { background-color: @bg-elevated; }
-QPushButton#navAction:focus      { border: 1px solid @border-default; }
+QPushButton#navAction:focus      { border: 1px solid @border-default; outline: none; }
 QLabel#navActionText             { color: @color-sky; font-size: @size-nav; font-weight: @weight-nav; }
 QToolButton#rowMenuButton        { background-color: @bg-card; border: none; border-radius: 6px; }
 QToolButton#rowMenuButton:hover  { background-color: @color-deep-blue; }
