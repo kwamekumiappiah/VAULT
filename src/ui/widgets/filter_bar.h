@@ -50,7 +50,7 @@ class FilterBar : public QWidget {
     Q_OBJECT
 
 public:
-    enum Chip { Category, Tags, Favorites, Missing, SearchIn, ChipCount };
+    enum Chip { Category, Tags, Favorites, Missing, Updated, SearchIn, ChipCount };
 
     explicit FilterBar(QWidget* parent = nullptr);
 

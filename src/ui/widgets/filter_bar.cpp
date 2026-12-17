@@ -124,6 +124,7 @@ FilterBar::FilterBar(QWidget* parent) : QWidget(parent) {
     chips_[Tags] = new FilterChip("Tags", {}, true, row);
     chips_[Favorites] = new FilterChip("Favorites", "star", false, row);
     chips_[Missing] = new FilterChip("Missing", {}, true, row);
+    chips_[Updated] = new FilterChip("Updated", {}, true, row);
     chips_[SearchIn] = new FilterChip("Search in", {}, true, row);
     chips_[Category]->setToolTip({});
     for (int i = 0; i < ChipCount; ++i) {

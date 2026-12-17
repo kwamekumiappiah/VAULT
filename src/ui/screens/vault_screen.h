@@ -34,6 +34,7 @@ namespace vault::ui {
 
 class EntryDetail;
 class FilterDropdown;
+class SearchOptions;
 class EntryEditor;
 class EntryListModel;
 
@@ -108,6 +109,7 @@ private slots:
     // Recent searches (in memory only, cleared on lock), shown under an empty search box.
     void rememberSearch();
     void showSearchHistory();
+    void openSearchOptions();  // the panel with a field for every filter
     void hideSearchHistory();
     // The filter chips under the search box (Gmail-style). They only read and write the search
     // text, which is the one place filters live.
@@ -207,6 +209,8 @@ private:
     QWidget* listTabBar_ = nullptr;
     QLabel* searchIcon_ = nullptr;
     QLabel* searchKeycap_ = nullptr;
+    QAction* optionsAction_ = nullptr;          // the sliders button at the search box's end
+    SearchOptions* searchOptions_ = nullptr;    // Gmail-style "Search options" (made on first use)
     QWidget* listHolder_ = nullptr;  // holds the list; the list's height snaps to whole rows
     QToolButton* sortButton_ = nullptr;
     QList<QAction*> sortActions_;           // in the order of core::SortOrder

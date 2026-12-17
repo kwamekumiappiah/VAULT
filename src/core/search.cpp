@@ -221,7 +221,7 @@ std::u32string fold(const std::string& text) {
 }
 
 bool SearchQuery::empty() const {
-    return words.empty() && excluded.empty() && tags.empty() && categories.empty() && sites.empty() &&
+    return words.empty() && excluded.empty() && tags.empty() && categories.empty() && sites.empty() && users.empty() &&
            !favorites_only && !without_password && !without_website && !without_category &&
            updated == UpdatedWithin::Any;
 }
@@ -305,6 +305,8 @@ std::string token_key(const std::string& token) {
     }
     if (key == "category") {
         key = "cat";
+    } else if (key == "username") {
+        key = "user";
     }
     return key;
 }
@@ -360,7 +362,7 @@ std::string without_filters(const std::string& text) {
     for (const std::string& token : search_tokens(text)) {
         const SearchQuery one = parse_search(token);
         if (one.words.size() + one.excluded.size() == 1 && one.tags.empty() && one.categories.empty() &&
-            one.sites.empty() && one.fields.empty() && one.updated == UpdatedWithin::Any && !one.favorites_only &&
+            one.sites.empty() && one.users.empty() && one.fields.empty() && one.updated == UpdatedWithin::Any && !one.favorites_only &&
             !one.without_password && !one.without_website && !one.without_category) {
             kept.push_back(token);  // a word (or -word), not a filter
         }
@@ -413,6 +415,10 @@ SearchQuery parse_search(const std::string& text) {
             query.categories.push_back(filter_values(*longCategory));
         } else if (auto site = value_after(U"site:")) {
             query.sites.push_back(*site);
+        } else if (auto user = value_after(U"user:")) {
+            query.users.push_back(*user);
+        } else if (auto longUser = value_after(U"username:")) {
+            query.users.push_back(*longUser);
         } else if (auto updated = value_after(U"updated:")) {
             if (*updated == U"7d") {
                 query.updated = UpdatedWithin::Last7Days;
@@ -535,6 +541,11 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
                           : query.updated == UpdatedWithin::Last30Days ? age <= 30 * kDay
                                                                        : age > 365 * kDay;
         if (!keep) {
+            return result;
+        }
+    }
+    for (const std::u32string& user : query.users) {
+        if (fold(entry.username).find(user) == std::u32string::npos) {
             return result;
         }
     }

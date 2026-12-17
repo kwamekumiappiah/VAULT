@@ -96,8 +96,9 @@ FilterDropdown::FilterDropdown(QWidget* window) : QFrame(window) {
 }
 
 void FilterDropdown::open(QWidget* anchor, const QString& heading, std::vector<FilterOption> options,
-                          bool searchable, const QString& emptyText) {
+                          bool searchable, const QString& emptyText, bool single) {
     anchor_ = anchor;
+    single_ = single;
     options_ = std::move(options);
     emptyText_ = emptyText;
     heading_->setText(heading);
@@ -189,9 +190,8 @@ void FilterDropdown::rebuildRows() {
         rows_->insertWidget(rows_->count() - 1, row);  // before the stretch
         rowButtons_.push_back(row);
 
-        // The tick's look: an empty rounded box, or a filled blue one with a white check.
-        tick->setProperty("checked", option.checked);
-        tick->setPixmap(option.checked ? iconPixmap("check", QColor(palette::kTextPrimary), 14) : QPixmap());
+        tick->setProperty("round", single_);  // one choice only: round ticks, like radio buttons
+        showTick(i);
     }
     narrowRows();
 }
@@ -228,10 +228,15 @@ void FilterDropdown::toggle(std::size_t index) {
         return;
     }
     options_[index].checked = !options_[index].checked;
-    QLabel* tick = rowButtons_[index]->findChild<QLabel*>("dropTick");
-    tick->setProperty("checked", options_[index].checked);
-    tick->setPixmap(options_[index].checked ? iconPixmap("check", QColor(palette::kTextPrimary), 14) : QPixmap());
-    repolish(tick);
+    showTick(index);
+    if (single_ && options_[index].checked) {
+        for (std::size_t other = 0; other < options_.size(); ++other) {
+            if (other != index && options_[other].checked) {
+                options_[other].checked = false;
+                showTick(other);
+            }
+        }
+    }
     QStringList checked;
     for (const FilterOption& option : options_) {
         if (option.checked) {
@@ -239,6 +244,14 @@ void FilterDropdown::toggle(std::size_t index) {
         }
     }
     emit changed(checked);
+}
+
+void FilterDropdown::showTick(std::size_t index) {
+    // An empty rounded box, or a filled blue one with a white check.
+    QLabel* tick = rowButtons_[index]->findChild<QLabel*>("dropTick");
+    tick->setProperty("checked", options_[index].checked);
+    tick->setPixmap(options_[index].checked ? iconPixmap("check", QColor(palette::kTextPrimary), 14) : QPixmap());
+    repolish(tick);
 }
 
 void FilterDropdown::setCurrent(int visibleIndex) {

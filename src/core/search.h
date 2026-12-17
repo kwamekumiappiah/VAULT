@@ -30,6 +30,7 @@ enum class MatchKind {
 //   (where to look; several can be given)
 //   tag:streaming,work  cat:work,finance  (comma = either)   tag:"road trip"  (quotes: spaces)
 //   updated:7d  updated:30d  updated:>1y (older than a year)
+//   user:demo_user  (in the username; username: works too)
 //   -word  (must not contain it)
 // Words and filter values ignore capitals and accents ("cafe" finds "Café"). A word with an
 // unknown "x:" prefix is searched as ordinary text.
@@ -43,6 +44,7 @@ struct SearchQuery {
     std::vector<std::vector<std::u32string>> tags;
     std::vector<std::vector<std::u32string>> categories;  // cat:a,b  (same, for the category name)
     std::vector<std::u32string> sites;  // site: (in the website)
+    std::vector<std::u32string> users;  // user: (in the username)
     UpdatedWithin updated = UpdatedWithin::Any;  // updated:7d / 30d / >1y
     std::int64_t now = 0;  // Unix time to measure updated: from; set by the caller (0 = ignore updated:)
     bool favorites_only = false;

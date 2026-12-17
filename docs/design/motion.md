@@ -37,6 +37,7 @@ opened); they never decorate or slow a task down.
 | Entry list: tabs | The blue pill (and its glow) slides from the old tab to the chosen one | `kNormal` |
 | Filter chips | When a filter is added or removed, the chips row cross-fades into its new look (a chip turning blue with its value, or back) | cross-fade, `kFast` |
 | Filter dropdown | A chip's dropdown fades in and drops 8 px into place under it; closes at once | `kFast`, standard easing |
+| Search options | The panel opened by the sliders button in the search box fades in and drops 12 px into place; closes at once | `kNormal`, standard easing |
 | Command palette (Ctrl+K) | Fades in and drops 8 px into place under the top search box when it opens; closes at once | `kFast`, standard easing |
 | Entry list: scrollbar | The floating scrollbar fades in when you point at or scroll the list, and fades out about 1.2 s after | `kFast` in, `kNormal` out |
 | Delete category: countdown | Delete doesn't act at once: a red bar drains (5 s, or 10 s when the items are deleted too) while the text counts down; Cancel or Esc stops it and nothing is deleted. A wrong typed code shakes the field | Linear, 5000 / 10000 ms (a safety delay, so it stays on even with Reduce motion); shake `kEmphasis` |

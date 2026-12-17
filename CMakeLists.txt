@@ -122,6 +122,9 @@ add_executable(vault
   src/ui/widgets/filter_dropdown.h
   src/ui/widgets/filter_dropdown.cpp
   src/ui/widgets/elided_label.h
+  src/ui/widgets/flow_box.h
+  src/ui/widgets/search_options.h
+  src/ui/widgets/search_options.cpp
   src/ui/widgets/countdown_bar.h
   src/ui/widgets/countdown_bar.cpp
   src/ui/widgets/entry_row_delegate.h

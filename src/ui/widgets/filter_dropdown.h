@@ -36,8 +36,10 @@ public:
     explicit FilterDropdown(QWidget* window);
 
     // Opens under `anchor` (a chip). `emptyText` is shown when there are no choices at all.
+    // `single`: at most one choice is ticked (ticking one unticks the others; ticking the ticked
+    // one again leaves none), shown with round ticks.
     void open(QWidget* anchor, const QString& heading, std::vector<FilterOption> options, bool searchable,
-              const QString& emptyText);
+              const QString& emptyText, bool single = false);
     void dismiss();  // closes it (nothing changes)
     [[nodiscard]] QWidget* anchor() const { return isVisible() ? anchor_.data() : nullptr; }
 
@@ -52,6 +54,7 @@ private:
     void rebuildRows();
     void narrowRows();             // hides the rows the narrow box doesn't match
     void toggle(std::size_t index);
+    void showTick(std::size_t index);  // the row's tick follows options_[index].checked
     void setCurrent(int visibleIndex);  // keyboard highlight; -1 = none
     void place();
     [[nodiscard]] std::vector<std::size_t> visibleRows() const;
@@ -67,6 +70,7 @@ private:
     std::vector<QPushButton*> rowButtons_;  // one per option
     int current_ = -1;                      // index into visibleRows()
     QString emptyText_;
+    bool single_ = false;
     QPointer<QWidget> anchor_;
     int targetY_ = 0;
 };

@@ -307,6 +307,14 @@ int main() {
         CHECK(set_switch("bank is:fav", "is:fav", true) == "bank is:fav");  // never twice
         CHECK(vault::core::without_filters("bank tag:a,b is:fav -old in:notes updated:7d no:site x:y") ==
               "bank -old x:y");  // x:y is an unknown prefix: an ordinary word
+        // user: / username: look in the username only.
+        Entry u = make(9, "Mail Demo");
+        u.username = "demo_user";
+        CHECK(search_entry(u, parse_search("user:demo"), "").matched);
+        CHECK(search_entry(u, parse_search("username:USER"), "").matched);
+        CHECK(!search_entry(u, parse_search("user:mail"), "").matched);  // the title is not the username
+        CHECK(set_filter("user:a bank username:b", "user", {"c"}, true) == "bank user:c");
+        CHECK(vault::core::without_filters("bank user:x") == "bank");
         // What the chips write is read back the same way.
         const SearchQuery round = parse_search(set_filter("x", "tag", {"Road Trip", "Work"}, true));
         CHECK((round.tags == std::vector<std::vector<std::u32string>>{{U"road trip", U"work"}}));

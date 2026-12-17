@@ -344,9 +344,21 @@ QPushButton#dropRow:hover    { background-color: @bg-elevated; }
 QPushButton#dropRow[current="true"] { background-color: @color-deep-blue; border-color: @color-blue; }
 QLabel#dropTick              { border: 1px solid @border-default; border-radius: 5px; background-color: @bg-secondary; }
 QLabel#dropTick[checked="true"] { background-color: @color-primary; border-color: @color-primary; }
+QLabel#dropTick[round="true"] { border-radius: 9px; }
 QLabel#dropText              { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QLabel#dropCount             { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#dropEmpty             { color: @text-muted; font-size: @size-body; }
+/* Search options (the sliders button in the list's search box), drawn like the command palette. */
+QFrame#searchOptions         { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+QFrame#searchOptions QLabel  { background: transparent; }
+QScrollArea#optionsScroll, QWidget#optionsBody { background: transparent; border: none; }
+QLabel#optionsTitle          { color: @text-primary; font-size: @size-subsection; font-weight: @weight-subsection; }
+QLabel#optionLabel           { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#optionHint            { color: @text-disabled; font-size: @size-caption; }
+QPushButton#optionPill       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 14px;
+                               padding: 0 12px; color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#optionPill:hover { color: @text-primary; background-color: @bg-elevated; }
+QPushButton#optionPill:checked { background-color: @color-deep-blue; border-color: @color-blue; color: @text-primary; }
 QFrame#commandPalette        { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 QScrollArea#paletteScroll, QWidget#paletteRows { background: transparent; border: none; }
 QLabel#paletteHeading        { background: transparent; color: @text-muted; padding: 6px 10px 2px 10px;

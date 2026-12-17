@@ -42,15 +42,30 @@ anything extra and never touches the database. Locking clears everything.
 The last few searches are kept **in memory only**, never written to disk, and wiped on lock:
 searches can themselves contain sensitive words.
 
-## Choosing where to search (S1 step 4)
-- Chips under the list's search box: **All fields** (default) or any of Title, Description,
-  Website, Username, Tags, Category, Notes. Typed `in:title`, `in:notes`, ... do the same (also
-  in the Ctrl+K palette). There is no Password chip: the password is never searched.
+## Choosing where to search (S1 step 4; since F1 the "Search in" chip)
+- The **Search in ▾** chip (F1) offers Title, Description, Website, Username, Tags, Category,
+  Notes; none ticked = every field. Typed `in:title`, `in:notes`, ... do the same (also in the
+  Ctrl+K palette). There is no Password chip: the password is never searched.
 - With fields chosen, the results are split into sections ("In title", "In notes", ...), most
   important field first, each best match first. An item is listed in **every** section of a
   field it was found in, so a match in the notes is never hidden behind a better one.
 - In All fields mode a row says every field it was found in that it doesn't show, e.g.
   "Found in description, notes". Still only *where*, never the text found there.
-- The chips reset to All fields when the search is cleared and on lock. Grouped results can't
+- They reset when the search is cleared and on lock. Grouped results can't
   be rearranged (an item may be listed twice).
 
+## Filters (F1, Gmail-style)
+- **The search text is the only place filters live.** The chips under the search box
+  (Category, Tags, Favorites, Missing, Updated, Search in) and the **Search options** form (the
+  sliders button in the box) only read it and write it, through the core's `set_filter`,
+  `set_switch` and `without_filters`. So what filters the list is always visible and editable as
+  text, and the chips, the form and the box can never disagree.
+- The language: `tag:a,b` / `cat:a,b` (comma = either; separate filters = both), quoted values
+  (`tag:"road trip"`), `site:`, `user:`, `is:fav`, `no:password|website|category`,
+  `updated:7d|30d|>1y` (measured from "now", which the app passes in), `in:<field>`, `-word`
+  (a clear match in a searched field drops the item; a near miss doesn't). An unknown or empty
+  value stays an ordinary word.
+- **Ranking:** the most matches first (each search word, each ticked tag it has, a ticked
+  category), then the best field the words were found in, then the chosen sort.
+- Nothing here changes what is searched: never the password; notes are searched but their text
+  is never shown. The form's fields and the chips reset on lock, like the search box.
