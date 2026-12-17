@@ -40,7 +40,6 @@ constexpr int kButtonIcon = 16;
 constexpr int kStarCanvas = 26;     // the header star is drawn in a square this big
 constexpr int kStarSide = 18;       // its normal size inside that square
 constexpr qreal kStarPop = 1.4;     // it grows to this when (un)starred, then settles
-const char* const kDeleteLater = "Deleting items arrives in the next step of M8";
 
 QToolButton* makeIconButton(const char* iconName, const QString& tooltip, QWidget* parent,
                             const char* objectName = "fieldButton") {
@@ -147,7 +146,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     favorite_ = makeIconButton("star", "Add to favorites", actions, "actionButton");
     favorite_->setIconSize(QSize(kStarCanvas, kStarCanvas));
     QToolButton* edit = makeIconButton("pencil", "Edit (Ctrl+E)", actions, "actionButton");
-    QToolButton* remove = makeIconButton("trash", kDeleteLater, actions, "actionButton");
+    QToolButton* remove = makeIconButton("trash", "Delete (Del)", actions, "actionButton");
     remove->setIcon(icon("trash", QColor(palette::kDanger), kButtonIcon));
     auto* actionsLayout = new QHBoxLayout(actions);
     actionsLayout->setContentsMargins(4, 4, 4, 4);
@@ -156,8 +155,8 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
         button->setFixedSize(34, 34);
         actionsLayout->addWidget(button);
     }
-    remove->setEnabled(false);  // the tooltip still says when it arrives
     connect(edit, &QToolButton::clicked, this, &EntryDetail::editRequested);
+    connect(remove, &QToolButton::clicked, this, &EntryDetail::deleteRequested);
 
     auto* headerLayout = new QHBoxLayout(header);
     headerLayout->setContentsMargins(16, 14, 14, 14);

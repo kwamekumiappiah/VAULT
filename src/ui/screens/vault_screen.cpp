@@ -48,6 +48,7 @@
 #include "ui/dialogs/category_dialog.h"
 #include "ui/dialogs/confirm_dialog.h"
 #include "ui/dialogs/delete_category_dialog.h"
+#include "ui/dialogs/delete_item_dialog.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
 #include "ui/layout_metrics.h"
@@ -66,6 +67,8 @@
 namespace vault::ui {
 
 namespace {
+
+constexpr int kUndoMs = 8000;  // how long Undo is offered after deleting an item
 
 constexpr int kDashboardWidth = 320;
 constexpr int kShowDashboardFrom = 1110;  // narrower than this: the dashboard column hides
@@ -306,6 +309,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     auto* rowDelegate = new EntryRowDelegate(list_);
     rowDelegate_ = rowDelegate;
     list_->setItemDelegate(rowDelegate);
+    undoTimer_ = new QTimer(this);
+    undoTimer_->setSingleShot(true);
+    connect(undoTimer_, &QTimer::timeout, this, &VaultScreen::forgetUndo);
     dragScroll_ = new QTimer(this);
     dragScroll_->setInterval(16);
     connect(dragScroll_, &QTimer::timeout, this, [this] { updateDrag(lastDragPos_); });
@@ -421,6 +427,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(detail_, &EntryDetail::favoriteToggleRequested, this, [this] { toggleFavorite(detail_->shownId()); });
     connect(detail_, &EntryDetail::editRequested, this, [this] { editEntry(detail_->shownId()); });
     connect(detail_, &EntryDetail::addTagRequested, this, [this] { editEntry(detail_->shownId(), true); });
+    connect(detail_, &EntryDetail::deleteRequested, this, [this] { deleteEntry(detail_->shownId()); });
     connect(detail_->welcome(), &DetailWelcome::newItemRequested, this, &VaultScreen::startNewItem);
     connect(detail_->welcome(), &DetailWelcome::searchRequested, this, [this] {
         search_->setFocus();
@@ -457,6 +464,11 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
         }
     });
 
+    // Ctrl+Z puts back the last deleted item while Undo is offered. A text field with the focus
+    // keeps Ctrl+Z for its own typing.
+    auto* undoShortcut = new QShortcut(QKeySequence::Undo, this);
+    connect(undoShortcut, &QShortcut::activated, this, &VaultScreen::undoDelete);
+
     auto* findShortcut = new QShortcut(QKeySequence::Find, this);
     connect(findShortcut, &QShortcut::activated, this, [this] {
         search_->setFocus();
@@ -490,6 +502,7 @@ void VaultScreen::clearSensitiveData() {
     model_->clear();
     detail_->clear();
     detail_->welcome()->clear();  // no numbers left behind
+    forgetUndo();                  // a deleted item is not kept past a lock
     search_->clear();
     sidebar_->clear();
     vault_ = nullptr;
@@ -857,6 +870,9 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
             move->setToolTip(why);
         }
     }
+    menu.addSeparator();
+    QAction* deleteAction = menu.addAction(icon("trash", QColor(palette::kDanger), 16), QString::fromUtf8("Delete\u2026"));
+    deleteAction->setShortcut(QKeySequence(Qt::Key_Delete));  // shown as a hint; the list handles the key
     QAction* chosen = menu.exec(globalPos);  // waits until the menu closes
     if (chosen == up) {
         moveToGap(entryId, row - 1);
@@ -875,6 +891,8 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
         openWebsite(entryId);
     } else if (chosen == editAction) {
         editEntry(entryId);
+    } else if (chosen == deleteAction) {
+        deleteEntry(entryId);
     }
 }
 
@@ -974,6 +992,15 @@ bool VaultScreen::handleListKey(QKeyEvent* event) {
     case Qt::Key_End:      row = rows - 1; break;
     case Qt::Key_PageDown: row = row < 0 ? 0 : row + page; break;
     case Qt::Key_PageUp:   row = row < 0 ? 0 : row - page; break;
+    case Qt::Key_Delete: {
+        const std::int64_t chosen = detail_->shownId();
+        const std::int64_t id = chosen != 0 ? chosen
+                                            : (current.isValid() ? current.data(EntryListModel::IdRole).toLongLong() : 0);
+        if (id != 0) {
+            deleteEntry(id);
+        }
+        return true;
+    }
     case Qt::Key_Return:
     case Qt::Key_Enter:
     case Qt::Key_Space:
@@ -1576,6 +1603,77 @@ void VaultScreen::showOnly(std::vector<std::string> tags, bool withoutPassword, 
     }
     sidebar_->selectAllItems();
     applyFilter();
+}
+
+void VaultScreen::deleteEntry(std::int64_t id) {
+    const core::Entry* entry = vault_ != nullptr ? findEntry(id) : nullptr;
+    if (entry == nullptr) {
+        return;
+    }
+    if (!confirmLeaveEditor()) {  // unsaved changes in the editor come first
+        return;
+    }
+    const QString title = QString::fromStdString(entry->title);
+    DeleteItemDialog dialog(title, window());
+    if (dialog.exec() != QDialog::Accepted) {
+        return;  // cancelled, before or during the countdown: nothing was deleted
+    }
+
+    // A picture of its row (if on screen) and the rows below, for the closing-up animation.
+    QPixmap picture;
+    QPoint at;
+    QList<qlonglong> below;
+    const int row = model_->rowOf(id);
+    if (row >= 0) {
+        const QRect rect = list_->visualRect(model_->index(row));
+        if (rect.intersects(list_->viewport()->rect())) {
+            picture = list_->viewport()->grab(rect);
+            at = rect.topLeft();
+        }
+        for (int r = row + 1; r < model_->rowCount(); ++r) {
+            below.push_back(model_->index(r).data(EntryListModel::IdRole).toLongLong());
+        }
+    }
+
+    std::optional<core::RemovedEntry> removed = core::remove_entry(vault_->entries, id);
+    if (!removed) {
+        return;
+    }
+    pendingUndo_ = std::move(removed);  // one Undo at a time: an older one is dropped
+    undoTimer_->start(kUndoMs);
+
+    if (detail_->shownId() == id) {
+        detail_->clear();
+    }
+    sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
+    model_->setEntries(vault_->entries);
+    rebuildFilterMenu();  // its last tag may be gone
+    applyFilter(false);   // the row has its own animation
+    rowDelegate_->showRemoved(picture, at, below);
+    focusList();
+    emit undoOffered(QString("Deleted %1.").arg(quoted(title.toStdString())), kUndoMs);
+}
+
+void VaultScreen::undoDelete() {
+    if (!pendingUndo_ || vault_ == nullptr) {
+        return;
+    }
+    const QString title = QString::fromStdString(pendingUndo_->entry.title);
+    const std::int64_t id = core::restore_entry(vault_->entries, std::move(*pendingUndo_));
+    pendingUndo_.reset();
+    undoTimer_->stop();
+    emit undoClosed();
+    rebuildFilterMenu();      // its tags are back
+    showSavedEntry(id, true); // back in its place, with the new-row glow
+    emit notify(QString("Restored %1.").arg(quoted(title.toStdString())));
+}
+
+void VaultScreen::forgetUndo() {
+    undoTimer_->stop();
+    if (pendingUndo_) {
+        pendingUndo_.reset();  // the item, with its password, is gone for good
+        emit undoClosed();
+    }
 }
 
 }  // namespace vault::ui

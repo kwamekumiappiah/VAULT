@@ -5,14 +5,16 @@
 
 class QLabel;
 class QPropertyAnimation;
+class QPushButton;
 
 namespace vault::ui {
 
 class CountdownBar;
 
-// A rounded "pill" that floats near the bottom centre of its parent for short messages
-// and the clipboard countdown. It is not part of any layout, so showing it never moves
-// other widgets, and mouse clicks pass straight through it.
+// A rounded "pill" that floats near the bottom centre of its parent for short messages,
+// the clipboard countdown and offers like "Deleted X. [Undo]". It is not part of any layout,
+// so showing it never moves other widgets. Mouse clicks pass straight through it, except
+// while it shows an action button.
 class Toast : public QFrame {
     Q_OBJECT
 
@@ -25,8 +27,15 @@ public:
     void startCountdown(int remainingMs, int totalMs);
     void setCountdownText(const QString& text);
 
+    // A message with a button (e.g. "Undo") and a bar that drains over durationMs; then it hides.
+    void showAction(const QString& text, const QString& actionText, int durationMs);
+
+signals:
+    void actionTriggered();  // the action button was clicked
+
 public slots:
     void dismiss();
+    void dismissAction();  // hides it only if it is showing an action
 
 protected:
     // Watches the parent's resize events so the toast stays at the bottom centre.
@@ -35,8 +44,10 @@ protected:
 private:
     void showFloating();
     void reposition();
+    void setActionMode(bool on);  // the button shows and the pill takes clicks only with an action
 
     QLabel* label_ = nullptr;
+    QPushButton* action_ = nullptr;
     CountdownBar* bar_ = nullptr;
     QPropertyAnimation* barAnimation_ = nullptr;  // drains the bar smoothly during a countdown
     QTimer hideTimer_;

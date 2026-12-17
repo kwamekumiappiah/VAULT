@@ -328,6 +328,9 @@ QLabel#footerText            { color: @text-muted; font-size: @size-secondary; f
 /* Toast */
 QFrame#toast        { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 12px; }
 QFrame#toast QLabel { background: transparent; }
+QPushButton#toastAction       { background: transparent; border: 1px solid @color-sky; color: @color-sky; border-radius: 8px;
+                                padding: 3px 12px; font-size: @size-label; font-weight: @weight-label; }
+QPushButton#toastAction:hover { background-color: @bg-card; }
 )";
 
 // The bundled fonts (resources/fonts, SIL Open Font License 1.1), loaded into this app

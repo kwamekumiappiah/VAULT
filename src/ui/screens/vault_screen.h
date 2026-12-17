@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/entry.h"
+#include "core/entry_edit.h"
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
@@ -68,6 +69,8 @@ public:
 public slots:
     // Search from the title bar (Ctrl+K): searches the whole vault (switches to All items).
     void setGlobalSearch(const QString& text);
+    // Puts the last deleted item back where it was (the toast's Undo, or Ctrl+Z).
+    void undoDelete();
 
 signals:
     void bannerAreaChanged();  // the layout moved: the window re-places the banner
@@ -78,6 +81,9 @@ signals:
     void copyRequested(const QString& text, bool sensitive, const QString& what);
     // A short message for the toast, e.g. after deleting a category.
     void notify(const QString& message);
+    // An item was deleted: the toast offers Undo for durationMs.
+    void undoOffered(const QString& message, int durationMs);
+    void undoClosed();  // the offer is over (used, timed out or locked): the toast hides its button
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -133,6 +139,9 @@ private:
     // anything that would close it (another row, New item, Esc) asks first.
     void startNewItem();
     void editEntry(std::int64_t id, bool atTags = false);
+    // Asks first (a 5 s countdown that can be cancelled), then deletes and offers Undo.
+    void deleteEntry(std::int64_t id);
+    void forgetUndo();  // drops the deleted item for good (the Undo time is over, or locked)
     void saveEditor();
     void cancelEditor(bool byEscape);
     void openEditor();   // shows the editor (it fades in over the details)
@@ -189,6 +198,9 @@ private:
     int dropGap_ = -1;
     QPoint lastDragPos_;
     QTimer* dragScroll_ = nullptr;  // scrolls while the mouse is near the list's top or bottom
+    // The last deleted item, kept only while Undo is offered (a few seconds), and never past a lock.
+    std::optional<core::RemovedEntry> pendingUndo_;
+    QTimer* undoTimer_ = nullptr;
     QToolButton* filterButton_ = nullptr;
     QMenu* filterMenu_ = nullptr;
     QLabel* footer_ = nullptr;

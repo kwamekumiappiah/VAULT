@@ -51,6 +51,10 @@ public:
     // where they were (one row higher) to make room.
     void showInserted(qlonglong entryId, const QList<qlonglong>& below);
 
+    // A row just deleted: its picture (taken before) fades out where it was, while the rows in
+    // `below` slide up from where they were (one row lower) to close the gap.
+    void showRemoved(const QPixmap& picture, const QPoint& at, const QList<qlonglong>& below);
+
 signals:
     void favoriteToggled(qlonglong entryId);
     void menuRequested(qlonglong entryId, const QPoint& globalPos);  // where to open it
@@ -74,6 +78,8 @@ private:
     QPoint slideFromPos_, slideToPos_;
 
     QVariantAnimation* flash_ = nullptr;  // a new row fading in with a glow
+    QVariantAnimation* vanish_ = nullptr;  // a deleted row's picture fading out
+    QLabel* vanishCover_ = nullptr;
     qlonglong flashId_ = 0;
     qreal flashProgress_ = 1.0;           // 0..1; 1 = no flash
 

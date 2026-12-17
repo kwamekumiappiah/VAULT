@@ -40,6 +40,8 @@ opened); they never decorate or slow a task down.
 | Entry editor | The details cross-fade into the editor form, and back when it closes (Save, Cancel, Esc) | `kFast` |
 | Entry list: new item | A new or duplicated row fades in with a cyan wash and glow that fade out; the rows below slide down from where they were to make room | `kShowpiece` (glow) / `kNormal` (slide) |
 | Entry editor: problems | Save with a problem (no title, a non-web address, a bad tag) shows the message under the field and shakes it | `kEmphasis` |
+| Deleting an item | The deleted row's picture fades out where it was while the rows below slide up to close the gap; Undo brings it back with the new-row glow | `kEmphasis` (fade), `kNormal` (slide) |
+| Delete countdown | Item deletion uses the same draining red bar as categories (5 s, linear, Cancel stops it); the Undo toast's bar drains over 8 s | linear |
 | Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |
 
 ## Ideas for later (suggest these when working on the area)

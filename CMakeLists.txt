@@ -92,6 +92,8 @@ add_executable(vault
   src/ui/dialogs/confirm_dialog.h
   src/ui/dialogs/confirm_dialog.cpp
   src/ui/dialogs/delete_category_dialog.h
+  src/ui/dialogs/delete_item_dialog.h
+  src/ui/dialogs/delete_item_dialog.cpp
   src/ui/dialogs/delete_category_dialog.cpp
   src/ui/widgets/row_layout.h
   src/ui/widgets/row_layout.cpp

@@ -56,6 +56,7 @@ signals:
     void revealPasswordRequested();
     void favoriteToggleRequested();
     void editRequested();
+    void deleteRequested();
     void addTagRequested();  // "+ Add tag": opens the editor at the tags
 
 protected:

@@ -119,6 +119,10 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(vaultScreen_, &VaultScreen::copyRequested, this, &AppWindow::onCopyRequested);
     connect(vaultScreen_, &VaultScreen::notify, this, [this](const QString& message) { toast_->showMessage(message); });
+    connect(vaultScreen_, &VaultScreen::undoOffered, this,
+            [this](const QString& message, int durationMs) { toast_->showAction(message, "Undo", durationMs); });
+    connect(vaultScreen_, &VaultScreen::undoClosed, toast_, &Toast::dismissAction);
+    connect(toast_, &Toast::actionTriggered, vaultScreen_, &VaultScreen::undoDelete);
     connect(titleBar_, &TitleBar::searchTextChanged, vaultScreen_, &VaultScreen::setGlobalSearch);
     connect(titleBar_, &TitleBar::maximizeClicked, this, &AppWindow::toggleMaximized);
 

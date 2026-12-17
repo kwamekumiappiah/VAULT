@@ -4,6 +4,7 @@
 #include <QCursor>
 #include <QFontMetrics>
 #include <QHelpEvent>
+#include <QGraphicsOpacityEffect>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -400,6 +401,52 @@ void EntryRowDelegate::showInserted(qlonglong entryId, const QList<qlonglong>& b
     flashId_ = entryId;
     flash_->stop();
     flash_->start();
+}
+
+void EntryRowDelegate::showRemoved(const QPixmap& picture, const QPoint& at, const QList<qlonglong>& below) {
+    QAbstractItemView* list = view();
+    if (!motion::enabled() || list == nullptr) {
+        return;
+    }
+    // The rows below start one row lower (where they were) and glide up.
+    slide_->stop();
+    slideFrom_.clear();
+    for (qlonglong other : below) {
+        slideFrom_.insert(other, kRowHeight);
+    }
+    slideId_ = 0;
+    if (slideCover_ != nullptr) {
+        slideCover_->hide();
+    }
+    slideProgress_ = 0.0;
+    slide_->start();
+
+    // The deleted row's picture fades out in its old place, under the rows sliding over it.
+    if (picture.isNull()) {
+        return;
+    }
+    if (vanishCover_ == nullptr) {
+        vanishCover_ = new QLabel(list->viewport());
+        vanishCover_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        auto* effect = new QGraphicsOpacityEffect(vanishCover_);
+        vanishCover_->setGraphicsEffect(effect);
+        vanish_ = new QVariantAnimation(this);
+        vanish_->setDuration(motion::kEmphasis);
+        vanish_->setStartValue(1.0);
+        vanish_->setEndValue(0.0);
+        vanish_->setEasingCurve(motion::easing());
+        connect(vanish_, &QVariantAnimation::valueChanged, this, [effect](const QVariant& value) {
+            effect->setOpacity(value.toReal());
+        });
+        connect(vanish_, &QVariantAnimation::finished, vanishCover_, &QWidget::hide);
+    }
+    vanishCover_->setPixmap(picture);
+    vanishCover_->resize(picture.size() / picture.devicePixelRatio());
+    vanishCover_->move(at);
+    vanishCover_->show();
+    vanishCover_->lower();  // the sliding rows are painted by the list; the picture sits behind nothing else
+    vanish_->stop();
+    vanish_->start();
 }
 
 QSize EntryRowDelegate::sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const {
