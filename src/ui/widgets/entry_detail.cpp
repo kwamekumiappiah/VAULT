@@ -279,6 +279,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     detailsScroll->setWidgetResizable(true);
     detailsScroll->setFrameShape(QFrame::NoFrame);
     detailsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    roundScrollCorners(detailsScroll, QMargins(0, 0, 4, 0), 12);  // the field cards' corners
 
     // --- Security page (until the Security milestone) ---
     auto* securityPage = new QWidget;

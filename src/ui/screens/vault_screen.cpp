@@ -20,6 +20,8 @@
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QVariantAnimation>
+#include <QGridLayout>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -167,6 +169,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     QWidget* tabBar = listTabBar_;
     tabBar->installEventFilter(this);  // the tabs refit when the card's width changes
     auto* tabRow = new QHBoxLayout(tabBar);
+    tabRowLayout_ = tabRow;
     tabRow->setContentsMargins(0, 0, 0, 0);
     tabRow->setSpacing(6);
     listTabs_ = new QButtonGroup(this);
@@ -294,6 +297,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(filterMenu_, &QMenu::aboutToShow, this, &VaultScreen::rebuildFilterMenu);
 
     auto* searchRow = new QHBoxLayout;
+    searchRowLayout_ = searchRow;
     searchRow->setSpacing(12);
     searchRow->addWidget(search_, 1);
     searchRow->addWidget(filterButton_);
@@ -305,7 +309,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     list_->setObjectName("entryList");
     list_->setModel(model_);
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
-    list_->setUniformItemSizes(true);
+    list_->setUniformItemSizes(false);  // section headings in a grouped search are shorter than rows
     list_->setMouseTracking(true);  // the star and "..." light up under the mouse
     list_->viewport()->installEventFilter(this);
     list_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -343,7 +347,41 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     topRows->setContentsMargins(4, 0, 4, 0);
     topRows->setSpacing(14);
     topRows->addWidget(tabBar);
-    topRows->addLayout(searchRow);
+    auto* searchBlock = new QVBoxLayout;  // the search row with its chips right under it
+    searchBlock->setSpacing(0);
+    searchBlock->addLayout(searchRow);
+    topRows->addLayout(searchBlock);
+
+    // Where to search: All fields, or any of the fields (chosen fields split the results into
+    // "In title" / "In notes" ... sections). Shown while there is a search.
+    searchScope_ = new QWidget(listCard);
+    searchScope_->setObjectName("searchScope");
+    auto* chips = new QGridLayout(searchScope_);
+    chips->setContentsMargins(0, 10, 0, 0);  // the gap under the search box (none while closed)
+    chips->setHorizontalSpacing(6);
+    chips->setVerticalSpacing(6);
+    const QStringList chipNames = {"All fields", "Title", "Description", "Website", "Username", "Tags", "Category", "Notes"};
+    for (int i = 0; i < chipNames.size(); ++i) {
+        auto* chip = new QPushButton(chipNames[i], searchScope_);
+        chip->setObjectName("scopeChip");
+        chip->setCheckable(true);
+        chip->setChecked(i == 0);
+        chip->setFocusPolicy(Qt::NoFocus);  // the typing stays in the search box
+        chip->setCursor(Qt::PointingHandCursor);
+        chip->setFixedHeight(26);           // radius 13: fully round ends
+        chip->setToolTip(i == 0 ? "Search every field (never passwords)"
+                                : QString("Search the %1 (in:%2)").arg(chipNames[i].toLower(), chipNames[i].toLower()));
+        connect(chip, &QPushButton::clicked, this, [this, i] { toggleSearchField(i); });
+        chips->addWidget(chip, i / 4, i % 4);
+        scopeChips_.append(chip);
+    }
+    searchScope_->setMaximumHeight(0);  // closed until there is a search
+    scopeSlide_ = new QVariantAnimation(this);
+    scopeSlide_->setDuration(motion::kNormal);
+    scopeSlide_->setEasingCurve(motion::easing());
+    connect(scopeSlide_, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant& value) { searchScope_->setMaximumHeight(value.toInt()); });
+    searchBlock->addWidget(searchScope_);
 
     auto* listLayout = new QVBoxLayout(listCard);
     listLayout->setContentsMargins(12, 16, 12, 14);
@@ -514,6 +552,10 @@ void VaultScreen::clearSensitiveData() {
     recentSearches_.clear();       // searches can hold sensitive words
     hideSearchHistory();
     search_->clear();
+    searchFields_.clear();         // the field chips start at All fields again
+    syncSearchChips();
+    scopeSlide_->stop();
+    searchScope_->setMaximumHeight(0);
     sidebar_->clear();
     vault_ = nullptr;
     sidebarFilter_ = core::EntryFilter{};
@@ -752,8 +794,53 @@ void VaultScreen::moveCategory(qlonglong categoryId, int position) {
     }
 }
 
+void VaultScreen::toggleSearchField(int chip) {
+    if (chip == 0) {
+        searchFields_.clear();  // back to every field
+    } else {
+        const auto field = static_cast<core::SearchField>(chip - 1);
+        const auto it = std::find(searchFields_.begin(), searchFields_.end(), field);
+        if (it == searchFields_.end()) {
+            searchFields_.push_back(field);
+        } else {
+            searchFields_.erase(it);  // the last one off: All fields again
+        }
+    }
+    syncSearchChips();
+    applyFilter(true);
+}
+
+void VaultScreen::syncSearchChips() {
+    for (int i = 0; i < scopeChips_.size(); ++i) {
+        const bool on = i == 0 ? searchFields_.empty()
+                               : std::find(searchFields_.begin(), searchFields_.end(),
+                                           static_cast<core::SearchField>(i - 1)) != searchFields_.end();
+        scopeChips_[i]->setChecked(on);
+    }
+}
+
+void VaultScreen::showSearchScope(bool open) {
+    const int target = open ? searchScope_->sizeHint().height() : 0;
+    if (searchScope_->maximumHeight() == target && scopeSlide_->state() != QAbstractAnimation::Running) {
+        return;
+    }
+    scopeSlide_->stop();
+    if (!motion::enabled() || !isVisible()) {
+        searchScope_->setMaximumHeight(target);
+        return;
+    }
+    scopeSlide_->setStartValue(searchScope_->maximumHeight());
+    scopeSlide_->setEndValue(target);
+    scopeSlide_->start();
+}
+
 void VaultScreen::onSearchTextChanged(const QString& text) {
     sidebarFilter_.query = text.trimmed().toStdString();
+    if (text.trimmed().isEmpty() && !searchFields_.empty()) {
+        searchFields_.clear();  // a new search starts in every field again
+        syncSearchChips();
+    }
+    showSearchScope(!text.trimmed().isEmpty());
     applyFilter(true);  // the results cross-fade as you type
     if (text.isEmpty() && search_->hasFocus()) {
         showSearchHistory();
@@ -872,6 +959,7 @@ core::EntryFilter VaultScreen::currentFilter() const {
     filter.uncategorized_only = filter.uncategorized_only || withoutCategory_;
     filter.without_password = withoutPassword_;
     filter.without_website = withoutWebsite_;
+    filter.search_fields = searchFields_;
     return filter;
 }
 
@@ -1196,6 +1284,20 @@ bool VaultScreen::handleListKey(QKeyEvent* event) {
         return false;
     }
     row = std::clamp(row, 0, rows - 1);
+    // Headings of a grouped search can't hold the cursor: step on past them (back if at the end).
+    const int step = (event->key() == Qt::Key_Up || event->key() == Qt::Key_PageUp || event->key() == Qt::Key_End) ? -1 : 1;
+    while (row >= 0 && row < rows && model_->entryAt(row) == nullptr) {
+        row += step;
+    }
+    if (row < 0 || row >= rows) {
+        row = std::clamp(row, 0, rows - 1);
+        while (row >= 0 && row < rows && model_->entryAt(row) == nullptr) {
+            row -= step;
+        }
+        if (row < 0 || row >= rows) {
+            return true;  // only headings
+        }
+    }
     const QModelIndex target = model_->index(row);
     list_->selectionModel()->setCurrentIndex(target, QItemSelectionModel::NoUpdate);  // move, don't choose
     list_->scrollTo(target);
@@ -1243,8 +1345,37 @@ void VaultScreen::fitListTabs() {
     if (listTabBar_ == nullptr || listTabParts_.empty()) {
         return;
     }
-    const auto* row = static_cast<QHBoxLayout*>(listTabBar_->layout());
-    const int available = listTabBar_->width() - sortButton_->width() - row->spacing() * 3;
+    const int spacing = tabRowLayout_->spacing();
+    // Room for the tabs: the row minus the sort and + buttons while they sit in it.
+    const int tools = sortButton_->width() + newButton_->width() + spacing * 2;
+    const auto availableFor = [&](bool toolsHere) { return listTabBar_->width() - spacing * 2 - (toolsHere ? tools : 0); };
+    // Smallest the tabs can get (step 3: the tabs not chosen show only their icon).
+    const auto widthAt = [this](int level) {
+        int total = 0;
+        for (std::size_t i = 0; i < listTabParts_.size(); ++i) {
+            const ListTabParts& parts = listTabParts_[i];
+            const bool iconOnly = level >= 3 && !parts.button->isChecked();
+            parts.icon->setVisible(level < 1 || iconOnly);
+            parts.badge->setVisible(i != 2 && level < 2);
+            parts.text->setVisible(!iconOnly);
+            parts.button->layout()->invalidate();
+            total += parts.button->layout()->sizeHint().width();
+        }
+        return total;
+    };
+    // Narrow card: sort and + move down beside the filter button rather than squeeze the tabs
+    // into each other; they come back once the tabs fit beside them again.
+    const bool moveDown = widthAt(3) > availableFor(true);
+    if (moveDown != toolsInSearchRow_) {
+        toolsInSearchRow_ = moveDown;
+        QHBoxLayout* from = moveDown ? tabRowLayout_ : searchRowLayout_;
+        QHBoxLayout* to = moveDown ? searchRowLayout_ : tabRowLayout_;
+        from->removeWidget(sortButton_);
+        from->removeWidget(newButton_);
+        to->addWidget(sortButton_);
+        to->addWidget(newButton_);
+    }
+    const int available = availableFor(!toolsInSearchRow_);
     for (int level = 0; level <= 3; ++level) {
         int total = 0;
         for (std::size_t i = 0; i < listTabParts_.size(); ++i) {
@@ -1295,6 +1426,12 @@ void VaultScreen::fitListToWholeRows() {
 }
 
 bool VaultScreen::canRearrange(QString* why) const {
+    if (model_->grouped()) {
+        if (why != nullptr) {
+            *why = "Search results split by field can't be rearranged. Choose \"All fields\" or clear the search.";
+        }
+        return false;
+    }
     if (vault_ == nullptr || tab_ == core::ListTab::Recent) {
         if (why != nullptr) {
             *why = "Recent is always newest first, so it can't be rearranged.";

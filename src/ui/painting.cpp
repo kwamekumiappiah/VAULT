@@ -5,6 +5,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QScrollArea>
 #include <QVariantAnimation>
 #include <QWidget>
 #include <array>
@@ -107,6 +108,42 @@ QPixmap starPixmap(bool filled, const QColor& colour, int side, qreal devicePixe
     QPainter painter(&pixmap);
     paintStar(painter, QRectF(1, 1, side - 2, side - 2), filled, colour);
     return pixmap;
+}
+
+namespace {
+
+// Draws its widget (and everything in it) only inside a rounded rectangle, with smooth edges.
+class RoundedClipEffect : public QGraphicsEffect {
+public:
+    RoundedClipEffect(const QMargins& inset, qreal radius, QObject* parent)
+        : QGraphicsEffect(parent), inset_(inset), radius_(radius) {}
+
+protected:
+    void draw(QPainter* painter) override {
+        QPoint offset;
+        const QPixmap picture = sourcePixmap(Qt::LogicalCoordinates, &offset, QGraphicsEffect::NoPad);
+        if (picture.isNull()) {
+            return;
+        }
+        const QRectF area = QRectF(boundingRect()).marginsRemoved(QMarginsF(inset_));
+        QPainterPath shape;
+        shape.addRoundedRect(area, radius_, radius_);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setClipPath(shape, Qt::IntersectClip);
+        painter->drawPixmap(offset, picture);
+        painter->restore();
+    }
+
+private:
+    QMargins inset_;
+    qreal radius_;
+};
+
+}  // namespace
+
+void roundScrollCorners(QScrollArea* area, const QMargins& inset, qreal radius) {
+    area->viewport()->setGraphicsEffect(new RoundedClipEffect(inset, radius, area->viewport()));
 }
 
 void crossFade(QWidget* widget) {

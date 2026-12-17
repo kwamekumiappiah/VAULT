@@ -49,9 +49,10 @@ std::string category_name(const std::vector<Category>& categories, const Entry& 
 std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryFilter& filter, ListTab tab,
                                  SortOrder sort, const std::vector<Category>& categories) {
     // The search is read once; every other part of the filter is checked as before.
-    const SearchQuery query = parse_search(filter.query);
+    const SearchQuery query = search_query(filter);
     EntryFilter rest = filter;
     rest.query.clear();
+    rest.search_fields.clear();
     std::vector<std::size_t> rows;
     std::map<std::size_t, int> score;  // row -> search score (lower = better)
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -112,9 +113,10 @@ std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryF
 
 TabCounts count_tabs(const std::vector<Entry>& entries, const EntryFilter& filter,
                      const std::vector<Category>& categories) {
-    const SearchQuery query = parse_search(filter.query);
+    const SearchQuery query = search_query(filter);
     EntryFilter rest = filter;
     rest.query.clear();
+    rest.search_fields.clear();
     TabCounts counts;
     for (const Entry& entry : entries) {
         if (!matches(entry, rest) ||

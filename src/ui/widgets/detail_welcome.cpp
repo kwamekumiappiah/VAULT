@@ -79,11 +79,11 @@ QFrame* makeTile(QLabel*& number, QLabel*& caption, const QString& captionText, 
     caption->setObjectName("statCaption");
     caption->setAlignment(Qt::AlignCenter);
     auto* layout = new QVBoxLayout(tile);
-    layout->setContentsMargins(14, 12, 14, 12);
+    layout->setContentsMargins(10, 12, 10, 12);  // slim sides: three tiles fit a narrow panel
     layout->setSpacing(2);
     layout->addWidget(number);
     layout->addWidget(caption);
-    tile->setMinimumWidth(96);
+    tile->setMinimumWidth(84);
     return tile;
 }
 
@@ -131,7 +131,9 @@ protected:
 // Lays its children out left to right and wraps them, like words on a line.
 class FlowBox : public QWidget {
 public:
-    explicit FlowBox(QWidget* parent) : QWidget(parent) {}
+    // `gap`: px between children, across and down; `centred`: each line is centred.
+    explicit FlowBox(QWidget* parent, int gap = 6, bool centred = false)
+        : QWidget(parent), gap_(gap), centred_(centred) {}
     void add(QWidget* child) {
         child->setParent(this);
         children_.push_back(child);
@@ -140,21 +142,33 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override {
         QWidget::resizeEvent(event);
-        constexpr int kGap = 6;
         int x = 0;
         int y = 0;
         int lineHeight = 0;
+        QVector<QWidget*> line;  // the children on the current line, to centre it
+        const auto finishLine = [&] {
+            if (centred_ && !line.isEmpty()) {
+                const int shift = std::max(0, (width() - (x - gap_)) / 2);
+                for (QWidget* child : line) {
+                    child->move(child->x() + shift, child->y());
+                }
+            }
+            line.clear();
+        };
         for (QWidget* child : children_) {
             const QSize size = child->sizeHint().expandedTo(child->minimumSize());  // a fixed height counts
             if (x > 0 && x + size.width() > width()) {
+                finishLine();
                 x = 0;
-                y += lineHeight + kGap;
+                y += lineHeight + gap_;
                 lineHeight = 0;
             }
             child->setGeometry(x, y, std::min(size.width(), width()), size.height());
-            x += size.width() + kGap;
+            line.push_back(child);
+            x += size.width() + gap_;
             lineHeight = std::max(lineHeight, size.height());
         }
+        finishLine();
         const int needed = y + lineHeight;
         if (minimumHeight() != needed) {
             setMinimumHeight(needed);  // asks the layout for room for every line
@@ -163,6 +177,8 @@ protected:
 
 private:
     QVector<QWidget*> children_;
+    int gap_;
+    bool centred_;
 };
 
 }  // namespace
@@ -176,6 +192,7 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    roundScrollCorners(scroll, QMargins(16, 0, 16, 0), 12);  // the tiles' and sections' corners
     content_ = new QWidget(scroll);
     scroll->setWidget(content_);
     auto* outer = new QVBoxLayout(this);
@@ -222,24 +239,17 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
     sectionsGrid_->setHorizontalSpacing(12);
     sectionsGrid_->setVerticalSpacing(12);
 
-    tips_ = new QWidget(content_);
-    auto* tipsLayout = new QVBoxLayout(tips_);
-    tipsLayout->setContentsMargins(0, 0, 0, 0);
-    tipsLayout->setSpacing(10);
-    QHBoxLayout* tips1 = centredRow(18);
-    tips1->addWidget(makeTip("Ctrl+N", "new item", tips_));
-    tips1->addWidget(makeTip("Ctrl+F", "search", tips_));
-    tips1->addWidget(makeTip("Ctrl+E", "edit", tips_));
-    tips1->addStretch();
-    QHBoxLayout* tips2 = centredRow(18);
-    tips2->addWidget(makeTip("↑ ↓", "move", tips_));
-    tips2->addWidget(makeTip("Enter", "open", tips_));
-    tips2->addStretch();
-    tipsLayout->addLayout(tips1);
-    tipsLayout->addLayout(tips2);
+    // The keyboard tips wrap onto more lines in a narrow panel (a fixed row held it too wide).
+    auto* tipsBox = new FlowBox(content_, 14, true);
+    tips_ = tipsBox;
+    tipsBox->add(makeTip("Ctrl+N", "new item", tipsBox));
+    tipsBox->add(makeTip("Ctrl+F", "search", tipsBox));
+    tipsBox->add(makeTip("Ctrl+E", "edit", tipsBox));
+    tipsBox->add(makeTip("↑ ↓", "move", tipsBox));
+    tipsBox->add(makeTip("Enter", "open", tipsBox));
 
     auto* layout = new QVBoxLayout(content_);
-    layout->setContentsMargins(24, 16, 24, 24);
+    layout->setContentsMargins(16, 16, 16, 24);  // must fit the narrowest panel (no sideways scrolling)
     layout->setSpacing(0);
     layout->addStretch(1);
     layout->addWidget(shield, 0, Qt::AlignHCenter);

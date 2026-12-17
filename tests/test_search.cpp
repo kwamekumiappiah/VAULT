@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "check.h"
+#include "core/entry_filter.h"
 #include "core/entry_list.h"
 #include "core/search.h"
 
@@ -16,6 +17,8 @@ using vault::core::parse_search;
 using vault::core::search_entries;
 using vault::core::search_entry;
 using vault::core::SearchField;
+using vault::core::SearchQuery;
+using vault::core::SearchResult;
 
 namespace {
 
@@ -187,6 +190,46 @@ int main() {
         // The whole phrase at the start of the title beats the same words scattered.
         std::vector<Entry> phrase = {make(1, "Bank Demo Old"), make(2, "Demo Bank")};
         CHECK((ids(phrase, {}, "demo bank") == std::vector<std::int64_t>{2, 1}));
+    }
+
+    // --- Where to look: in: and found_in ---
+    {
+        Entry e = make(1, "Work Chat");
+        e.notes = "work laptop login";
+        e.subtitle = "Team messages";
+        const SearchQuery inNotes = parse_search("in:notes work");
+        CHECK(inNotes.words.size() == 1);
+        CHECK((inNotes.fields == std::vector<SearchField>{SearchField::Notes}));
+        CHECK(parse_search("in:desc in:note in:desc x").fields.size() == 2);       // no repeats
+        CHECK(parse_search("in:nowhere").words.size() == 1);                       // unknown: a word
+        CHECK(search_entry(e, inNotes, "").matched);
+        CHECK(search_entry(e, parse_search("in:notes chat"), "").matched == false);  // only in the title
+        CHECK(search_entry(e, parse_search("in:title in:notes laptop"), "").matched);
+        // Every field a word was found in, not only the best one.
+        const SearchResult all = search_entry(e, parse_search("work"), "Work");
+        CHECK((all.found_in == std::vector<SearchField>{SearchField::Title, SearchField::Category, SearchField::Notes}));
+        CHECK(all.best_field() == SearchField::Title);
+        // Restricted: found_in lists only the searched fields.
+        const SearchResult some = search_entry(e, parse_search("in:notes in:category work"), "Work");
+        CHECK((some.found_in == std::vector<SearchField>{SearchField::Category, SearchField::Notes}));
+
+        // Grouping: one group per field, an entry in each group it was found in.
+        std::vector<Entry> entries = {e, make(2, "Notes Only"), make(3, "Unrelated")};
+        entries[1].notes = "old work account";
+        const auto groups = vault::core::group_by_field(
+            search_entries(entries, {}, parse_search("in:title in:notes work")));
+        CHECK(groups.size() == 2);
+        CHECK(groups[0].field == SearchField::Title && groups[0].entries.size() == 1);
+        CHECK(groups[1].field == SearchField::Notes && groups[1].entries.size() == 2);  // Work Chat again
+        CHECK(std::string(vault::core::field_name(SearchField::Subtitle)) == "description");
+
+        // The list filter: chips (search_fields) add to typed in:.
+        vault::core::EntryFilter filter;
+        filter.query = "chat";
+        filter.search_fields = {SearchField::Notes};
+        CHECK(!vault::core::matches(e, filter));
+        filter.search_fields = {SearchField::Title};
+        CHECK(vault::core::matches(e, filter));
     }
 
     // --- Highlighting any text ---

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <QColor>
+#include <QMargins>
 #include <QRectF>
 #include <QString>
 
 class QPainter;
+class QScrollArea;
 class QPixmap;
 class QWidget;
 
@@ -32,6 +34,11 @@ void paintStar(QPainter& painter, const QRectF& rect, bool filled, const QColor&
 
 // A star as a pixmap `side` px square (for a button icon).
 QPixmap starPixmap(bool filled, const QColor& colour, int side, qreal devicePixelRatio);
+
+// Rounds what a scroll area shows: its contents are drawn only inside a rounded rectangle
+// (the visible area minus `inset`, corners of `radius`), so a card cut off at the top or
+// bottom edge still has rounded corners instead of pointed ones. Like the entry list's rows.
+void roundScrollCorners(QScrollArea* area, const QMargins& inset, qreal radius);
 
 // Cross-fade: covers `widget` with a picture of how it looks now and fades that picture
 // out, so whatever the widget shows next appears to fade in. Call it just before changing

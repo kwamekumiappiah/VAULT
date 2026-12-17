@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/entry.h"
+#include "core/search.h"
 
 namespace vault::core {
 
@@ -17,7 +18,12 @@ struct EntryFilter {
     bool without_password = false;            // true = only entries with no password stored
     bool without_website = false;             // true = only entries with no website
     std::vector<std::string> tags;            // empty = any; else the entry has at least one of them
+    std::vector<SearchField> search_fields;   // where `query` looks (the field chips); empty = everywhere
 };
+
+// The search to run for this filter: `query` read by parse_search, plus `search_fields`
+// (added to any in: typed in the query).
+[[nodiscard]] SearchQuery search_query(const EntryFilter& filter);
 
 // True if the entry should be listed for this filter. All set parts must match.
 // `query` is searched with core::search (see search.h and docs/search-design.md): title,

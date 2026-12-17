@@ -224,6 +224,21 @@ bool SearchQuery::empty() const {
            !without_password && !without_website && !without_category;
 }
 
+namespace {
+
+std::optional<SearchField> field_named(const std::u32string& name) {
+    if (name == U"title") return SearchField::Title;
+    if (name == U"description" || name == U"desc") return SearchField::Subtitle;
+    if (name == U"website" || name == U"site" || name == U"url" || name == U"web") return SearchField::Website;
+    if (name == U"username" || name == U"user") return SearchField::Username;
+    if (name == U"tags" || name == U"tag") return SearchField::Tags;
+    if (name == U"category" || name == U"cat") return SearchField::Category;
+    if (name == U"notes" || name == U"note") return SearchField::Notes;
+    return std::nullopt;
+}
+
+}  // namespace
+
 SearchQuery parse_search(const std::string& text) {
     SearchQuery query;
     std::size_t i = 0;
@@ -255,6 +270,11 @@ SearchQuery parse_search(const std::string& text) {
             query.categories.push_back(*longCategory);
         } else if (auto site = value_after(U"site:")) {
             query.sites.push_back(*site);
+        } else if (auto where = value_after(U"in:"); where && field_named(*where)) {
+            const SearchField field = *field_named(*where);
+            if (std::find(query.fields.begin(), query.fields.end(), field) == query.fields.end()) {
+                query.fields.push_back(field);
+            }
         } else if (folded == U"is:fav" || folded == U"is:favorite" || folded == U"is:favourite") {
             query.favorites_only = true;
         } else if (folded == U"no:password") {
@@ -281,6 +301,41 @@ SearchField SearchResult::best_field() const {
         best = std::min(best, h.field);
     }
     return best;
+}
+
+bool SearchQuery::searches(SearchField field) const {
+    return fields.empty() || std::find(fields.begin(), fields.end(), field) != fields.end();
+}
+
+const char* field_name(SearchField field) {
+    switch (field) {
+    case SearchField::Title:    return "title";
+    case SearchField::Subtitle: return "description";
+    case SearchField::Website:  return "website";
+    case SearchField::Username: return "username";
+    case SearchField::Tags:     return "tags";
+    case SearchField::Category: return "category";
+    case SearchField::Notes:    return "notes";
+    }
+    return "";
+}
+
+std::vector<SearchGroup> group_by_field(const std::vector<RankedEntry>& ranked) {
+    std::vector<SearchGroup> groups;
+    for (int f = static_cast<int>(SearchField::Title); f <= static_cast<int>(SearchField::Notes); ++f) {
+        SearchGroup group;
+        group.field = static_cast<SearchField>(f);
+        for (const RankedEntry& entry : ranked) {
+            const auto& in = entry.result.found_in;
+            if (std::find(in.begin(), in.end(), group.field) != in.end()) {
+                group.entries.push_back(entry);
+            }
+        }
+        if (!group.entries.empty()) {
+            groups.push_back(std::move(group));
+        }
+    }
+    return groups;
 }
 
 SearchResult search_entry(const Entry& entry, const SearchQuery& query, const std::string& category_name) {
@@ -341,7 +396,10 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
         SearchField bestField = SearchField::Title;
         std::vector<std::pair<std::size_t, std::size_t>> bestRanges;
         const auto consider = [&](SearchField field, const std::optional<WordMatch>& match) {
-            if (match) {
+            if (match && query.searches(field)) {
+                if (std::find(result.found_in.begin(), result.found_in.end(), field) == result.found_in.end()) {
+                    result.found_in.push_back(field);
+                }
                 const int s = word_score(field, match->kind);
                 if (!best || s < *best) {
                     best = s;
@@ -382,6 +440,7 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
     }
     result.matched = true;
     result.score = score;
+    std::sort(result.found_in.begin(), result.found_in.end());
     return result;
 }
 

@@ -20,6 +20,7 @@
 #include "core/text_rules.h"
 #include "ui/icons.h"
 #include "ui/motion.h"
+#include "ui/painting.h"
 #include "ui/palette.h"
 #include "ui/widgets/tag_input.h"
 
@@ -158,6 +159,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setWidget(form);
+    roundScrollCorners(scroll_, QMargins(18, 0, 18, 0), 10);  // the fields' corners, 18 px in
 
     // --- Footer ---
     auto* cancel = new QPushButton("Cancel", this);

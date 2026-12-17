@@ -16,6 +16,7 @@
 
 class QAction;
 class QFrame;
+class QHBoxLayout;
 class QButtonGroup;
 class QPropertyAnimation;
 class QTimer;
@@ -106,6 +107,10 @@ private slots:
     void rememberSearch();
     void showSearchHistory();
     void hideSearchHistory();
+    // The field chips under the search box: where the search looks.
+    void toggleSearchField(int chip);  // 0 = All fields, else a field
+    void showSearchScope(bool open);    // slides the chips row open or closed
+    void syncSearchChips();
     void onEntrySelectionChanged();  // the chosen (blue) row changed: show it in the detail
     void toggleFavorite(qlonglong entryId);
     void showRowMenu(qlonglong entryId, const QPoint& globalPos);
@@ -181,6 +186,10 @@ private:
     Sidebar* sidebar_ = nullptr;  // shown by AppWindow, beside the top bar (see app_window.cpp)
     QLineEdit* search_ = nullptr;
     QFrame* searchHistory_ = nullptr;  // floats under the search box
+    QWidget* searchScope_ = nullptr;   // the field chips row (open while searching)
+    QList<QPushButton*> scopeChips_;   // [0] = All fields, then one per field (core::SearchField order)
+    std::vector<core::SearchField> searchFields_;  // chosen fields; empty = all
+    class QVariantAnimation* scopeSlide_ = nullptr;
     QStringList recentSearches_;       // newest first, at most kRecentSearches
     QButtonGroup* listTabs_ = nullptr;
     struct ListTabParts {
@@ -226,6 +235,9 @@ private:
     std::int64_t editingId_ = 0;        // the item being edited; 0 = a new item
     std::int64_t editorAnchorId_ = 0;   // the row chosen when the editor opened (reselecting it is fine)
     QToolButton* newButton_ = nullptr;
+    QHBoxLayout* tabRowLayout_ = nullptr;     // the tabs' row (sort and + sit at its end ...)
+    QHBoxLayout* searchRowLayout_ = nullptr;  // ... or here beside the filter, when the card is narrow
+    bool toolsInSearchRow_ = false;
     EntryListModel* model_ = nullptr;
     QWidget* dashboard_ = nullptr;
     QWidget* clock_ = nullptr;         // date and time above the dashboard column

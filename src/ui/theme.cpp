@@ -317,6 +317,10 @@ QPushButton#historyClear:hover { color: @text-primary; }
 QPushButton#historyRow       { background: transparent; border: none; border-radius: 7px; text-align: left;
                                padding: 6px 8px; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QPushButton#historyRow:hover { background-color: @bg-elevated; }
+QPushButton#scopeChip        { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 13px;
+                               padding: 0 10px; color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#scopeChip:hover  { color: @text-primary; border-color: @border-default; }
+QPushButton#scopeChip:checked { background-color: @color-deep-blue; border-color: @color-blue; color: @text-primary; }
 QFrame#commandPalette        { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 QScrollArea#paletteScroll, QWidget#paletteRows { background: transparent; border: none; }
 QLabel#paletteHeading        { background: transparent; color: @text-muted; padding: 6px 10px 2px 10px;

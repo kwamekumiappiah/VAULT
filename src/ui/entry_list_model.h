@@ -33,6 +33,10 @@ public:
         TitleMarksRole,
         DomainMarksRole,   // in the DomainRole text
         FoundInRole,       // QString: "Found in notes" when the match is in a field the row doesn't show
+        // Grouped search (fields chosen): a section heading row, e.g. "In notes" with its count.
+        IsHeaderRole,      // bool
+        HeaderTextRole,    // QString: "In notes"
+        HeaderCountRole,   // int
     };
 
     explicit EntryListModel(QObject* parent = nullptr);
@@ -49,7 +53,13 @@ public:
     void setView(core::EntryFilter filter, core::ListTab tab, core::SortOrder sort);
     void clear();  // removes every entry (used on lock)
 
-    // The entry shown at `row`, or nullptr if there is none.
+    Qt::ItemFlags flags(const QModelIndex& index) const override;  // headings can't be chosen
+
+    // True while the list is split into "In title" / "In notes" ... sections (a search with
+    // fields chosen). An entry can then be listed more than once.
+    bool grouped() const { return grouped_; }
+
+    // The entry shown at `row`, or nullptr if there is none (or it is a heading).
     const core::Entry* entryAt(int row) const;
     // The row showing the entry with this id, or -1.
     int rowOf(std::int64_t id) const;
@@ -70,7 +80,10 @@ private:
     std::map<std::int64_t, CategoryLook> categories_;
     std::vector<core::Category> categoryList_;  // for searching by category name
     core::SearchQuery query_;                   // the search, read once per change of view
-    std::vector<std::size_t> visible_;  // positions in entries_, in display order
+    std::vector<std::size_t> visible_;  // positions in entries_, in display order (kHeading: a heading)
+    std::vector<core::SearchField> rowGroup_;  // grouped: each row's section (empty when not grouped)
+    std::vector<int> headingCount_;            // grouped: for heading rows, how many entries follow
+    bool grouped_ = false;
     core::EntryFilter filter_;
     core::ListTab tab_ = core::ListTab::All;
     core::SortOrder sort_ = core::SortOrder::NameAscending;

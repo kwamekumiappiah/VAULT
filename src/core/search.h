@@ -25,6 +25,8 @@ enum class MatchKind {
 // What was typed, split into words to find and filters:
 //   tag:work   cat:finance (or category:)   site:github   is:fav
 //   no:password   no:website   no:category
+//   in:title  in:description  in:website  in:username  in:tags  in:category  in:notes
+//   (where to look; several can be given)
 // Words and filter values ignore capitals and accents ("cafe" finds "Café"). A word with an
 // unknown "x:" prefix is searched as ordinary text.
 struct SearchQuery {
@@ -36,9 +38,14 @@ struct SearchQuery {
     bool without_password = false;
     bool without_website = false;
     bool without_category = false;
+    // in:title, in:notes, ...: search only these fields (empty = every field). The words must
+    // still all be found, but only in these fields.
+    std::vector<SearchField> fields;
 
     // Nothing to find and no filter: every entry matches, in the usual order.
     [[nodiscard]] bool empty() const;
+    // True if `field` is searched (no in: = all are).
+    [[nodiscard]] bool searches(SearchField field) const;
 };
 
 [[nodiscard]] SearchQuery parse_search(const std::string& text);
@@ -53,7 +60,9 @@ struct SearchHit {
 struct SearchResult {
     bool matched = false;
     int score = 0;  // lower = better
-    std::vector<SearchHit> hits;
+    std::vector<SearchHit> hits;  // the best place of each word, with its letters to mark
+    // Every field any word was found in (not only the best ones), most important first.
+    std::vector<SearchField> found_in;
 
     [[nodiscard]] const SearchHit* hit(SearchField field) const;  // nullptr if not found there
     // The most important field a word was found in (only meaningful when matched with words).
@@ -74,6 +83,19 @@ struct RankedEntry {
 [[nodiscard]] std::vector<RankedEntry> search_entries(const std::vector<Entry>& entries,
                                                       const std::vector<Category>& categories,
                                                       const SearchQuery& query);
+
+// Results split by where they were found: one group per searched field that holds a match,
+// most important field first; each group best match first. An entry is listed in every
+// group of a field it was found in, so it can appear more than once.
+struct SearchGroup {
+    SearchField field = SearchField::Title;
+    std::vector<RankedEntry> entries;
+};
+[[nodiscard]] std::vector<SearchGroup> group_by_field(const std::vector<RankedEntry>& ranked);
+
+// The name used for a field in in: and in labels: "title", "description", "website",
+// "username", "tags", "category", "notes".
+[[nodiscard]] const char* field_name(SearchField field);
 
 // The letters to mark in `text` for this search, as byte ranges [first, second), in order and
 // not overlapping. Each word marks its best match in the text (near misses mark the whole word).

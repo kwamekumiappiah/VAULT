@@ -41,3 +41,16 @@ anything extra and never touches the database. Locking clears everything.
 ## Search history
 The last few searches are kept **in memory only**, never written to disk, and wiped on lock:
 searches can themselves contain sensitive words.
+
+## Choosing where to search (S1 step 4)
+- Chips under the list's search box: **All fields** (default) or any of Title, Description,
+  Website, Username, Tags, Category, Notes. Typed `in:title`, `in:notes`, ... do the same (also
+  in the Ctrl+K palette). There is no Password chip: the password is never searched.
+- With fields chosen, the results are split into sections ("In title", "In notes", ...), most
+  important field first, each best match first. An item is listed in **every** section of a
+  field it was found in, so a match in the notes is never hidden behind a better one.
+- In All fields mode a row says every field it was found in that it doesn't show, e.g.
+  "Found in description, notes". Still only *where*, never the text found there.
+- The chips reset to All fields when the search is cleared and on lock. Grouped results can't
+  be rearranged (an item may be listed twice).
+

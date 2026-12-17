@@ -27,6 +27,7 @@ namespace {
 
 // Measured from docs/design/reference/vault-main.png (list card at 505 px wide).
 constexpr int kRowHeight = 72;      // a 64 px card plus 8 px between cards
+constexpr int kHeadingHeight = 34;  // a grouped search's section heading ("In notes  2")
 constexpr qreal kInsetX = 4;        // the card sits 4 px in from each side: room for the glow
 constexpr qreal kInsetY = 4;
 constexpr int kMonogram = 44;
@@ -181,6 +182,36 @@ EntryRowDelegate::Parts EntryRowDelegate::layoutFor(const QRect& rect, const QSt
 }
 
 void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const {
+    if (index.data(EntryListModel::IsHeaderRole).toBool()) {
+        // A section heading: "In notes" in sky blue, its count in a small badge, and a faint
+        // line to the right edge.
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        const QRectF area = QRectF(option.rect).adjusted(kInsetX + 8, 6, -kInsetX - 8, -2);
+        const QFont font = uiFont(type::kCaption);
+        const QFontMetrics metrics(font);
+        const QString text = index.data(EntryListModel::HeaderTextRole).toString();
+        painter->setFont(font);
+        painter->setPen(QColor(palette::kColorSky));
+        const qreal textWidth = metrics.horizontalAdvance(text);
+        painter->drawText(QRectF(area.left(), area.top(), textWidth + 1, area.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
+        const QString count = QString::number(index.data(EntryListModel::HeaderCountRole).toInt());
+        const qreal badgeWidth = metrics.horizontalAdvance(count) + 14;
+        const QRectF badge(area.left() + textWidth + 8, area.center().y() - 9, badgeWidth, 18);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(palette::kColorDeepBlue));
+        painter->drawRoundedRect(badge, 9, 9);
+        painter->setPen(QColor(palette::kColorSky));
+        painter->drawText(badge, Qt::AlignCenter, count);
+        QColor line(palette::kBorderDefault);
+        painter->setPen(QPen(line, 1));
+        const qreal y = area.center().y();
+        if (badge.right() + 10 < area.right()) {
+            painter->drawLine(QPointF(badge.right() + 10, y), QPointF(area.right(), y));
+        }
+        painter->restore();
+        return;
+    }
     const QString title = index.data(EntryListModel::TitleRole).toString();
     const QString domain = index.data(EntryListModel::DomainRole).toString();
     const QString chipText = index.data(EntryListModel::CategoryNameRole).toString();
@@ -502,10 +533,10 @@ void EntryRowDelegate::showRemoved(const QPixmap& picture, const QPoint& at, con
     vanish_->start();
 }
 
-QSize EntryRowDelegate::sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const {
+QSize EntryRowDelegate::sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const {
     // No width of its own: the list stretches every row to its visible width. (Asking for the
     // old width made rows wider than the list after the scrollbar appeared, so it scrolled sideways.)
-    return {0, kRowHeight};
+    return {0, index.data(EntryListModel::IsHeaderRole).toBool() ? kHeadingHeight : kRowHeight};
 }
 
 bool EntryRowDelegate::editorEvent(QEvent* event, QAbstractItemModel*, const QStyleOptionViewItem& option,
@@ -513,6 +544,9 @@ bool EntryRowDelegate::editorEvent(QEvent* event, QAbstractItemModel*, const QSt
     const auto type = event->type();
     if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease && type != QEvent::MouseButtonDblClick) {
         return false;
+    }
+    if (index.data(EntryListModel::IsHeaderRole).toBool()) {
+        return true;  // headings have no buttons, and can't be chosen
     }
     const auto* mouse = static_cast<QMouseEvent*>(event);
     if (mouse->button() != Qt::LeftButton) {
@@ -547,6 +581,9 @@ bool EntryRowDelegate::editorEvent(QEvent* event, QAbstractItemModel*, const QSt
 
 bool EntryRowDelegate::helpEvent(QHelpEvent* event, QAbstractItemView* view, const QStyleOptionViewItem& option,
                                  const QModelIndex& index) {
+    if (event->type() == QEvent::ToolTip && index.isValid() && index.data(EntryListModel::IsHeaderRole).toBool()) {
+        return true;  // no tooltip on a heading
+    }
     if (event->type() == QEvent::ToolTip && index.isValid()) {
         const QString chip = index.data(EntryListModel::CategoryNameRole).toString();
         const Parts parts = layoutFor(option.rect, chip, uiFont(type::kNav));

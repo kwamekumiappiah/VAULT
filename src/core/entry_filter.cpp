@@ -6,6 +6,16 @@
 
 namespace vault::core {
 
+SearchQuery search_query(const EntryFilter& filter) {
+    SearchQuery query = parse_search(filter.query);
+    for (SearchField field : filter.search_fields) {
+        if (std::find(query.fields.begin(), query.fields.end(), field) == query.fields.end()) {
+            query.fields.push_back(field);
+        }
+    }
+    return query;
+}
+
 
 bool matches(const Entry& entry, const EntryFilter& filter, const std::string& category_name) {
     if (filter.favorites_only && !entry.favorite) {
@@ -34,7 +44,7 @@ bool matches(const Entry& entry, const EntryFilter& filter, const std::string& c
     if (filter.query.empty()) {
         return true;
     }
-    return search_entry(entry, parse_search(filter.query), category_name).matched;
+    return search_entry(entry, search_query(filter), category_name).matched;
 }
 
 }  // namespace vault::core
