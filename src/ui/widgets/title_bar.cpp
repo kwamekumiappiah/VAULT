@@ -39,6 +39,10 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
 
     search_ = new QLineEdit(this);
     search_->setObjectName("globalSearch");
+    // Only a click or Ctrl+K puts the cursor here. Without this, when the control holding the focus
+    // disappears (a button that hides, a preset tile being redrawn), Qt hands the focus on to the
+    // next control in line, which was often this box. Tab skips it too (Ctrl+K is its key).
+    search_->setFocusPolicy(Qt::ClickFocus);
     search_->setPlaceholderText("Search or jump to...   (Ctrl+K)");
     search_->setClearButtonEnabled(true);
     search_->addAction(icon("search", QColor(palette::kTextMuted), kIconSize), QLineEdit::LeadingPosition);

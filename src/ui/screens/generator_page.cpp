@@ -1957,6 +1957,12 @@ QString GeneratorPage::actionOfCurrent() const {
 }
 
 void GeneratorPage::refreshHistory() {
+    // The rows are rebuilt: if one of their buttons (e.g. the eye just clicked) has the focus,
+    // keep the focus on this page instead of letting Qt hand it to some other control.
+    QWidget* focused = QApplication::focusWidget();
+    if (focused != nullptr && historyCard_->isAncestorOf(focused)) {
+        setFocus(Qt::OtherFocusReason);
+    }
     while (historyRows_->count() > 1) {  // the rows, not the stretch at the end
         QLayoutItem* item = historyRows_->takeAt(0);
         if (QWidget* widget = item->widget()) {
