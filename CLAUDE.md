@@ -2,7 +2,7 @@
 
 Local-first Windows password manager in C++17.
 Planned stack: Qt 6 Widgets, SQLite, libsodium (Argon2id + XChaCha20-Poly1305).
-Current state: Redesign R2 + L1 + C1 + C2 + R3 + L2 + C3 + M8 + W1 (add, edit and delete items with a countdown and Undo, tags with suggestions; welcome panel when nothing is chosen; safer category deletion; glass panels over a lit background, banner; floating sidebar card: favorites, user-managed and reorderable categories with counts, status card;
+Current state: Redesign R2 + L1 + C1 + C2 + R3 + L2 + C3 + M8 + W1 + S1 (search: ranked, typo-tolerant, field chips, Ctrl+K palette; add, edit and delete items with a countdown and Undo, tags with suggestions; welcome panel when nothing is chosen; safer category deletion; glass panels over a lit background, banner; floating sidebar card: favorites, user-managed and reorderable categories with counts, status card;
 list + detail with tabs, sort, filter, row cards, field cards and rearrangeable items ("My order");
 M7 features on TEMPORARY demo data; Unlock is still a TEMPORARY placeholder). Roadmap: `docs/roadmap.md`.
 Dependencies: Qt 6 (Widgets, Svg), libsodium, SQLite; Lucide icons 1.92.0 (ISC) in `resources/icons/`;
