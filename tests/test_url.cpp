@@ -3,6 +3,9 @@
 
 using vault::core::display_domain;
 using vault::core::is_openable_web_url;
+using vault::core::has_real_host;
+using vault::core::host_problem;
+using vault::core::HostProblem;
 
 int main() {
     // Typical URLs.
@@ -47,6 +50,24 @@ int main() {
     CHECK(!is_openable_web_url("https://example.com/a b"));         // a space
     CHECK(!is_openable_web_url("https://example.com/\nx"));         // a control character
     CHECK(!is_openable_web_url(""));
+
+    // Why a host is refused (the editor shows the matching message).
+    const std::string part63(63, 'a');
+    const std::string part64(64, 'a');
+    CHECK(host_problem("https://" + part63 + ".com") == HostProblem::None);
+    CHECK(host_problem("https://" + part64 + ".com") == HostProblem::PartTooLong);  // the internet's 63 limit
+    CHECK(host_problem("https://mail." + part64 + ".gh") == HostProblem::PartTooLong);
+    CHECK(host_problem("https://hello") == HostProblem::NoEnding);
+    CHECK(host_problem("https://example..com") == HostProblem::EmptyPart);
+    CHECK(host_problem("https://example.") == HostProblem::EmptyPart);
+    CHECK(host_problem("https://ex_ample.com") == HostProblem::BadCharacter);
+    CHECK(host_problem("https://-example.com") == HostProblem::DashAtEdge);
+    CHECK(host_problem("https://example.c") == HostProblem::BadEnding);
+    CHECK(host_problem("https://example.123") == HostProblem::BadEnding);
+    CHECK(host_problem("https://192.168.1.1") == HostProblem::None);
+    CHECK(host_problem("https://localhost") == HostProblem::None);
+    CHECK(has_real_host("https://" + part63 + ".com"));
+    CHECK(!has_real_host("https://" + part64 + ".com"));
 
     return vault::test::result();
 }

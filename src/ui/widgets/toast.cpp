@@ -1,6 +1,7 @@
 #include "ui/widgets/toast.h"
 
 #include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPropertyAnimation>
@@ -22,6 +23,7 @@ Toast::Toast(QWidget* parent) : QFrame(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents);  // clicks go to whatever is underneath
 
     label_ = new QLabel(this);
+    label_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);  // the pill's width decides
     bar_ = new CountdownBar(this);
     action_ = new QPushButton(this);
     action_->setObjectName("toastAction");
@@ -54,7 +56,7 @@ Toast::Toast(QWidget* parent) : QFrame(parent) {
 void Toast::showMessage(const QString& text, int durationMs) {
     setActionMode(false);
     label_->setAlignment(Qt::AlignCenter);  // a plain message sits in the middle of the pill
-    label_->setText(text);
+    setLabelText(text);
     barAnimation_->stop();
     bar_->hide();
     hideTimer_.start(durationMs);
@@ -77,14 +79,14 @@ void Toast::startCountdown(int remainingMs, int totalMs) {
 }
 
 void Toast::setCountdownText(const QString& text) {
-    label_->setText(text);
+    setLabelText(text);
 }
 
 void Toast::showAction(const QString& text, const QString& actionText, int durationMs) {
     setActionMode(true);
     action_->setText(actionText);
     label_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    label_->setText(text);
+    setLabelText(text);
     barAnimation_->stop();
     barAnimation_->setStartValue(qreal(1));
     barAnimation_->setEndValue(qreal(0));
@@ -99,6 +101,7 @@ void Toast::dismiss() {
     hideTimer_.stop();
     barAnimation_->stop();
     label_->clear();
+    fullText_.clear();
     setActionMode(false);
     hide();
 }
@@ -135,6 +138,40 @@ void Toast::reposition() {
     const int width = std::min(kMaxWidth, area->width() - 2 * kSideMargin);
     const int height = sizeHint().height();
     setGeometry((area->width() - width) / 2, area->height() - height - kBottomMargin, width, height);
+    layout()->activate();  // the label gets its share of the new width now
+    fitText();
+}
+
+void Toast::setLabelText(const QString& text) {
+    fullText_ = text;
+    fitText();
+}
+
+void Toast::fitText() {
+    const int room = label_->contentsRect().width();
+    const QFontMetrics metrics(label_->font());
+    if (room <= 0 || metrics.horizontalAdvance(fullText_) <= room) {
+        label_->setText(fullText_);
+        return;
+    }
+    // The name: between the first opening quote and the last closing one.
+    int open = fullText_.indexOf(QChar(0x201C));
+    int close = fullText_.lastIndexOf(QChar(0x201D));
+    if (open < 0 || close <= open) {
+        open = fullText_.indexOf('"');
+        close = fullText_.lastIndexOf('"');
+    }
+    if (open >= 0 && close > open + 1) {
+        const QString before = fullText_.left(open + 1);
+        const QString name = fullText_.mid(open + 1, close - open - 1);
+        const QString after = fullText_.mid(close);
+        const int nameRoom = room - metrics.horizontalAdvance(before + after);
+        if (nameRoom >= metrics.horizontalAdvance(QString("Www") + QChar(0x2026))) {
+            label_->setText(before + metrics.elidedText(name, Qt::ElideRight, nameRoom) + after);
+            return;
+        }
+    }
+    label_->setText(metrics.elidedText(fullText_, Qt::ElideRight, room));
 }
 
 }  // namespace vault::ui

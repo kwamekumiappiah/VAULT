@@ -11,6 +11,8 @@
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QPlainTextEdit>
+#include <QTextDocument>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStyle>
@@ -24,6 +26,7 @@
 #include "ui/icons.h"
 #include "ui/motion.h"
 #include "ui/painting.h"
+#include "ui/widgets/overlay_scroll_bar.h"
 #include "ui/palette.h"
 #include "ui/widgets/countdown_bar.h"
 #include "ui/widgets/detail_welcome.h"
@@ -87,11 +90,10 @@ FieldCard makeFieldCard(const char* iconName, const QString& caption, QWidget* p
 }
 
 // A value that may be long: it takes the room it gets and never widens the panel.
-QLabel* makeValue(QWidget* parent, const char* objectName = "fieldValue") {
-    auto* label = new QLabel(parent);
+// One line; a value too long for the card ends in "..." (hover for the whole of it).
+ElidedLabel* makeValue(QWidget* parent, const char* objectName = "fieldValue") {
+    auto* label = new ElidedLabel(QString(), parent);
     label->setObjectName(objectName);
-    label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
 }
 
@@ -186,9 +188,8 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     title_ = new QLabel(header);
     title_->setObjectName("detailTitle");
     title_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    subtitle_ = new QLabel(header);
+    subtitle_ = new ElidedLabel(QString(), header);
     subtitle_->setObjectName("detailSubtitle");
-    subtitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     auto* names = new QVBoxLayout;
     names->setSpacing(2);
     names->addStretch();
@@ -285,8 +286,9 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     user.buttons->addWidget(copyUsername_);
 
     FieldCard pass = makeFieldCard("lock", "Password", detailsPage);
-    password_ = makeValue(pass.frame, "passwordValue");  // monospace font
-    password_->setTextInteractionFlags(Qt::NoTextInteraction);  // copy only via the Copy button
+    ElidedLabel* passwordValue = makeValue(pass.frame, "passwordValue");  // monospace font
+    passwordValue->setShowsFullTextTip(false);  // a long revealed password is never put in a tooltip
+    password_ = passwordValue;  // copy only via the Copy button
     pass.values->addWidget(password_);
     revealBar_ = new CountdownBar(pass.frame);
     revealBar_->setFixedSize(60, 4);
@@ -374,13 +376,22 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     auto* notesLayout = new QVBoxLayout(notesPage);
     notesLayout->setContentsMargins(0, 2, 4, 2);
     FieldCard noteCard = makeFieldCard("sticky-note", "Notes", notesPage);
-    notes_ = new QLabel(noteCard.frame);
-    notes_->setObjectName("fieldValue");
-    notes_->setWordWrap(true);
-    notes_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    noteCard.values->addWidget(notes_);
-    notesLayout->addWidget(noteCard.frame);
-    notesLayout->addStretch();
+    notes_ = new QPlainTextEdit(noteCard.frame);
+    notes_->setObjectName("noteView");
+    notes_->setReadOnly(true);  // can still be selected and copied
+    notes_->setUndoRedoEnabled(false);
+    notes_->setFrameShape(QFrame::NoFrame);
+    notes_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    notes_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);  // a very long word wraps too
+    notes_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    notes_->setPlaceholderText("No notes for this credential.");
+    notes_->document()->setDocumentMargin(0);  // lines up with the "Notes" caption above
+    notes_->setTabChangesFocus(true);
+    new OverlayScrollBar(notes_, noteCard.frame);  // the thin bar that fades in, as in the other lists
+    noteCard.values->addWidget(notes_, 1);
+    notesLayout->addWidget(noteCard.frame, 1);  // the card fills the page; long notes scroll inside it
+    auto* noteRow = static_cast<QHBoxLayout*>(noteCard.frame->layout());
+    noteRow->setAlignment(noteRow->itemAt(0)->widget(), Qt::AlignTop);  // the icon beside "Notes", not halfway down
 
     pages_ = new QStackedWidget(content_);
     pages_->addWidget(detailsScroll);
@@ -493,10 +504,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     createdAt_->setText(formatTime(entry.created_at));
     updatedAt_->setText(formatTime(entry.updated_at));
     usedAt_->setText(formatTime(entry.last_used_at));
-    notes_->setText(entry.notes.empty() ? QString("No notes for this credential.") : QString::fromStdString(entry.notes));
-    notes_->setProperty("empty", entry.notes.empty());
-    notes_->style()->unpolish(notes_);
-    notes_->style()->polish(notes_);
+    notes_->setPlainText(QString::fromStdString(entry.notes));  // empty: the placeholder says so
     footer_->setDates(formatTime(entry.created_at), formatTime(entry.updated_at));
 
     stack_->setCurrentWidget(content_);
@@ -571,6 +579,11 @@ void EntryDetail::fitTitle() {
     const QString shown = metrics.elidedText(fullTitle_, Qt::ElideRight, room);
     title_->setText(shown);
     title_->setToolTip(shown == fullTitle_ ? QString() : fullTitle_);
+}
+
+void EntryDetail::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    QTimer::singleShot(0, this, [this] { fitTitle(); });  // while hidden, the header had no real width
 }
 
 void EntryDetail::resizeEvent(QResizeEvent* event) {

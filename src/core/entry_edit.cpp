@@ -89,6 +89,15 @@ EntryProblem validate_entry(const EntryDraft& draft) {
     if (utf8_length(draft.notes) > kMaxNotesLength) {
         return EntryProblem::NotesTooLong;
     }
+    if (utf8_length(trim(draft.username)) > kMaxUsernameLength) {
+        return EntryProblem::UsernameTooLong;
+    }
+    if (utf8_length(draft.password) > kMaxStoredPasswordLength) {  // spaces count: they can be part of it
+        return EntryProblem::PasswordTooLong;
+    }
+    if (utf8_length(trim(draft.url)) > kMaxWebsiteLength) {
+        return EntryProblem::WebsiteTooLong;
+    }
     const std::string url = normalize_website(draft.url);
     if (!url.empty() && (!is_openable_web_url(url) || !has_real_host(url))) {
         return EntryProblem::BadWebsite;

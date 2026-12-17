@@ -135,6 +135,7 @@ private:
     QLabel* titleMessage_ = nullptr;
     QLabel* subtitleMessage_ = nullptr;
     QLabel* urlMessage_ = nullptr;
+    QLabel* usernameMessage_ = nullptr;
     QLabel* tagsMessage_ = nullptr;
     QPushButton* saveButton_ = nullptr;
 };

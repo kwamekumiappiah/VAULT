@@ -15,6 +15,8 @@ public:
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     }
     QSize minimumSizeHint() const override { return QSize(24, QLabel::minimumSizeHint().height()); }
+    // Off for secrets (a revealed password): shortened with "...", but never shown in a tooltip.
+    void setShowsFullTextTip(bool shows) { showsTip_ = shows; }
 
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -23,11 +25,12 @@ protected:
         painter.setFont(font());
         const QString shown = fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width());
         painter.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter, shown);
-        tipOn_->setToolTip(shown == text() ? QString() : text());
+        tipOn_->setToolTip(shown == text() || !showsTip_ ? QString() : text());
     }
 
 private:
     QWidget* tipOn_;
+    bool showsTip_ = true;
 };
 
 }  // namespace vault::ui

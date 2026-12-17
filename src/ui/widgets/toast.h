@@ -45,12 +45,17 @@ private:
     void showFloating();
     void reposition();
     void setActionMode(bool on);  // the button shows and the pill takes clicks only with an action
+    void setLabelText(const QString& text);
+    // Fits the text into the pill: a long name in quotes is shortened ("Saved changes to "Very lo..."")
+    // so the rest of the sentence stays whole; any other long text ends in "...".
+    void fitText();
 
     QLabel* label_ = nullptr;
     QPushButton* action_ = nullptr;
     CountdownBar* bar_ = nullptr;
     QPropertyAnimation* barAnimation_ = nullptr;  // drains the bar smoothly during a countdown
     QTimer hideTimer_;
+    QString fullText_;  // the message before fitting
 };
 
 }  // namespace vault::ui

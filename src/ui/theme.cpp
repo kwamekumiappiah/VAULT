@@ -324,6 +324,8 @@ QComboBox#editorCombo QAbstractItemView { background-color: @bg-panel; border: 1
 QPlainTextEdit#editorNotes   { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
                                padding: 6px 8px; color: @text-primary; font-size: @size-body; }
 QPlainTextEdit#editorNotes:focus { border-color: @color-cyan; }
+QPlainTextEdit#noteView      { background: transparent; border: none; padding: 0; color: @text-primary;
+                               font-size: @size-body; font-weight: @weight-body; }
 QFrame#tagInput              { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px; }
 QFrame#tagInput[focused="true"] { border-color: @color-cyan; }
 QFrame#tagInput[invalid="true"], QLineEdit[invalid="true"], QLineEdit[invalid="true"]:focus { border-color: @danger; }

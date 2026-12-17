@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 
 namespace vault::core {
@@ -25,5 +26,18 @@ namespace vault::core {
 // - an IPv4 address of four numbers 0-255 ("192.168.1.1", e.g. a router's login page).
 // "https://hello", "https://.com" and "https://example." are refused.
 [[nodiscard]] bool has_real_host(const std::string& url);
+
+// Why has_real_host() refuses a URL, so the editor can say exactly what to fix.
+enum class HostProblem {
+    None,
+    NoEnding,      // one word, no dot: "hello"
+    EmptyPart,     // two dots in a row, or a dot at the start or end: "example..com", "example."
+    PartTooLong,   // a part between dots is longer than 63 characters (the internet's own limit)
+    BadCharacter,  // something other than letters, digits or '-' in a part: "exa mple.com", "ex_ample.com"
+    DashAtEdge,    // a part starts or ends with '-': "-example.com"
+    BadEnding,     // the last part isn't 2 or more letters: "example.c", "example.123"
+};
+inline constexpr std::size_t kMaxHostPartLength = 63;
+[[nodiscard]] HostProblem host_problem(const std::string& url);
 
 }  // namespace vault::core

@@ -42,6 +42,32 @@ namespace vault::ui {
 
 namespace {
 
+// What to fix in a website address, in plain words (empty: it's fine).
+QString websiteHint(const std::string& typed) {
+    const std::string url = core::normalize_website(typed);
+    if (!core::is_openable_web_url(url)) {
+        return "Remove spaces, and start with https:// or just the address, e.g. github.com.";
+    }
+    switch (core::host_problem(url)) {
+    case core::HostProblem::None:
+        return {};
+    case core::HostProblem::NoEnding:
+        return "Add the ending, e.g. .com or .org.";
+    case core::HostProblem::EmptyPart:
+        return "Remove the extra dot (two dots in a row, or a dot at the start or end).";
+    case core::HostProblem::PartTooLong:
+        return QString("Each part between the dots can have at most %1 characters (an internet rule).")
+            .arg(core::kMaxHostPartLength);
+    case core::HostProblem::BadCharacter:
+        return "Use only letters, numbers and - in the address name (no spaces, _ or other symbols).";
+    case core::HostProblem::DashAtEdge:
+        return "A part of the address can't start or end with -.";
+    case core::HostProblem::BadEnding:
+        return "The ending must be 2 or more letters, e.g. .com or .gh.";
+    }
+    return {};
+}
+
 constexpr qreal kMaskSpacing = 4.0;  // px between the dots of a hidden password
 
 constexpr int kFieldHeight = 40;
@@ -150,11 +176,14 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     form->setObjectName("editorForm");
 
     url_ = makeLine("e.g. github.com", form);
+    url_->setMaxLength(static_cast<int>(core::kMaxWebsiteLength) + 16);  // room to see "too long"
     urlMessage_ = makeMessage(form);
     urlTimer_ = new QTimer(this);
     urlTimer_->setSingleShot(true);
     urlTimer_->setInterval(400);  // checked once typing pauses, so it doesn't flicker
     username_ = makeLine("Optional", form);
+    username_->setMaxLength(static_cast<int>(core::kMaxUsernameLength) + 16);
+    usernameMessage_ = makeMessage(form);
     usernameModel_ = new QStringListModel(this);
     auto* completer = new QCompleter(usernameModel_, this);
     completer->setCaseSensitivity(Qt::CaseInsensitive);
@@ -166,6 +195,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
 
     password_ = makeLine("Optional", form);
     password_->setObjectName("passwordEdit");
+    password_->setMaxLength(static_cast<int>(core::kMaxStoredPasswordLength) + 16);
     password_->setEchoMode(QLineEdit::Password);  // masked; Windows won't copy out of it either
     showPassword_ = new QToolButton(form);
     showPassword_->setObjectName("fieldButton");
@@ -255,14 +285,17 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     notes_ = new QPlainTextEdit(form);
     notes_->setObjectName("editorNotes");
     notes_->setPlaceholderText("Optional");
-    notes_->setFixedHeight(110);
+    notes_->setMinimumHeight(110);  // and taller to fill the space left under it
+    notes_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);  // a very long word wraps too
     notes_->setTabChangesFocus(true);
     notesCounter_ = new QLabel(form);
     notesCounter_->setObjectName("editorCounter");
     notesCounter_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     auto* formLayout = new QVBoxLayout(form);
-    formLayout->setContentsMargins(18, 6, 18, 160);  // room below for the tag suggestions
+    // The tag suggestions (at most 148 px) open over the Notes box below the tags, so no extra room
+    // is needed under Notes.
+    formLayout->setContentsMargins(18, 6, 18, 18);
     formLayout->setSpacing(6);
     formLayout->addWidget(makeCaption("Title", form));
     formLayout->addWidget(title_);
@@ -275,7 +308,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addWidget(urlMessage_);
     formLayout->addWidget(makeCaption("Username", form));
     formLayout->addWidget(username_);
-    formLayout->addSpacing(kMessageHeight);
+    formLayout->addWidget(usernameMessage_);
     formLayout->addWidget(makeCaption("Password", form));
     formLayout->addLayout(passwordRow);
     formLayout->addSpacing(4);
@@ -294,8 +327,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     notesRow->addWidget(makeCaption("Notes", form), 1);
     notesRow->addWidget(notesCounter_);
     formLayout->addLayout(notesRow);
-    formLayout->addWidget(notes_);
-    formLayout->addStretch();
+    formLayout->addWidget(notes_, 1);
 
     // Tab goes through the fields in the order they are shown.
     setTabOrder(title_, subtitle_);
@@ -376,9 +408,18 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     connect(subtitle_, &QLineEdit::textEdited, this,
             [this] { checkLength(subtitle_, subtitleMessage_, core::kMaxSubtitleLength); });
     connect(url_, &QLineEdit::textEdited, this, [this] {
+        const std::size_t length = core::utf8_length(core::trim(url_->text().toStdString()));
+        if (length > core::kMaxWebsiteLength) {  // too long: say so at once (no address check then)
+            urlTimer_->stop();
+            setUrlState("error", QString("Use %1 characters or fewer (%2 now).").arg(core::kMaxWebsiteLength).arg(length));
+            setInvalid(url_, true);
+            return;
+        }
         setUrlState(QString(), {});  // checked again once typing pauses
         setInvalid(url_, false);
     });
+    connect(username_, &QLineEdit::textEdited, this,
+            [this] { checkLength(username_, usernameMessage_, core::kMaxUsernameLength); });
     connect(category_, qOverload<int>(&QComboBox::activated), this, &EntryEditor::markDirty);
     connect(notes_, &QPlainTextEdit::textChanged, this, &EntryEditor::markDirty);
     connect(password_, &QLineEdit::textEdited, this, [this] {
@@ -432,7 +473,7 @@ void EntryEditor::start(Mode mode, const QString& heading, const core::EntryDraf
     const int index = draft.category_id ? category_->findData(QVariant::fromValue<qlonglong>(*draft.category_id)) : 0;
     category_->setCurrentIndex(std::max(0, index));
 
-    for (QLabel* message : {titleMessage_, subtitleMessage_, urlMessage_, tagsMessage_}) {
+    for (QLabel* message : {titleMessage_, subtitleMessage_, urlMessage_, usernameMessage_, tagsMessage_}) {
         setFieldMessage(message, {});
     }
     for (QWidget* field : {static_cast<QWidget*>(title_), static_cast<QWidget*>(subtitle_), static_cast<QWidget*>(url_),
@@ -520,12 +561,34 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
         subtitle_->setFocus();
         shake(subtitle_);
         return;
-    case core::EntryProblem::BadWebsite:
-        setUrlState("error", "Use a full web address, e.g. github.com or https://github.com.");
+    case core::EntryProblem::BadWebsite: {
+        const QString hint = websiteHint(url_->text().toStdString());
+        setUrlState("error", hint.isEmpty() ? QString("Use a full web address, e.g. github.com.") : hint);
+    }
         setInvalid(url_, true);
         scroll_->ensureWidgetVisible(url_);
         url_->setFocus();
         shake(url_);
+        return;
+    case core::EntryProblem::UsernameTooLong:
+        checkLength(username_, usernameMessage_, core::kMaxUsernameLength);
+        scroll_->ensureWidgetVisible(username_);
+        username_->setFocus();
+        shake(username_);
+        return;
+    case core::EntryProblem::WebsiteTooLong:
+        setUrlState("error", QString("Use %1 characters or fewer.").arg(core::kMaxWebsiteLength));
+        setInvalid(url_, true);
+        scroll_->ensureWidgetVisible(url_);
+        url_->setFocus();
+        shake(url_);
+        return;
+    case core::EntryProblem::PasswordTooLong:
+        updatePasswordNote();
+        setInvalid(password_, true);
+        scroll_->ensureWidgetVisible(password_);
+        password_->setFocus();
+        shake(password_);
         return;
     case core::EntryProblem::NotesTooLong:
         setInvalid(notes_, true);
@@ -565,7 +628,7 @@ void EntryEditor::clearAll() {
     urlTimer_->stop();
     setUrlState(QString(), {});
     unsavedDot_->hide();
-    for (QLabel* message : {titleMessage_, subtitleMessage_, urlMessage_, tagsMessage_}) {
+    for (QLabel* message : {titleMessage_, subtitleMessage_, urlMessage_, usernameMessage_, tagsMessage_}) {
         setFieldMessage(message, {});
     }
     for (QWidget* field : {static_cast<QWidget*>(title_), static_cast<QWidget*>(subtitle_), static_cast<QWidget*>(url_)}) {
@@ -676,7 +739,13 @@ void EntryEditor::updatePasswordNote() {
     }
     QString note;
     bool warning = false;
-    if (changed) {
+    std::string typed = password_->text().toStdString();
+    const std::size_t length = core::utf8_length(typed);  // characters, like the core's rule
+    core::wipe_secret(typed);
+    if (length > core::kMaxStoredPasswordLength) {
+        note = QString("Use %1 characters or fewer (%2 now).").arg(core::kMaxStoredPasswordLength).arg(length);
+        warning = true;
+    } else if (changed) {
         note = generated_ ? "New password from the generator. Change it on the website too, then save."
                           : "You're changing this password. Update it on the website too.";
         warning = true;
@@ -695,12 +764,8 @@ void EntryEditor::checkWebsite() {
         setUrlState(QString(), {});
         return;
     }
-    const std::string url = core::normalize_website(typed);
-    if (core::is_openable_web_url(url) && core::has_real_host(url)) {
-        setUrlState(QString(), {});  // a good address needs no message
-    } else {
-        setUrlState("hint", "Add the ending, e.g. .com or .org, or use https://");
-    }
+    const QString hint = websiteHint(typed);
+    setUrlState(hint.isEmpty() ? QString() : QString("hint"), hint);  // a good address needs no message
 }
 
 void EntryEditor::setUrlState(const QString& state, const QString& message) {

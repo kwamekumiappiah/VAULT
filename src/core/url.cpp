@@ -74,9 +74,13 @@ bool is_letter(unsigned char c) {
 }  // namespace
 
 bool has_real_host(const std::string& url) {
+    return host_problem(url) == HostProblem::None;
+}
+
+HostProblem host_problem(const std::string& url) {
     const std::string host = display_domain(url);  // lower case, without "www."
     if (host == "localhost" || is_ipv4(host)) {
-        return true;
+        return HostProblem::None;
     }
     std::vector<std::string> labels;
     std::size_t start = 0;
@@ -89,29 +93,39 @@ bool has_real_host(const std::string& url) {
         start = dot + 1;
     }
     if (labels.size() < 2) {
-        return false;  // a single word, e.g. "hello"
+        return HostProblem::NoEnding;  // a single word, e.g. "hello"
     }
     for (const std::string& label : labels) {
-        if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-') {
-            return false;
+        if (label.empty()) {
+            return HostProblem::EmptyPart;
         }
+    }
+    for (const std::string& label : labels) {
         for (const char c : label) {
             const auto u = static_cast<unsigned char>(c);
             if (!is_letter(u) && !std::isdigit(u) && c != '-') {
-                return false;
+                return HostProblem::BadCharacter;
             }
+        }
+    }
+    for (const std::string& label : labels) {
+        if (label.size() > kMaxHostPartLength) {
+            return HostProblem::PartTooLong;
+        }
+        if (label.front() == '-' || label.back() == '-') {
+            return HostProblem::DashAtEdge;
         }
     }
     const std::string& ending = labels.back();  // ".com", ".uk", ...
     if (ending.size() < 2) {
-        return false;
+        return HostProblem::BadEnding;
     }
     for (const char c : ending) {
         if (!is_letter(static_cast<unsigned char>(c))) {
-            return false;
+            return HostProblem::BadEnding;
         }
     }
-    return true;
+    return HostProblem::None;
 }
 
 bool is_openable_web_url(const std::string& url) {

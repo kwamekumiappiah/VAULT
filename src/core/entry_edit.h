@@ -19,6 +19,9 @@ inline constexpr std::size_t kMaxSubtitleLength = 45;  // the description: it mu
 inline constexpr std::size_t kMaxTagLength = 24;    // characters
 inline constexpr std::size_t kMaxTags = 10;         // per item
 inline constexpr std::size_t kMaxNotesLength = 2000;  // characters
+inline constexpr std::size_t kMaxUsernameLength = 254;        // the longest valid email address
+inline constexpr std::size_t kMaxWebsiteLength = 512;         // room for long sign-in addresses
+inline constexpr std::size_t kMaxStoredPasswordLength = 256;  // no site accepts more; stops a pasted paragraph
 
 // The fields the editor can change.
 struct EntryDraft {
@@ -41,6 +44,9 @@ enum class EntryProblem {
     TitleNoLetters,  // only symbols or emoji
     SubtitleTooLong, // the description is longer than kMaxSubtitleLength characters
     NotesTooLong,    // the notes are longer than kMaxNotesLength characters
+    UsernameTooLong, // more than kMaxUsernameLength characters
+    WebsiteTooLong,  // more than kMaxWebsiteLength characters
+    PasswordTooLong, // more than kMaxStoredPasswordLength characters
     BadWebsite,      // not empty, and not an http(s) address with a real host (see has_real_host)
     TooManyTags,     // more than kMaxTags
 };

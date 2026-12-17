@@ -11,6 +11,7 @@ class QButtonGroup;
 class QFrame;
 class QHBoxLayout;
 class QLabel;
+class QPlainTextEdit;
 class QPropertyAnimation;
 class QPushButton;
 class QStackedWidget;
@@ -63,6 +64,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;  // back from the editor: fit the title to its real width
 
 private:
     void showTab(int index, bool animate);
@@ -115,7 +117,7 @@ private:
     QLabel* createdAt_ = nullptr;
     QLabel* updatedAt_ = nullptr;
     QLabel* usedAt_ = nullptr;
-    QLabel* notes_ = nullptr;
+    QPlainTextEdit* notes_ = nullptr;  // read-only: wraps every line, scrolls when long
     FooterDates* footer_ = nullptr;
 
     bool hasPassword_ = false;

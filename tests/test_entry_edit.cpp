@@ -218,6 +218,34 @@ int main() {
         CHECK(entries.size() == 3);
     }
 
+    // --- Username, website and password limits ---
+    {
+        EntryDraft d = valid_draft();
+        d.username = std::string(kMaxUsernameLength, 'u');
+        CHECK(validate_entry(d) == EntryProblem::None);
+        d.username += "u";
+        CHECK(validate_entry(d) == EntryProblem::UsernameTooLong);
+        d.username = "  " + std::string(kMaxUsernameLength, 'u') + "  ";  // spaces around don't count
+        CHECK(validate_entry(d) == EntryProblem::None);
+        d.username.clear();
+        for (std::size_t i = 0; i < kMaxUsernameLength; ++i) {
+            d.username += "\xC3\xB1";  // ñ: two bytes, one character
+        }
+        CHECK(validate_entry(d) == EntryProblem::None);
+
+        EntryDraft w = valid_draft();
+        w.url = "https://example.com/" + std::string(kMaxWebsiteLength - 20, 'a');  // exactly the limit
+        CHECK(validate_entry(w) == EntryProblem::None);
+        w.url += "a";
+        CHECK(validate_entry(w) == EntryProblem::WebsiteTooLong);
+
+        EntryDraft p = valid_draft();
+        p.password = std::string(kMaxStoredPasswordLength, 'p');
+        CHECK(validate_entry(p) == EntryProblem::None);
+        p.password += " ";  // a space is part of a password, so it counts
+        CHECK(validate_entry(p) == EntryProblem::PasswordTooLong);
+    }
+
     // --- Notes limit, favourite in the draft, usernames to suggest (E1) ---
     {
         EntryDraft d = valid_draft();
