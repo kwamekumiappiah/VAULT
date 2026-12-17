@@ -57,7 +57,6 @@ opened); they never decorate or slow a task down.
 | Generator: preset tile | The chosen tile lights up cyan, then settles back to its cyan border | `kEmphasis` (fade out) |
 | Generator: Recent Generations row | Showing or hiding a row's password grows or shrinks the row to fit the whole password | `kNormal` |
 | Generator: Recent Generations time bar | Each row's thin bar drains over its 5 minutes, amber in the last minute | linear, the time left |
-| Generator: This Session clipboard bar | Drains with the clipboard countdown, like the toast's bar | linear, the time left |
 | Generator: saved preset | A newly saved preset fades in; a deleted one fades out before the row closes up | `kEmphasis` (in), `kNormal` (out) |
 | Editor: 🎲 popover | The compact generator fades in and drops into place under (or above) the Password field; its password scrambles in like on the page | `kFast` (open), `kShowpiece` (scramble) |
 | Update an existing credential | The picker opens like every dialog (dim, rise, fade); its list is the Ctrl+K palette's | dialog motion, `kFast` |

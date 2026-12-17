@@ -56,10 +56,6 @@ public:
     // What became of the password last handed to the vault (Save to Vault), shown in its Recent
     // Generations row: e.g. "Saved to “Netflix”" or "Not saved".
     void noteHandOver(const QString& action);
-    // The clipboard countdown (from the window's clipboard guard), for the session card.
-    void clipboardStarted(int remainingMs, int totalMs);
-    void clipboardTick(int secondsLeft);
-    void clipboardIdle();  // VAULT's password left the clipboard (wiped, or replaced)
 
     // The saved presets as plain rules, for the editor's 🎲 popover (never a password).
     std::vector<SavedRules> savedRules() const;
@@ -70,7 +66,6 @@ public:
     bool picking() const { return picking_; }
 
 signals:
-    void clearClipboardRequested();  // "Clear now" on the session card
     void copyRequested(const QString& password);
     void saveRequested(const QString& password);    // "Save to Vault": a new item with it
     void updateRequested(const QString& password);  // "Update an existing item..."
@@ -141,14 +136,10 @@ private:
     [[nodiscard]] QString actionOfCurrent() const;  // the shown password's row text, if it has a row
     QScrollArea* historyScroll_ = nullptr;
 
-    // "This Session": the clipboard, counts, a tip for the options, and shortcuts. Its lower
+    // "This Session": counts, a tip for the options, and shortcuts. Its lower
     // parts hide when the column is short (shortcuts first, then the tip, then the counts).
     QFrame* sessionCard_ = nullptr;
     QFrame* buildSessionCard();
-    QLabel* clipText_ = nullptr;
-    CountdownBar* clipBar_ = nullptr;
-    QPushButton* clipClear_ = nullptr;
-    QPropertyAnimation* clipDrain_ = nullptr;
     QWidget* summarySection_ = nullptr;
     QWidget* tipSection_ = nullptr;
     QWidget* keysSection_ = nullptr;

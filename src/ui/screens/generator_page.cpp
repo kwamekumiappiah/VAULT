@@ -1479,36 +1479,6 @@ QFrame* GeneratorPage::buildSessionCard() {
     layout->setSpacing(10);
     layout->addLayout(cardHeading("activity", "This Session", card));
 
-    // The clipboard: whether one of VAULT's passwords is on it, and for how long.
-    auto* clip = new QWidget(card);
-    auto* clipIcon = new QLabel(clip);
-    clipIcon->setPixmap(iconPixmap("clipboard", QColor(palette::kColorSky), 18));
-    clipText_ = new QLabel(clip);
-    clipText_->setObjectName("generatorRule");
-    clipText_->setWordWrap(true);
-    clipClear_ = new QPushButton("Clear now", clip);
-    clipClear_->setObjectName("clearHistory");
-    clipClear_->setCursor(Qt::PointingHandCursor);
-    clipClear_->setToolTip("Wipe the password from the clipboard now");
-    connect(clipClear_, &QPushButton::clicked, this, &GeneratorPage::clearClipboardRequested);
-    auto* clipTop = new QHBoxLayout;
-    clipTop->setSpacing(10);
-    clipTop->addWidget(clipIcon, 0, Qt::AlignTop);
-    clipTop->addWidget(clipText_, 1);
-    clipTop->addWidget(clipClear_, 0, Qt::AlignTop);
-    clipBar_ = new CountdownBar(clip);
-    clipBar_->setFixedHeight(4);
-    clipBar_->setMinimumWidth(0);
-    clipBar_->setMaximumWidth(QWIDGETSIZE_MAX);  // CountdownBar starts at a fixed 160 px
-    clipBar_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    clipDrain_ = new QPropertyAnimation(clipBar_, "fraction", this);
-    auto* clipLayout = new QVBoxLayout(clip);
-    clipLayout->setContentsMargins(0, 0, 0, 0);
-    clipLayout->setSpacing(8);
-    clipLayout->addLayout(clipTop);
-    clipLayout->addWidget(clipBar_);
-    layout->addWidget(clip);
-
     // Counts of what was done (never passwords).
     summarySection_ = new QWidget(card);
     auto* summaryIcon = new QLabel(summarySection_);
@@ -1556,46 +1526,8 @@ QFrame* GeneratorPage::buildSessionCard() {
     }
     layout->addWidget(keysSection_);
 
-    clipboardIdle();
     updateSummary();
     return card;
-}
-
-void GeneratorPage::clipboardStarted(int remainingMs, int totalMs) {
-    clipClear_->show();
-    clipText_->setObjectName("generatorRule");
-    clipText_->style()->unpolish(clipText_);
-    clipText_->style()->polish(clipText_);
-    clipDrain_->stop();
-    const qreal start = totalMs > 0 ? qreal(remainingMs) / totalMs : 0.0;
-    clipBar_->setFraction(start);
-    clipBar_->show();
-    clipDrain_->setDuration(std::max(0, remainingMs));
-    clipDrain_->setStartValue(start);
-    clipDrain_->setEndValue(0.0);  // linear: it shows time, like the toast's bar
-    clipDrain_->start();
-    clipboardTick((remainingMs + 999) / 1000);
-    fitRightColumn();
-}
-
-void GeneratorPage::clipboardTick(int secondsLeft) {
-    clipText_->setText(QString("A password is on the clipboard · clears in %1:%2")
-                           .arg(secondsLeft / 60)
-                           .arg(secondsLeft % 60, 2, 10, QChar('0')));
-}
-
-void GeneratorPage::clipboardIdle() {
-    if (clipDrain_ != nullptr) {
-        clipDrain_->stop();
-    }
-    clipText_->setText("No password on the clipboard");
-    clipText_->setObjectName("generatorCaption");
-    clipText_->style()->unpolish(clipText_);
-    clipText_->style()->polish(clipText_);
-    clipBar_->setFraction(0.0);
-    clipBar_->hide();
-    clipClear_->hide();
-    fitRightColumn();
 }
 
 void GeneratorPage::updateSummary() {
@@ -1648,17 +1580,19 @@ void GeneratorPage::fitRightColumn() {
     const QMargins margins = sessionCard_->layout()->contentsMargins();
     const int gap = sessionCard_->layout()->spacing();
     const int width = kRightColumnWidth - margins.left() - margins.right();
-    // Always: the heading and the clipboard.
-    int used = margins.top() + margins.bottom() + 24 + gap + clipText_->parentWidget()->heightForWidth(width);
+    // Always: the heading.
+    int used = margins.top() + margins.bottom() + 24;
+    bool anyShown = false;
     for (QWidget* section : {summarySection_, tipSection_, keysSection_}) {  // in order of importance
         const int h = section->hasHeightForWidth() ? section->heightForWidth(width) : section->sizeHint().height();
         const bool fits = used + gap + h <= room;
         section->setVisible(fits);
         if (fits) {
             used += gap + h;
+            anyShown = true;
         }
     }
-    sessionCard_->setVisible(used <= room + 1);  // too short even for the clipboard: the history keeps the room
+    sessionCard_->setVisible(anyShown);  // nothing fits: the history keeps the room
 }
 
 QList<QWidget*> GeneratorPage::glassPanels() const {
@@ -2176,7 +2110,6 @@ void GeneratorPage::clearSecrets() {
     handOverId_ = 0;
     generatedCount_ = copiedCount_ = savedCount_ = 0;
     updateSummary();
-    clipboardIdle();
     refreshHistory();
     updateAnalysis();
 }
