@@ -114,6 +114,7 @@ QLabel#dialogTitle     { font-size: @size-card; font-weight: @weight-card; }
 QLabel#fieldError      { color: @danger; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#fieldNote       { color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#fieldNote[warning="true"] { color: @warning; }
+QLabel#strengthHint    { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
 /* Delete category (C3): two choice cards, a red warning with a typed check, a draining bar */
 QFrame#choiceCard      { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
 QFrame#choiceCard:hover { border-color: @border-default; }

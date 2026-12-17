@@ -71,6 +71,20 @@ const std::vector<std::string>& effWordList() {
     return words;
 }
 
+const core::PasswordScorer& passwordScorer() {
+    static const core::PasswordScorer scorer = [] {
+        QFile file(":/wordlists/common_passwords_10k.txt");
+        QByteArray text;
+        if (file.open(QIODevice::ReadOnly)) {
+            text = file.readAll();
+        }
+        const std::vector<std::string> common =
+            core::parse_ranked_list(std::string_view(text.constData(), static_cast<std::size_t>(text.size())));
+        return core::PasswordScorer(common, effWordList());
+    }();
+    return scorer;
+}
+
 const std::vector<std::string>& effShortWordList() {
     static const std::vector<std::string> words = readWordList(":/wordlists/eff_short_wordlist_1.txt");
     return words;

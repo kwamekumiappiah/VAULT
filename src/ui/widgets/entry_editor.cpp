@@ -42,6 +42,21 @@ namespace vault::ui {
 
 namespace {
 
+// A few words for the label beside the strength bar.
+QString findingLabel(core::StrengthFinding finding) {
+    switch (finding) {
+    case core::StrengthFinding::CommonPassword: return "common password";
+    case core::StrengthFinding::PersonalInfo: return "uses its own name";
+    case core::StrengthFinding::DictionaryWord: return "common words";
+    case core::StrengthFinding::KeyboardPattern: return "keyboard pattern";
+    case core::StrengthFinding::Sequence: return "characters in a row";
+    case core::StrengthFinding::Repeat: return "repeats";
+    case core::StrengthFinding::Date: return "date or year";
+    case core::StrengthFinding::TooShort: return "too short";
+    }
+    return {};
+}
+
 // What to fix in a website address, in plain words (empty: it's fine).
 QString websiteHint(const std::string& typed) {
     const std::string url = core::normalize_website(typed);
@@ -231,21 +246,26 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     passwordRow->addWidget(generate);
     setPasswordVisible(false);
 
-    // Live strength: the generator's six-segment bar, from length and kinds of character.
+    // Live strength: the generator's six-segment bar, from the pattern-aware score (M10).
     strengthBar_ = new StrengthBar(form);
     strengthLabel_ = new QLabel(form);
     strengthLabel_->setObjectName("generatorVerdict");
     strengthLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    strengthLabel_->setMinimumWidth(150);
+    strengthLabel_->setMinimumWidth(180);
     auto* strengthRow = new QHBoxLayout;
     strengthRow->setContentsMargins(0, 0, 0, 0);
     strengthRow->setSpacing(12);
     strengthRow->addWidget(strengthBar_, 1);
     strengthRow->addWidget(strengthLabel_);
-    const QString strengthTip = "An estimate from the length and kinds of characters. It treats every character as "
-                                "random, so it can't yet spot words or patterns like \"Password123\" (that comes in M10).";
+    const QString strengthTip = "How many guesses an attacker would need, counting common passwords, words, keyboard "
+                                "patterns, sequences, repeats, dates and this credential's own name. Checked on this "
+                                "computer only.";
     strengthBar_->setToolTip(strengthTip);
     strengthLabel_->setToolTip(strengthTip);
+    strengthHint_ = new QLabel(form);
+    strengthHint_->setObjectName("strengthHint");
+    strengthHint_->setWordWrap(true);
+    strengthHint_->hide();
 
     // The four basic checks under the strength bar.
     auto* checks = new FlowBox(form, 14);
@@ -313,6 +333,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addLayout(passwordRow);
     formLayout->addSpacing(4);
     formLayout->addLayout(strengthRow);
+    formLayout->addWidget(strengthHint_);
     formLayout->addSpacing(2);
     formLayout->addWidget(checks);
     formLayout->addWidget(passwordNote_);
@@ -397,6 +418,13 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     connect(subtitle_, &QLineEdit::textChanged, this, &EntryEditor::updatePreview);
     connect(category_, qOverload<int>(&QComboBox::currentIndexChanged), this, &EntryEditor::updatePreview);
     connect(password_, &QLineEdit::textChanged, this, &EntryEditor::updatePasswordChecks);
+    for (QLineEdit* own : {title_, username_, url_}) {  // the score counts the credential's own words
+        connect(own, &QLineEdit::textChanged, this, [this] {
+            if (!password_->text().isEmpty()) {
+                updatePasswordChecks();
+            }
+        });
+    }
     connect(url_, &QLineEdit::textEdited, urlTimer_, qOverload<>(&QTimer::start));
     connect(urlTimer_, &QTimer::timeout, this, &EntryEditor::checkWebsite);
     connect(notes_, &QPlainTextEdit::textChanged, this, &EntryEditor::updateNotesCounter);
@@ -696,17 +724,32 @@ void EntryEditor::updatePasswordChecks() {
     const core::PasswordBasics basics = core::password_basics(text);
     core::wipe_secret(text);
 
-    // The strength bar and its label: only a level and a number, nothing of the password.
-    const double bits = core::estimated_entropy_bits(basics);
-    const core::Strength strength = core::strength_for(bits);
+    // The strength bar, its label and the hint: a level, a finding and a fixed sentence, nothing of
+    // the password. The credential's own words are tried too ("Synthflix2024" for Synthflix).
+    std::string scored = password_->text().toStdString();
+    const core::StrengthReport report = passwordScorer().score(
+        scored, {title_->text().toStdString(), username_->text().toStdString(), url_->text().toStdString()});
+    core::wipe_secret(scored);
+    const core::Strength strength = report.strength;
     const QColor colour = strengthColor(strength);
+    const QString hint = QString::fromStdString(core::strength_hint(report));
     strengthBar_->setLevel(basics.length == 0 ? 0 : static_cast<int>(strength) + 1, colour, !filling_);
     if (basics.length == 0) {
         strengthLabel_->setText("No password yet");
         strengthLabel_->setStyleSheet(QString("color: %1;").arg(QColor(palette::kTextMuted).name()));
     } else {
-        strengthLabel_->setText(QString("%1 · ~%2 bits").arg(strengthName(strength)).arg(static_cast<int>(bits)));
+        const QString finding = hint.isEmpty() || report.findings.empty() ? QString()
+                                                                          : findingLabel(report.findings.front());
+        strengthLabel_->setText(finding.isEmpty() ? strengthName(strength)
+                                                  : QString("%1 · %2").arg(strengthName(strength), finding));
         strengthLabel_->setStyleSheet(QString("color: %1;").arg(colour.name()));
+    }
+    if (hint != strengthHint_->text()) {
+        if (!filling_ && strengthHint_->isVisible() && !hint.isEmpty()) {
+            crossFade(strengthHint_);  // the advice fades from the old sentence to the new one
+        }
+        strengthHint_->setText(hint);
+        strengthHint_->setVisible(!hint.isEmpty());
     }
 
     const bool met[] = {basics.length >= 12, basics.uppercase, basics.lowercase, basics.digits && basics.symbols};

@@ -22,14 +22,5 @@ int main() {
     CHECK(accented.length == 5);
     CHECK(accented.lowercase && accented.symbols && !accented.uppercase);
 
-    // Estimated strength: length x log2(pool).
-    CHECK(estimated_entropy_bits(password_basics("")) == 0.0);
-    const double three = estimated_entropy_bits(password_basics("abc"));
-    CHECK(three > 14.09 && three < 14.11);              // 3 x log2(26) = 14.10
-    const double mixed = estimated_entropy_bits(password_basics("aA1!"));
-    CHECK(mixed > 26.27 && mixed < 26.29);              // 4 x log2(95) = 26.28
-    CHECK(estimated_entropy_bits(password_basics("Synthetic-Pass-1")) > 100.0);  // 16 x log2(95)
-    CHECK(estimated_entropy_bits(password_basics("abcd")) > estimated_entropy_bits(password_basics("abc")));
-
     return vault::test::result();
 }

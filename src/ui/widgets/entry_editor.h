@@ -112,7 +112,8 @@ private:
     bool generated_ = false;          // the password came from the 🎲 and wasn't typed over
     std::string originalPassword_;    // Edit: the saved one, to notice a change (wiped on close)
     StrengthBar* strengthBar_ = nullptr;   // live strength estimate of the password
-    QLabel* strengthLabel_ = nullptr;      // "Strong · ~85 bits"
+    QLabel* strengthLabel_ = nullptr;      // "Weak · keyboard pattern" or "Strong"
+    QLabel* strengthHint_ = nullptr;       // one fixed sentence of advice (never any of the password)
     QLabel* checkIcons_[4] = {};
     QLabel* checkTexts_[4] = {};
     int checkStates_[4] = {-1, -1, -1, -1};

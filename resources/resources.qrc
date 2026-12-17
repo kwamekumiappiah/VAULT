@@ -669,5 +669,6 @@
     <file>fonts/jetbrains-mono/OFL.txt</file>
     <file>wordlists/eff_large_wordlist.txt</file>
     <file>wordlists/eff_short_wordlist_1.txt</file>
+    <file>wordlists/common_passwords_10k.txt</file>
   </qresource>
 </RCC>

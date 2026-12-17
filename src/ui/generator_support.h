@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/password_generator.h"
+#include "core/strength.h"
 
 class QVariantAnimation;
 
@@ -26,6 +27,10 @@ QString colouredHtml(const QString& text, bool breakAnywhere = true);
 // The bundled EFF word lists, each read once on first use. Not secret.
 const std::vector<std::string>& effWordList();       // Large: 7,776 words (7,772 plain-letter ones)
 const std::vector<std::string>& effShortWordList();  // Short 1: 1,296 shorter words (1,295 plain-letter ones)
+
+// The strength scorer for typed passwords (M10): the bundled 10,000 common passwords and the EFF
+// Large list, read once on first use.
+const core::PasswordScorer& passwordScorer();
 
 // A saved generator preset ("Save Rules" on the Generator page): rules only, never a password.
 // The editor's 🎲 popover offers them too.

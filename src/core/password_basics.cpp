@@ -2,7 +2,6 @@
 
 #include "core/text_rules.h"
 
-#include <cmath>
 
 namespace vault::core {
 
@@ -21,18 +20,6 @@ PasswordBasics password_basics(const std::string& password) {
         }
     }
     return basics;
-}
-
-double estimated_entropy_bits(const PasswordBasics& basics) {
-    int pool = 0;
-    pool += basics.uppercase ? 26 : 0;
-    pool += basics.lowercase ? 26 : 0;
-    pool += basics.digits ? 10 : 0;
-    pool += basics.symbols ? 33 : 0;
-    if (basics.length == 0 || pool == 0) {
-        return 0.0;
-    }
-    return static_cast<double>(basics.length) * std::log2(static_cast<double>(pool));
 }
 
 }  // namespace vault::core

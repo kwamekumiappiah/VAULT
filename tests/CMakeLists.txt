@@ -3,7 +3,7 @@
 set(CMAKE_AUTOMOC OFF)
 
 # One test program per name: tests/test_<name>.cpp, registered as core.<name>.
-set(VAULT_TESTS init entry_filter demo_data clipboard_countdown text_template url vault_stats categories entry_list entry_edit search password_generator password_basics)
+set(VAULT_TESTS init entry_filter demo_data clipboard_countdown text_template url vault_stats categories entry_list entry_edit search password_generator password_basics strength)
 
 foreach(name IN LISTS VAULT_TESTS)
   add_executable(test_${name} test_${name}.cpp)
@@ -11,3 +11,6 @@ foreach(name IN LISTS VAULT_TESTS)
   target_link_libraries(test_${name} PRIVATE vault_core)
   add_test(NAME core.${name} COMMAND test_${name})
 endforeach()
+
+# The strength test reads the real bundled lists, from the source tree.
+target_compile_definitions(test_strength PRIVATE VAULT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
