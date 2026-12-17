@@ -292,6 +292,9 @@ QPushButton#attentionRow[fine="true"] QLabel#attentionText { color: @text-muted;
 QPushButton#welcomeTag       { background-color: @bg-elevated; color: @color-sky; border: 1px solid @border-default;
                                border-radius: 13px; padding: 0 12px; font-size: @size-label; font-weight: @weight-label; }
 QPushButton#welcomeTag:hover { background-color: @bg-card; border-color: @color-sky; }
+QPushButton#welcomeTagMore   { background: transparent; color: @text-secondary; border: 1px dashed @border-default;
+                               border-radius: 13px; padding: 0 10px; font-size: @size-caption; }
+QPushButton#welcomeTagMore:hover { color: @text-primary; border-color: @color-sky; }
 
 /* Entry editor (M8): the form shown in the detail card while adding or editing an item */
 QLabel#editorCaption         { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }

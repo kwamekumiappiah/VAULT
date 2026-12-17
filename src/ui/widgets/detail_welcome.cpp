@@ -28,6 +28,11 @@ constexpr int kRowMonogram = 28;     // the letter tile in a "recently" row
 constexpr int kTwoColumnsFrom = 360; // content width (px) from which the sections sit side by side
 constexpr int kRefreshMs = 30'000;   // how often "5 min ago" is brought up to date while shown
 constexpr int kPillHeight = 26;      // a tag pill; its corner radius in the stylesheet is half of this
+constexpr int kTagChars = 16;        // a longer tag name ends in "..." (the full name shows on hover)
+// Every section's body is this tall, whatever it holds: three "recently" rows. So the four
+// sections are always the same shape, and a long tag list can't push the others around.
+constexpr int kSectionBody = 3 * (kRowMonogram + 14) + 2 * 2;
+constexpr int kTagLines = (kSectionBody + 6) / (kPillHeight + 6);  // tag lines that fit
 
 // The shield on a soft cyan glow with a faint ring, painted (no image file). It stays still.
 class GlowShield : public QWidget {
@@ -281,6 +286,7 @@ QWidget* DetailWelcome::makeSection(const QString& iconName, const QString& titl
     header->addWidget(titleLabel);
     header->addStretch();
     body->setParent(section);
+    body->setFixedHeight(kSectionBody);
     auto* layout = new QVBoxLayout(section);
     layout->setContentsMargins(12, 10, 12, 12);
     layout->setSpacing(8);
@@ -299,6 +305,7 @@ QWidget* DetailWelcome::makeItemList(const QVector<WelcomeItem>& items, const QS
         empty->setObjectName("welcomeEmpty");
         empty->setWordWrap(true);
         layout->addWidget(empty);
+        layout->addStretch(1);
         return list;
     }
     for (const WelcomeItem& item : items) {
@@ -330,6 +337,7 @@ QWidget* DetailWelcome::makeItemList(const QVector<WelcomeItem>& items, const QS
         connect(row, &QPushButton::clicked, this, [this, id] { emit itemRequested(id); });
         layout->addWidget(row);
     }
+    layout->addStretch(1);
     return list;
 }
 
@@ -338,11 +346,13 @@ QWidget* DetailWelcome::makeTagCloud() {
         auto* empty = new QLabel("Add tags to items to group them in new ways.");
         empty->setObjectName("welcomeEmpty");
         empty->setWordWrap(true);
+        empty->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         return empty;
     }
     auto* cloud = new FlowBox(nullptr);
     for (const WelcomeTag& tag : data_.topTags) {
-        auto* pill = new QPushButton(QString("%1  %2").arg(tag.tag).arg(tag.count));
+        const QString name = tag.tag.size() > kTagChars ? tag.tag.left(kTagChars - 1).trimmed() + QChar(0x2026) : tag.tag;
+        auto* pill = new QPushButton(QString("%1  %2").arg(name).arg(tag.count));
         pill->setObjectName("welcomeTag");
         pill->setFixedHeight(kPillHeight);  // Qt drops a corner radius over half the height: keep them in step
         pill->setCursor(Qt::PointingHandCursor);
@@ -350,10 +360,20 @@ QWidget* DetailWelcome::makeTagCloud() {
                              .arg(tag.count)
                              .arg(tag.count == 1 ? "item" : "items")
                              .arg(tag.tag));
-        const QString name = tag.tag;
-        connect(pill, &QPushButton::clicked, this, [this, name] { emit tagRequested(name); });
+        const QString full = tag.tag;
+        connect(pill, &QPushButton::clicked, this, [this, full] { emit tagRequested(full); });
         cloud->add(pill);
     }
+    // More tags than fit: "+N more" at the end opens the Tags filter with all of them.
+    auto* more = new QPushButton;
+    more->setObjectName("welcomeTagMore");
+    more->setFixedHeight(kPillHeight);
+    more->setCursor(Qt::PointingHandCursor);
+    more->setToolTip("See every tag");
+    connect(more, &QPushButton::clicked, this, &DetailWelcome::allTagsRequested);
+    cloud->setMaxLines(kTagLines, more, [](QWidget* widget, int hidden) {
+        static_cast<QPushButton*>(widget)->setText(QString("+%1 more").arg(hidden));
+    });
     return cloud;
 }
 
@@ -407,6 +427,7 @@ QWidget* DetailWelcome::makeAttention() {
         text->setAttribute(Qt::WA_TransparentForMouseEvents);
         layout->addWidget(row);
     }
+    layout->addStretch(1);
     return box;
 }
 

@@ -71,6 +71,7 @@ signals:
     void searchRequested();
     void itemRequested(qint64 id);
     void tagRequested(const QString& tag);
+    void allTagsRequested();  // "+N more" in Popular tags
     void attentionRequested(vault::ui::Attention what);
     void refreshWanted();  // "5 min ago" gets old: asks for fresh data while shown
 

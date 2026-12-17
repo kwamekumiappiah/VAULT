@@ -461,6 +461,8 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
             showSavedEntry(id, false);  // shows everything first if the list hides it
         }
     });
+    connect(detail_->welcome(), &DetailWelcome::allTagsRequested, this,
+            [this] { openFilterChip(FilterBar::Tags); });
     connect(detail_->welcome(), &DetailWelcome::tagRequested, this, [this](const QString& tag) {
         showOnly(core::set_filter("", "tag", {tag.toStdString()}, true));
     });
