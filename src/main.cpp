@@ -18,7 +18,7 @@ int main(int argc, char* argv[]) {
     vault::ui::applyTheme(app);
 
     vault::ui::AppWindow window;
-    window.show();
+    window.showMaximized();  // opens filling the screen; Restore gives the normal size
 
     return app.exec();
 }
