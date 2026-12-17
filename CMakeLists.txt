@@ -117,6 +117,11 @@ add_executable(vault
   src/ui/widgets/toast.cpp
   src/ui/widgets/command_palette.h
   src/ui/widgets/command_palette.cpp
+  src/ui/widgets/filter_bar.h
+  src/ui/widgets/filter_bar.cpp
+  src/ui/widgets/filter_dropdown.h
+  src/ui/widgets/filter_dropdown.cpp
+  src/ui/widgets/elided_label.h
   src/ui/widgets/countdown_bar.h
   src/ui/widgets/countdown_bar.cpp
   src/ui/widgets/entry_row_delegate.h

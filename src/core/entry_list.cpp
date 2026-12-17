@@ -54,7 +54,8 @@ std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryF
     rest.query.clear();
     rest.search_fields.clear();
     std::vector<std::size_t> rows;
-    std::map<std::size_t, int> score;  // row -> search score (lower = better)
+    std::map<std::size_t, int> score;    // row -> search score (lower = better)
+    std::map<std::size_t, int> hitCount;  // row -> how many things it matched (more = better)
     for (std::size_t i = 0; i < entries.size(); ++i) {
         if (!matches(entries[i], rest) || !in_tab(entries[i], tab)) {
             continue;
@@ -65,6 +66,7 @@ std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryF
                 continue;
             }
             score[i] = result.score;
+            hitCount[i] = result.matches;
         }
         rows.push_back(i);
     }
@@ -105,8 +107,13 @@ std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryF
         return a.id < b.id;
     };
     std::sort(rows.begin(), rows.end(), before);
-    if (!query.empty()) {  // best matches first; equal ones keep the order above
-        std::stable_sort(rows.begin(), rows.end(), [&score](std::size_t a, std::size_t b) { return score[a] < score[b]; });
+    if (!query.empty()) {  // the most matches first, then the best ones; equal ones keep the order above
+        std::stable_sort(rows.begin(), rows.end(), [&score, &hitCount](std::size_t a, std::size_t b) {
+            if (hitCount[a] != hitCount[b]) {
+                return hitCount[a] > hitCount[b];
+            }
+            return score[a] < score[b];
+        });
     }
     return rows;
 }

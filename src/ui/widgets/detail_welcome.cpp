@@ -15,6 +15,7 @@
 #include "ui/icons.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
+#include "ui/widgets/elided_label.h"
 
 namespace vault::ui {
 
@@ -108,25 +109,6 @@ QHBoxLayout* centredRow(int spacing) {
     row->addStretch();
     return row;
 }
-
-// A one-line label that ends in "..." when it does not fit, with the full text as a tooltip.
-class ElidedLabel : public QLabel {
-public:
-    ElidedLabel(const QString& text, QWidget* parent) : QLabel(text, parent) {
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    }
-    QSize minimumSizeHint() const override { return QSize(24, QLabel::minimumSizeHint().height()); }
-
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter painter(this);
-        painter.setPen(palette().color(foregroundRole()));
-        painter.setFont(font());
-        const QString shown = fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width());
-        painter.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter, shown);
-        setToolTip(shown == text() ? QString() : text());
-    }
-};
 
 // Lays its children out left to right and wraps them, like words on a line.
 class FlowBox : public QWidget {

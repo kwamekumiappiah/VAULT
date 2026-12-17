@@ -12,6 +12,7 @@
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
 #include "ui/widgets/command_palette.h"
+#include "ui/widgets/filter_bar.h"  // FilterBar::Chip: a slot parameter
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
 class QAction;
@@ -32,6 +33,7 @@ class QToolButton;
 namespace vault::ui {
 
 class EntryDetail;
+class FilterDropdown;
 class EntryEditor;
 class EntryListModel;
 
@@ -107,10 +109,10 @@ private slots:
     void rememberSearch();
     void showSearchHistory();
     void hideSearchHistory();
-    // The field chips under the search box: where the search looks.
-    void toggleSearchField(int chip);  // 0 = All fields, else a field
-    void showSearchScope(bool open);    // slides the chips row open or closed
-    void syncSearchChips();
+    // The filter chips under the search box (Gmail-style). They only read and write the search
+    // text, which is the one place filters live.
+    void openFilterChip(vault::ui::FilterBar::Chip which);   // a dropdown, or Favorites on/off
+    void clearFilterChip(vault::ui::FilterBar::Chip which);  // its ×
     void onEntrySelectionChanged();  // the chosen (blue) row changed: show it in the detail
     void toggleFavorite(qlonglong entryId);
     void showRowMenu(qlonglong entryId, const QPoint& globalPos);
@@ -121,7 +123,7 @@ private:
     void applyFilter(bool fade = true);
     void refreshVault();     // after a change: sidebar counts, list and filter
     void reloadEntries();    // the entries changed (favourite, last used): list + detail, same selection
-    void updateListChrome(); // tab counts, filter button state, footer, empty message
+    void updateListChrome(); // tab counts, filter chips, footer, empty message
     void refreshListTabs();  // the chosen tab's pill look (text colour, icon colour, glow)
     // Narrow list card: the tabs step down until they fit, never overlapping: first without
     // icons, then without counts, then the tabs not chosen show only their icon.
@@ -129,7 +131,9 @@ private:
     void placeSearchExtras();  // the search icon and the "Ctrl + F" key-cap inside the search box
     void fitListToWholeRows();  // the list fills the room down to the footer
     core::EntryFilter currentFilter() const;
-    void rebuildFilterMenu();
+    void syncFilterChips();                 // the chips show what the search text filters by
+    void applyChipValues(vault::ui::FilterBar::Chip which, const QStringList& values);  // a dropdown tick
+    void setSearchText(const QString& text);  // a chip changed the filters: the list follows
     void selectEntry(std::int64_t id);  // keeps the selection on this entry if it is listed
 
     // --- Rearranging items ("My order") ---
@@ -168,9 +172,9 @@ private:
     // it and, if `inserted`, lets it fade in with a blue glow while the rows below slide down.
     void showSavedEntry(std::int64_t id, bool inserted);
     void updateWelcome();  // the panel shown while no item is chosen
-    // Shows everything (All Items, no search) narrowed down only by these: used by the welcome
-    // panel's tags and "Needs attention" rows.
-    void showOnly(std::vector<std::string> tags, bool withoutPassword, bool withoutWebsite, bool withoutCategory);
+    // Shows everything (All Items) narrowed down only by this search text, e.g. "tag:Streaming"
+    // or "no:password": used by the welcome panel's tags and "Needs attention" rows.
+    void showOnly(const std::string& filterText);
 
     // Copy / reveal / open for the entry with this id; each one counts as "using" it.
     void copyField(std::int64_t id, const char* field);
@@ -186,10 +190,10 @@ private:
     Sidebar* sidebar_ = nullptr;  // shown by AppWindow, beside the top bar (see app_window.cpp)
     QLineEdit* search_ = nullptr;
     QFrame* searchHistory_ = nullptr;  // floats under the search box
-    QWidget* searchScope_ = nullptr;   // the field chips row (open while searching)
-    QList<QPushButton*> scopeChips_;   // [0] = All fields, then one per field (core::SearchField order)
-    std::vector<core::SearchField> searchFields_;  // chosen fields; empty = all
-    class QVariantAnimation* scopeSlide_ = nullptr;
+    FilterBar* filterBar_ = nullptr;           // the chips row under the search box
+    FilterDropdown* filterDropdown_ = nullptr; // made on first use (a child of the window)
+    FilterBar::Chip openChip_ = FilterBar::Tags;  // whose dropdown is open
+    QString chipState_;                        // what the chips showed last (they cross-fade on change)
     QStringList recentSearches_;       // newest first, at most kRecentSearches
     QButtonGroup* listTabs_ = nullptr;
     struct ListTabParts {
@@ -222,8 +226,6 @@ private:
     // The last deleted item, kept only while Undo is offered (a few seconds), and never past a lock.
     std::optional<core::RemovedEntry> pendingUndo_;
     QTimer* undoTimer_ = nullptr;
-    QToolButton* filterButton_ = nullptr;
-    QMenu* filterMenu_ = nullptr;
     QLabel* footer_ = nullptr;
     QStackedWidget* listStack_ = nullptr;
     QListView* list_ = nullptr;
@@ -236,7 +238,7 @@ private:
     std::int64_t editorAnchorId_ = 0;   // the row chosen when the editor opened (reselecting it is fine)
     QToolButton* newButton_ = nullptr;
     QHBoxLayout* tabRowLayout_ = nullptr;     // the tabs' row (sort and + sit at its end ...)
-    QHBoxLayout* searchRowLayout_ = nullptr;  // ... or here beside the filter, when the card is narrow
+    QHBoxLayout* searchRowLayout_ = nullptr;  // ... or here beside the search box, when the card is narrow
     bool toolsInSearchRow_ = false;
     EntryListModel* model_ = nullptr;
     QWidget* dashboard_ = nullptr;
@@ -250,10 +252,6 @@ private:
 
     core::VaultData* vault_ = nullptr;  // not owned; nullptr while locked
     core::EntryFilter sidebarFilter_;   // from the sidebar (category, Favorites, Uncategorized) and search
-    std::vector<std::string> tagFilter_;  // from the filter menu: any of these tags
-    bool withoutCategory_ = false;        // from the filter menu
-    bool withoutPassword_ = false;        // from the filter menu or "Needs attention"
-    bool withoutWebsite_ = false;         // from the filter menu or "Needs attention"
     core::ListTab tab_ = core::ListTab::All;
     core::SortOrder sort_ = core::SortOrder::Custom;  // "My order"
 };

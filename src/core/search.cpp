@@ -355,6 +355,19 @@ std::string set_filter(const std::string& text, const std::string& key, const st
     return join_tokens(kept);
 }
 
+std::string without_filters(const std::string& text) {
+    std::vector<std::string> kept;
+    for (const std::string& token : search_tokens(text)) {
+        const SearchQuery one = parse_search(token);
+        if (one.words.size() + one.excluded.size() == 1 && one.tags.empty() && one.categories.empty() &&
+            one.sites.empty() && one.fields.empty() && one.updated == UpdatedWithin::Any && !one.favorites_only &&
+            !one.without_password && !one.without_website && !one.without_category) {
+            kept.push_back(token);  // a word (or -word), not a filter
+        }
+    }
+    return join_tokens(kept);
+}
+
 std::string set_switch(const std::string& text, const std::string& token, bool on) {
     const std::string wanted = lower_ascii(token);
     const auto same = [&wanted](const std::string& t) {
@@ -495,20 +508,25 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
         (query.without_website && !entry.url.empty()) || (query.without_category && entry.category_id)) {
         return result;
     }
-    for (const auto& either : query.tags) {  // one of these tags
-        if (std::none_of(either.begin(), either.end(), [&entry](const std::u32string& tag) {
-                return any_starts_with(entry.tags, tag);
-            })) {
+    int filterHits = 0;  // chosen tags / categories it has: more of them ranks it higher
+    for (const auto& either : query.tags) {  // at least one of these tags
+        const auto has = std::count_if(either.begin(), either.end(), [&entry](const std::u32string& tag) {
+            return any_starts_with(entry.tags, tag);
+        });
+        if (has == 0) {
             return result;
         }
+        filterHits += static_cast<int>(has);
     }
     for (const auto& either : query.categories) {  // one of these categories
         const std::u32string name = fold(category_name);
-        if (!entry.category_id || std::none_of(either.begin(), either.end(), [&name](const std::u32string& category) {
-                return starts_with(name, category);
-            })) {
+        const auto has = std::count_if(either.begin(), either.end(), [&name](const std::u32string& category) {
+            return starts_with(name, category);
+        });
+        if (!entry.category_id || has == 0) {
             return result;
         }
+        filterHits += 1;  // it is in one category, however many names fit it
     }
     if (query.now > 0 && query.updated != UpdatedWithin::Any) {
         constexpr std::int64_t kDay = 24 * 60 * 60;
@@ -624,6 +642,7 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
     }
     result.matched = true;
     result.score = score;
+    result.matches = filterHits + static_cast<int>(query.words.size());  // every word was found
     std::sort(result.found_in.begin(), result.found_in.end());
     return result;
 }
@@ -665,8 +684,12 @@ std::vector<RankedEntry> search_entries(const std::vector<Entry>& entries, const
             ranked.push_back({i, std::move(result)});
         }
     }
-    std::stable_sort(ranked.begin(), ranked.end(),
-                     [](const RankedEntry& a, const RankedEntry& b) { return a.result.score < b.result.score; });
+    std::stable_sort(ranked.begin(), ranked.end(), [](const RankedEntry& a, const RankedEntry& b) {
+        if (a.result.matches != b.result.matches) {
+            return a.result.matches > b.result.matches;  // more matches first
+        }
+        return a.result.score < b.result.score;
+    });
     return ranked;
 }
 

@@ -317,10 +317,36 @@ QPushButton#historyClear:hover { color: @text-primary; }
 QPushButton#historyRow       { background: transparent; border: none; border-radius: 7px; text-align: left;
                                padding: 6px 8px; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QPushButton#historyRow:hover { background-color: @bg-elevated; }
-QPushButton#scopeChip        { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 13px;
-                               padding: 0 10px; color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
-QPushButton#scopeChip:hover  { color: @text-primary; border-color: @border-default; }
-QPushButton#scopeChip:checked { background-color: @color-deep-blue; border-color: @color-blue; color: @text-primary; }
+/* Filter chips (Gmail-style) under the list's search box; active = deep blue with its value and an ×. */
+QWidget#filterBar, QScrollArea#filterScroll, QWidget#filterRow { background: transparent; border: none; }
+QPushButton#filterChip       { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 15px; }
+QPushButton#filterChip:hover, QPushButton#filterChip:focus { border-color: @border-default; background-color: @bg-elevated; }
+QPushButton#filterChip[active="true"] { background-color: @color-deep-blue; border-color: @color-blue; }
+QPushButton#filterChip QLabel { background: transparent; }
+QLabel#chipText              { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#filterChip:hover QLabel#chipText { color: @text-primary; }
+QPushButton#filterChip[active="true"] QLabel#chipText { color: @text-primary; }
+QToolButton#chipClear        { background: transparent; border: none; border-radius: 9px; }
+QToolButton#chipClear:hover  { background-color: @color-blue; }
+QPushButton#clearFilters     { background: transparent; border: none; color: @color-sky; padding: 0 8px;
+                               font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#clearFilters:hover, QPushButton#clearFilters:focus { color: @text-primary; }
+QToolButton#chipArrow        { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 15px; }
+QToolButton#chipArrow:hover  { background-color: @bg-card; }
+/* The dropdown a chip opens, drawn like the command palette. */
+QFrame#filterDropdown        { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+QFrame#filterDropdown QLabel { background: transparent; }
+QLabel#dropHeading           { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLineEdit#dropNarrow         { padding: 6px 10px; }
+QScrollArea#dropScroll, QWidget#dropRows { background: transparent; border: none; }
+QPushButton#dropRow          { background: transparent; border: 1px solid transparent; border-radius: 8px; text-align: left; }
+QPushButton#dropRow:hover    { background-color: @bg-elevated; }
+QPushButton#dropRow[current="true"] { background-color: @color-deep-blue; border-color: @color-blue; }
+QLabel#dropTick              { border: 1px solid @border-default; border-radius: 5px; background-color: @bg-secondary; }
+QLabel#dropTick[checked="true"] { background-color: @color-primary; border-color: @color-primary; }
+QLabel#dropText              { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#dropCount             { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#dropEmpty             { color: @text-muted; font-size: @size-body; }
 QFrame#commandPalette        { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 QScrollArea#paletteScroll, QWidget#paletteRows { background: transparent; border: none; }
 QLabel#paletteHeading        { background: transparent; color: @text-muted; padding: 6px 10px 2px 10px;
@@ -348,7 +374,9 @@ QToolButton#tagRemove        { background: transparent; border: none; border-rad
 QToolButton#tagRemove:hover  { background-color: @color-primary; }
 QFrame#detailFooter          { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
 QFrame#detailFooter QLabel   { background: transparent; }
-QLabel#footerText            { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#footerCaption         { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#footerValue           { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QFrame#footerDivider         { background-color: @border-default; border: none; }
 
 /* Toast */
 QFrame#toast        { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 12px; }

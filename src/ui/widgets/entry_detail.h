@@ -19,6 +19,8 @@ class QVariantAnimation;
 
 namespace vault::ui {
 
+class FooterDates;  // the footer's "Created: … | Updated: …" (entry_detail.cpp)
+
 class CountdownBar;
 class DetailWelcome;
 
@@ -114,7 +116,7 @@ private:
     QLabel* updatedAt_ = nullptr;
     QLabel* usedAt_ = nullptr;
     QLabel* notes_ = nullptr;
-    QLabel* footer_ = nullptr;
+    FooterDates* footer_ = nullptr;
 
     bool hasPassword_ = false;
     bool revealed_ = false;

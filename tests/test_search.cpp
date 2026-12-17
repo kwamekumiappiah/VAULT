@@ -8,8 +8,12 @@
 #include "core/entry_list.h"
 #include "core/search.h"
 
+using vault::core::arrange;
 using vault::core::Category;
 using vault::core::Entry;
+using vault::core::SortOrder;
+using vault::core::ListTab;
+using vault::core::EntryFilter;
 using vault::core::fold;
 using vault::core::highlight;
 using vault::core::MatchKind;
@@ -301,9 +305,38 @@ int main() {
         CHECK(set_switch("bank is:Favourite", "is:fav", false) == "bank");
         CHECK(set_switch("no:site bank", "no:website", false) == "bank");
         CHECK(set_switch("bank is:fav", "is:fav", true) == "bank is:fav");  // never twice
+        CHECK(vault::core::without_filters("bank tag:a,b is:fav -old in:notes updated:7d no:site x:y") ==
+              "bank -old x:y");  // x:y is an unknown prefix: an ordinary word
         // What the chips write is read back the same way.
         const SearchQuery round = parse_search(set_filter("x", "tag", {"Road Trip", "Work"}, true));
         CHECK((round.tags == std::vector<std::vector<std::u32string>>{{U"road trip", U"work"}}));
+    }
+
+    // --- More matches rank higher (tags ticked, words typed) ---
+    {
+        Entry one = make(1, "Alpha");
+        one.tags = {"Home"};
+        Entry three = make(2, "Bravo");
+        three.tags = {"Home", "Work", "Travel"};
+        Entry two = make(3, "Charlie Demo");
+        two.tags = {"Home", "Work"};
+        Entry none = make(4, "Delta");
+        none.tags = {"Games"};
+        const std::vector<Entry> entries = {one, three, two, none};
+        EntryFilter filter;
+        filter.query = "tag:home,work,travel";
+        CHECK(search_entry(three, parse_search(filter.query), "").matches == 3);
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::Custom) == std::vector<std::size_t>{1, 2, 0}));
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::NameDescending) == std::vector<std::size_t>{1, 2, 0}));
+        // Every typed word must be found as well: only the item with "demo" is left.
+        filter.query = "tag:home,work,travel demo";
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::Custom) == std::vector<std::size_t>{2}));
+        // Equal counts keep the chosen sort.
+        filter.query = "tag:home";
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::NameDescending) == std::vector<std::size_t>{2, 1, 0}));
+        // The palette's search ranks the same way.
+        const auto ranked = vault::core::search_entries(entries, {}, parse_search("tag:travel,work,home"));
+        CHECK(ranked.size() == 3 && ranked[0].index == 1 && ranked[1].index == 2 && ranked[2].index == 0);
     }
 
     // --- Highlighting any text ---

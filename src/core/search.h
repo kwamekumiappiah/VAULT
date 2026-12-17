@@ -71,6 +71,9 @@ struct SearchHit {
 struct SearchResult {
     bool matched = false;
     int score = 0;  // lower = better
+    // How many things it matched: each search word, each chosen tag it has (tag:a,b,c), and each
+    // chosen category. More matches rank first; equal counts go by `score`.
+    int matches = 0;
     std::vector<SearchHit> hits;  // the best place of each word, with its letters to mark
     // Every field any word was found in (not only the best ones), most important first.
     std::vector<SearchField> found_in;
@@ -117,6 +120,10 @@ struct SearchGroup {
 // (On/off filters such as is:fav and no:password use set_switch.)
 [[nodiscard]] std::string set_filter(const std::string& text, const std::string& key,
                                      const std::vector<std::string>& values, bool joined);
+
+// `text` with every filter removed (tag:, cat:, is:fav, no:, in:, updated:, site:), keeping the
+// words, -words included. "Clear all" on the filter chips.
+[[nodiscard]] std::string without_filters(const std::string& text);
 
 // Adds or removes one value-less switch such as "is:fav" or "no:password".
 [[nodiscard]] std::string set_switch(const std::string& text, const std::string& token, bool on);

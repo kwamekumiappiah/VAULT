@@ -50,6 +50,7 @@
 #include "core/url.h"
 #include "core/vault_stats.h"
 #include "ui/dialogs/category_dialog.h"
+#include "ui/widgets/filter_dropdown.h"
 #include "ui/dialogs/confirm_dialog.h"
 #include "ui/dialogs/delete_category_dialog.h"
 #include "ui/dialogs/delete_item_dialog.h"
@@ -270,8 +271,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     search_->setObjectName("listSearch");
     search_->setPlaceholderText("Search credentials...");
     search_->setToolTip("Searches titles, descriptions, websites, usernames, tags, categories and notes "
-                        "(never passwords).\nFilters: tag:work  cat:finance  site:example  is:fav  "
-                        "no:password  no:website  no:category");
+                        "(never passwords).\nFilters (the chips below write them for you): tag:work,home  "
+                        "cat:finance  site:example  is:fav  no:password  no:website  no:category  "
+                        "in:notes  -word");
     search_->installEventFilter(this);  // focus and Esc: the recent searches
     search_->setClearButtonEnabled(true);
     search_->setFixedHeight(44);
@@ -284,23 +286,10 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     search_->installEventFilter(this);  // keeps the icon and key-cap in place on resize
     connect(search_, &QLineEdit::textChanged, this, [this] { placeSearchExtras(); });
 
-    filterButton_ = new QToolButton(listCard);
-    filterButton_->setObjectName("listTool");
-    filterButton_->setIcon(icon("funnel", QColor(palette::kTextPrimary), 18));
-    filterButton_->setIconSize(QSize(18, 18));
-    filterButton_->setFixedSize(44, 44);
-    filterButton_->setPopupMode(QToolButton::InstantPopup);
-    filterButton_->setCursor(Qt::PointingHandCursor);
-    filterButton_->setToolTip("Filter by tags");
-    filterMenu_ = new QMenu(filterButton_);
-    filterButton_->setMenu(filterMenu_);
-    connect(filterMenu_, &QMenu::aboutToShow, this, &VaultScreen::rebuildFilterMenu);
-
     auto* searchRow = new QHBoxLayout;
     searchRowLayout_ = searchRow;
     searchRow->setSpacing(12);
     searchRow->addWidget(search_, 1);
-    searchRow->addWidget(filterButton_);
 
     model_ = new EntryListModel(this);
     listStack_ = new QStackedWidget(listCard);
@@ -352,36 +341,16 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     searchBlock->addLayout(searchRow);
     topRows->addLayout(searchBlock);
 
-    // Where to search: All fields, or any of the fields (chosen fields split the results into
-    // "In title" / "In notes" ... sections). Shown while there is a search.
-    searchScope_ = new QWidget(listCard);
-    searchScope_->setObjectName("searchScope");
-    auto* chips = new QGridLayout(searchScope_);
-    chips->setContentsMargins(0, 10, 0, 0);  // the gap under the search box (none while closed)
-    chips->setHorizontalSpacing(6);
-    chips->setVerticalSpacing(6);
-    const QStringList chipNames = {"All fields", "Title", "Description", "Website", "Username", "Tags", "Category", "Notes"};
-    for (int i = 0; i < chipNames.size(); ++i) {
-        auto* chip = new QPushButton(chipNames[i], searchScope_);
-        chip->setObjectName("scopeChip");
-        chip->setCheckable(true);
-        chip->setChecked(i == 0);
-        chip->setFocusPolicy(Qt::NoFocus);  // the typing stays in the search box
-        chip->setCursor(Qt::PointingHandCursor);
-        chip->setFixedHeight(26);           // radius 13: fully round ends
-        chip->setToolTip(i == 0 ? "Search every field (never passwords)"
-                                : QString("Search the %1 (in:%2)").arg(chipNames[i].toLower(), chipNames[i].toLower()));
-        connect(chip, &QPushButton::clicked, this, [this, i] { toggleSearchField(i); });
-        chips->addWidget(chip, i / 4, i % 4);
-        scopeChips_.append(chip);
-    }
-    searchScope_->setMaximumHeight(0);  // closed until there is a search
-    scopeSlide_ = new QVariantAnimation(this);
-    scopeSlide_->setDuration(motion::kNormal);
-    scopeSlide_->setEasingCurve(motion::easing());
-    connect(scopeSlide_, &QVariantAnimation::valueChanged, this,
-            [this](const QVariant& value) { searchScope_->setMaximumHeight(value.toInt()); });
-    searchBlock->addWidget(searchScope_);
+    // The filter chips (Gmail-style), always under the search box. They write into the search
+    // text and show what it filters by; see syncFilterChips().
+    filterBar_ = new FilterBar(listCard);
+    searchBlock->addSpacing(10);
+    searchBlock->addWidget(filterBar_);
+    connect(filterBar_, &FilterBar::chipClicked, this, &VaultScreen::openFilterChip);
+    connect(filterBar_, &FilterBar::chipCleared, this, &VaultScreen::clearFilterChip);
+    connect(filterBar_, &FilterBar::clearAllClicked, this, [this] {
+        setSearchText(QString::fromStdString(core::without_filters(search_->text().toStdString())));
+    });
 
     auto* listLayout = new QVBoxLayout(listCard);
     listLayout->setContentsMargins(12, 16, 12, 14);
@@ -486,11 +455,12 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
         }
     });
     connect(detail_->welcome(), &DetailWelcome::tagRequested, this, [this](const QString& tag) {
-        showOnly({tag.toStdString()}, false, false, false);
+        showOnly(core::set_filter("", "tag", {tag.toStdString()}, true));
     });
     connect(detail_->welcome(), &DetailWelcome::attentionRequested, this, [this](Attention what) {
-        showOnly({}, what == Attention::WithoutPassword, what == Attention::WithoutWebsite,
-                 what == Attention::Uncategorized);
+        showOnly(what == Attention::WithoutPassword  ? "no:password"
+                 : what == Attention::WithoutWebsite ? "no:website"
+                                                     : "no:category");
     });
     connect(editor_, &EntryEditor::saveRequested, this, &VaultScreen::saveEditor);
     connect(editor_, &EntryEditor::cancelRequested, this, &VaultScreen::cancelEditor);
@@ -531,10 +501,6 @@ void VaultScreen::loadVault(core::VaultData* vault) {
         search_->clear();
     }
     sidebarFilter_ = core::EntryFilter{};
-    tagFilter_.clear();
-    withoutCategory_ = false;
-    withoutPassword_ = false;
-    withoutWebsite_ = false;
     refreshVault();
 }
 
@@ -551,18 +517,15 @@ void VaultScreen::clearSensitiveData() {
     forgetUndo();                  // a deleted item is not kept past a lock
     recentSearches_.clear();       // searches can hold sensitive words
     hideSearchHistory();
-    search_->clear();
-    searchFields_.clear();         // the field chips start at All fields again
-    syncSearchChips();
-    scopeSlide_->stop();
-    searchScope_->setMaximumHeight(0);
+    search_->clear();              // every filter lives in it: the chips reset with it
+    if (filterDropdown_ != nullptr) {
+        filterDropdown_->dismiss();  // its rows (tag names, counts) are removed
+    }
     sidebar_->clear();
     vault_ = nullptr;
     sidebarFilter_ = core::EntryFilter{};
-    tagFilter_.clear();
-    withoutCategory_ = false;
-    withoutPassword_ = false;
-    withoutWebsite_ = false;
+    chipState_.clear();
+    syncFilterChips();
     emptyLabel_->clear();
     footer_->clear();
     for (const ListTabParts& parts : listTabParts_) {
@@ -652,15 +615,8 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
         add(QString("Go to %1").arg(QString::fromStdString(category.name)), QString::fromStdString(category.icon), {},
             [this, id] { sidebar_->select({SidebarSelection::Kind::Category, id}); });
     }
-    if (!tagFilter_.empty() || withoutCategory_ || withoutPassword_ || withoutWebsite_ || !search_->text().isEmpty()) {
-        add("Clear search and filters", "x", {}, [this] {
-            tagFilter_.clear();
-            withoutCategory_ = false;
-            withoutPassword_ = false;
-            withoutWebsite_ = false;
-            search_->clear();
-            applyFilter();
-        });
+    if (!search_->text().isEmpty()) {
+        add("Clear search and filters", "x", {}, [this] { search_->clear(); });
     }
     if (!typed.empty()) {
         // Always offered, last: the same search in the list, with every result and the filters.
@@ -794,53 +750,227 @@ void VaultScreen::moveCategory(qlonglong categoryId, int position) {
     }
 }
 
-void VaultScreen::toggleSearchField(int chip) {
-    if (chip == 0) {
-        searchFields_.clear();  // back to every field
-    } else {
-        const auto field = static_cast<core::SearchField>(chip - 1);
-        const auto it = std::find(searchFields_.begin(), searchFields_.end(), field);
-        if (it == searchFields_.end()) {
-            searchFields_.push_back(field);
-        } else {
-            searchFields_.erase(it);  // the last one off: All fields again
+namespace {
+
+// The filter fields the "Search in" chip offers, in the search's ranking order.
+const std::vector<std::pair<core::SearchField, const char*>>& searchInFields() {
+    static const std::vector<std::pair<core::SearchField, const char*>> fields = {
+        {core::SearchField::Title, "Title"},       {core::SearchField::Subtitle, "Description"},
+        {core::SearchField::Website, "Website"},   {core::SearchField::Username, "Username"},
+        {core::SearchField::Tags, "Tags"},         {core::SearchField::Category, "Category"},
+        {core::SearchField::Notes, "Notes"},
+    };
+    return fields;
+}
+
+// Every value of a filter typed one or more times ("tag:a,b tag:c" -> a, b, c), folded.
+std::vector<std::u32string> allValues(const std::vector<std::vector<std::u32string>>& groups) {
+    std::vector<std::u32string> values;
+    for (const auto& group : groups) {
+        for (const std::u32string& value : group) {
+            if (std::find(values.begin(), values.end(), value) == values.end()) {
+                values.push_back(value);
+            }
         }
     }
-    syncSearchChips();
-    applyFilter(true);
+    return values;
 }
 
-void VaultScreen::syncSearchChips() {
-    for (int i = 0; i < scopeChips_.size(); ++i) {
-        const bool on = i == 0 ? searchFields_.empty()
-                               : std::find(searchFields_.begin(), searchFields_.end(),
-                                           static_cast<core::SearchField>(i - 1)) != searchFields_.end();
-        scopeChips_[i]->setChecked(on);
-    }
+bool listed(const std::vector<std::u32string>& values, const std::string& name) {
+    return std::find(values.begin(), values.end(), core::fold(name)) != values.end();
 }
 
-void VaultScreen::showSearchScope(bool open) {
-    const int target = open ? searchScope_->sizeHint().height() : 0;
-    if (searchScope_->maximumHeight() == target && scopeSlide_->state() != QAbstractAnimation::Running) {
+// "Streaming", or "Streaming +2" for three values: what an active chip shows.
+QString chipValue(const QStringList& values) {
+    if (values.isEmpty()) {
+        return {};
+    }
+    return values.size() == 1 ? values.first() : QString("%1 +%2").arg(values.first()).arg(values.size() - 1);
+}
+
+}  // namespace
+
+void VaultScreen::setSearchText(const QString& text) {
+    search_->setText(text);  // onSearchTextChanged: the list, the counts and the chips follow
+}
+
+void VaultScreen::syncFilterChips() {
+    const core::SearchQuery query = core::parse_search(search_->text().toStdString());
+
+    // Each value as the vault spells it ("Streaming"), or as typed when the vault has no such one.
+    const auto spelled = [](const std::vector<std::u32string>& values, const std::vector<std::string>& known) {
+        QStringList shown;
+        for (const std::u32string& value : values) {
+            const auto match = std::find_if(known.begin(), known.end(),
+                                            [&value](const std::string& name) { return core::fold(name) == value; });
+            shown << (match != known.end() ? QString::fromStdString(*match) : QString::fromStdU32String(value));
+        }
+        return shown;
+    };
+    std::vector<std::string> categoryNames;
+    std::vector<std::string> tagNames;
+    if (vault_ != nullptr) {
+        for (const core::Category& category : vault_->categories) {
+            categoryNames.push_back(category.name);
+        }
+        tagNames = core::all_tags(vault_->entries);
+    }
+    const QStringList categories = spelled(allValues(query.categories), categoryNames);
+    const QStringList tags = spelled(allValues(query.tags), tagNames);
+    QStringList missing;
+    if (query.without_password) missing << "password";
+    if (query.without_website) missing << "website";
+    if (query.without_category) missing << "category";
+    QStringList fields;
+    for (const auto& [field, name] : searchInFields()) {
+        if (query.searches(field) && !query.fields.empty()) {
+            fields << name;
+        }
+    }
+
+    // Inside a sidebar category (or Favorites) that chip would only repeat it: hidden.
+    const bool categoryChip = !sidebarFilter_.category_id && !sidebarFilter_.uncategorized_only;
+    const bool favoritesChip = !sidebarFilter_.favorites_only;
+    const bool anyFilter = !query.tags.empty() || !query.categories.empty() || !query.sites.empty() ||
+                           !query.fields.empty() || query.favorites_only || query.without_password ||
+                           query.without_website || query.without_category ||
+                           query.updated != core::UpdatedWithin::Any;
+
+    // The chips cross-fade into their new look when something changed (not on every keystroke).
+    const QString state = QStringList{categories.join(','), tags.join(','), missing.join(','), fields.join(','),
+                                      QString::number(query.favorites_only), QString::number(categoryChip),
+                                      QString::number(favoritesChip), QString::number(anyFilter)}
+                              .join('|');
+    if (state == chipState_) {
         return;
     }
-    scopeSlide_->stop();
-    if (!motion::enabled() || !isVisible()) {
-        searchScope_->setMaximumHeight(target);
+    if (!chipState_.isEmpty() && filterBar_->isVisible()) {
+        crossFade(filterBar_);
+    }
+    chipState_ = state;
+
+    filterBar_->chip(FilterBar::Category)->setVisible(categoryChip);
+    filterBar_->chip(FilterBar::Category)->setState(!categories.isEmpty(), chipValue(categories));
+    filterBar_->chip(FilterBar::Tags)->setState(!tags.isEmpty(), chipValue(tags));
+    filterBar_->chip(FilterBar::Favorites)->setVisible(favoritesChip);
+    filterBar_->chip(FilterBar::Favorites)->setState(query.favorites_only);
+    filterBar_->chip(FilterBar::Missing)->setState(!missing.isEmpty(), chipValue(missing));
+    filterBar_->chip(FilterBar::SearchIn)->setState(!fields.isEmpty(), chipValue(fields));
+    filterBar_->setClearAllVisible(anyFilter);
+}
+
+void VaultScreen::openFilterChip(FilterBar::Chip which) {
+    if (vault_ == nullptr) {
         return;
     }
-    scopeSlide_->setStartValue(searchScope_->maximumHeight());
-    scopeSlide_->setEndValue(target);
-    scopeSlide_->start();
+    const std::string text = search_->text().toStdString();
+    const core::SearchQuery query = core::parse_search(text);
+    if (which == FilterBar::Favorites) {  // a plain on/off chip: no dropdown
+        setSearchText(QString::fromStdString(core::set_switch(text, "is:fav", !query.favorites_only)));
+        return;
+    }
+    if (filterDropdown_ == nullptr) {
+        filterDropdown_ = new FilterDropdown(window());
+        connect(filterDropdown_, &FilterDropdown::changed, this,
+                [this](const QStringList& values) { applyChipValues(openChip_, values); });
+    }
+
+    std::vector<FilterOption> options;
+    QString heading;
+    QString empty;
+    bool searchable = false;
+    switch (which) {
+    case FilterBar::Category: {
+        const core::VaultCounts counts = core::count_entries(vault_->entries);
+        const std::vector<std::u32string> chosen = allValues(query.categories);
+        for (const core::Category& category : vault_->categories) {
+            options.push_back({QString::fromStdString(category.name), QString::fromStdString(category.name),
+                               QString::fromStdString(category.icon),
+                               static_cast<int>(counts.in_category(category.id)), listed(chosen, category.name)});
+        }
+        heading = "Show items in any of these categories";
+        empty = "No categories yet";
+        searchable = vault_->categories.size() > 6;
+        break;
+    }
+    case FilterBar::Tags: {
+        const std::vector<std::u32string> chosen = allValues(query.tags);
+        // Every tag, most used first (equal counts A to Z).
+        for (const core::TagCount& tag : core::overview(vault_->entries, 0, static_cast<std::size_t>(-1)).top_tags) {
+            options.push_back({QString::fromStdString(tag.tag), QString::fromStdString(tag.tag), {},
+                               static_cast<int>(tag.count), listed(chosen, tag.tag)});
+        }
+        heading = "Show items with any of these tags";
+        empty = "No tags yet. Add tags to an item in its editor.";
+        searchable = true;
+        break;
+    }
+    case FilterBar::Missing: {
+        const core::VaultOverview overview = core::overview(vault_->entries, 0, 0);
+        options.push_back({"password", "No password", "key-round", static_cast<int>(overview.without_password),
+                           query.without_password});
+        options.push_back({"website", "No website", "globe", static_cast<int>(overview.without_website),
+                           query.without_website});
+        options.push_back({"category", "No category", "inbox", static_cast<int>(overview.uncategorized),
+                           query.without_category});
+        heading = "Show items that are missing";
+        break;
+    }
+    case FilterBar::SearchIn:
+        for (const auto& [field, name] : searchInFields()) {
+            options.push_back({QString::fromStdString(core::field_name(field)), name, {}, -1,
+                               !query.fields.empty() && query.searches(field)});
+        }
+        heading = "Search only in (each one gets its own section)";
+        break;
+    default:
+        return;
+    }
+    openChip_ = which;
+    filterDropdown_->open(filterBar_->chip(which), heading, std::move(options), searchable, empty);
+}
+
+void VaultScreen::applyChipValues(FilterBar::Chip which, const QStringList& values) {
+    std::vector<std::string> chosen;
+    for (const QString& value : values) {
+        chosen.push_back(value.toStdString());
+    }
+    std::string text = search_->text().toStdString();
+    switch (which) {
+    case FilterBar::Category:
+        text = core::set_filter(text, "cat", chosen, true);
+        break;
+    case FilterBar::Tags:
+        text = core::set_filter(text, "tag", chosen, true);
+        break;
+    case FilterBar::Missing:
+        for (const char* what : {"password", "website", "category"}) {
+            const bool on = std::find(chosen.begin(), chosen.end(), what) != chosen.end();
+            text = core::set_switch(text, std::string("no:") + what, on);
+        }
+        break;
+    case FilterBar::SearchIn:
+        text = core::set_filter(text, "in", chosen, false);
+        break;
+    default:
+        return;
+    }
+    setSearchText(QString::fromStdString(text));
+}
+
+void VaultScreen::clearFilterChip(FilterBar::Chip which) {
+    if (filterDropdown_ != nullptr && filterDropdown_->anchor() == filterBar_->chip(which)) {
+        filterDropdown_->dismiss();
+    }
+    if (which == FilterBar::Favorites) {
+        setSearchText(QString::fromStdString(core::set_switch(search_->text().toStdString(), "is:fav", false)));
+    } else {
+        applyChipValues(which, {});  // none chosen: its filters are removed from the text
+    }
 }
 
 void VaultScreen::onSearchTextChanged(const QString& text) {
     sidebarFilter_.query = text.trimmed().toStdString();
-    if (text.trimmed().isEmpty() && !searchFields_.empty()) {
-        searchFields_.clear();  // a new search starts in every field again
-        syncSearchChips();
-    }
-    showSearchScope(!text.trimmed().isEmpty());
     applyFilter(true);  // the results cross-fade as you type
     if (text.isEmpty() && search_->hasFocus()) {
         showSearchHistory();
@@ -954,12 +1084,8 @@ void VaultScreen::onEntrySelectionChanged() {
 }
 
 core::EntryFilter VaultScreen::currentFilter() const {
-    core::EntryFilter filter = sidebarFilter_;
-    filter.tags = tagFilter_;
-    filter.uncategorized_only = filter.uncategorized_only || withoutCategory_;
-    filter.without_password = withoutPassword_;
-    filter.without_website = withoutWebsite_;
-    filter.search_fields = searchFields_;
+    core::EntryFilter filter = sidebarFilter_;  // the search text holds every filter (the chips write it)
+    filter.now = QDateTime::currentSecsSinceEpoch();  // for updated:
     return filter;
 }
 
@@ -990,21 +1116,20 @@ void VaultScreen::updateListChrome() {
     }
     fitListTabs();
 
-    const bool filtering = !tagFilter_.empty() || withoutCategory_ || withoutPassword_ || withoutWebsite_;
-    filterButton_->setProperty("active", filtering);
-
-    filterButton_->style()->unpolish(filterButton_);
-    filterButton_->style()->polish(filterButton_);
+    syncFilterChips();
+    const core::SearchQuery query = core::parse_search(sidebarFilter_.query);
+    const bool searching = !query.words.empty() || !query.excluded.empty();
+    const bool filtering = !query.empty() && !searching;
 
     const int shown = model_->rowCount();
     footer_->setText(QString("Showing %1 of %2 %3").arg(shown).arg(total).arg(total == 1 ? "item" : "items"));
 
     if (shown == 0) {
         QString message = "No items in this category yet.";
-        if (!sidebarFilter_.query.empty()) {
+        if (searching) {
             message = "No items match your search.";
         } else if (filtering) {
-            message = "No items match the filter.";
+            message = "No items match the filters.";
         } else if (tab_ == core::ListTab::Recent) {
             message = "Nothing used yet.\nItems you copy, reveal or open show up here.";
         } else if (tab_ == core::ListTab::Favorites || sidebarFilter_.favorites_only) {
@@ -1015,63 +1140,6 @@ void VaultScreen::updateListChrome() {
     } else {
         listStack_->setCurrentWidget(listHolder_);
     }
-}
-
-void VaultScreen::rebuildFilterMenu() {
-    filterMenu_->clear();
-    if (vault_ == nullptr) {
-        return;
-    }
-    QAction* heading = filterMenu_->addAction("Show items with any of these tags:");
-    heading->setEnabled(false);
-    const std::vector<std::string> tags = core::all_tags(vault_->entries);
-    if (tags.empty()) {
-        filterMenu_->addAction("(no tags yet)")->setEnabled(false);
-    }
-    for (const std::string& tag : tags) {
-        QAction* action = filterMenu_->addAction(QString::fromStdString(tag));
-        action->setCheckable(true);
-        action->setChecked(std::find(tagFilter_.begin(), tagFilter_.end(), tag) != tagFilter_.end());
-        connect(action, &QAction::toggled, this, [this, tag](bool on) {
-            tagFilter_.erase(std::remove(tagFilter_.begin(), tagFilter_.end(), tag), tagFilter_.end());
-            if (on) {
-                tagFilter_.push_back(tag);
-            }
-            applyFilter();
-        });
-    }
-    filterMenu_->addSeparator();
-    QAction* without = filterMenu_->addAction("Only items without a category");
-    without->setCheckable(true);
-    without->setChecked(withoutCategory_);
-    connect(without, &QAction::toggled, this, [this](bool on) {
-        withoutCategory_ = on;
-        applyFilter();
-    });
-    QAction* noPassword = filterMenu_->addAction("Only items without a password");
-    noPassword->setCheckable(true);
-    noPassword->setChecked(withoutPassword_);
-    connect(noPassword, &QAction::toggled, this, [this](bool on) {
-        withoutPassword_ = on;
-        applyFilter();
-    });
-    QAction* noWebsite = filterMenu_->addAction("Only items without a website");
-    noWebsite->setCheckable(true);
-    noWebsite->setChecked(withoutWebsite_);
-    connect(noWebsite, &QAction::toggled, this, [this](bool on) {
-        withoutWebsite_ = on;
-        applyFilter();
-    });
-    filterMenu_->addSeparator();
-    QAction* clearAll = filterMenu_->addAction("Clear filters");
-    clearAll->setEnabled(!tagFilter_.empty() || withoutCategory_ || withoutPassword_ || withoutWebsite_);
-    connect(clearAll, &QAction::triggered, this, [this] {
-        tagFilter_.clear();
-        withoutCategory_ = false;
-        withoutPassword_ = false;
-        withoutWebsite_ = false;
-        applyFilter();
-    });
 }
 
 void VaultScreen::selectEntry(std::int64_t id) {
@@ -1363,7 +1431,7 @@ void VaultScreen::fitListTabs() {
         }
         return total;
     };
-    // Narrow card: sort and + move down beside the filter button rather than squeeze the tabs
+    // Narrow card: sort and + move down beside the search box rather than squeeze the tabs
     // into each other; they come back once the tabs fit beside them again.
     const bool moveDown = widthAt(3) > availableFor(true);
     if (moveDown != toolsInSearchRow_) {
@@ -1740,12 +1808,7 @@ void VaultScreen::showSavedEntry(std::int64_t id, bool inserted) {
     if (model_->rowOf(id) < 0) {
         // The view hides it (another category, Favorites, Recent, a search or a tag filter):
         // show everything, so you see where it went.
-        search_->clear();
-        tagFilter_.clear();
-        withoutCategory_ = false;
-        withoutPassword_ = false;
-        withoutWebsite_ = false;
-        rebuildFilterMenu();
+        search_->clear();  // the search and every filter
         if (tab_ != core::ListTab::All) {
             listTabs_->button(0)->click();
         }
@@ -1920,22 +1983,15 @@ void VaultScreen::updateWelcome() {
     detail_->welcome()->setData(data);
 }
 
-void VaultScreen::showOnly(std::vector<std::string> tags, bool withoutPassword, bool withoutWebsite,
-                           bool withoutCategory) {
+void VaultScreen::showOnly(const std::string& filterText) {
     if (vault_ == nullptr) {
         return;
     }
-    search_->clear();
-    tagFilter_ = std::move(tags);
-    withoutCategory_ = withoutCategory;
-    withoutPassword_ = withoutPassword;
-    withoutWebsite_ = withoutWebsite;
-    rebuildFilterMenu();
     if (tab_ != core::ListTab::All) {
         listTabs_->button(0)->click();
     }
     sidebar_->selectAllItems();
-    applyFilter();
+    setSearchText(QString::fromStdString(filterText));  // the chip lights up with it
 }
 
 void VaultScreen::deleteEntry(std::int64_t id) {
@@ -1980,7 +2036,6 @@ void VaultScreen::deleteEntry(std::int64_t id) {
     }
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
     model_->setEntries(vault_->entries);
-    rebuildFilterMenu();  // its last tag may be gone
     applyFilter(false);   // the row has its own animation
     rowDelegate_->showRemoved(picture, at, below);
     focusList();
@@ -1996,7 +2051,6 @@ void VaultScreen::undoDelete() {
     pendingUndo_.reset();
     undoTimer_->stop();
     emit undoClosed();
-    rebuildFilterMenu();      // its tags are back
     showSavedEntry(id, true); // back in its place, with the new-row glow
     emit notify(QString("Restored %1.").arg(quoted(title.toStdString())));
 }

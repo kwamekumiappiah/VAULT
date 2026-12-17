@@ -5,6 +5,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QLocale>
 #include <QLabel>
 #include <QPainter>
 #include <QPropertyAnimation>
@@ -26,6 +27,7 @@
 #include "ui/palette.h"
 #include "ui/widgets/countdown_bar.h"
 #include "ui/widgets/detail_welcome.h"
+#include "ui/widgets/elided_label.h"
 
 namespace vault::ui {
 
@@ -93,11 +95,15 @@ QLabel* makeValue(QWidget* parent, const char* objectName = "fieldValue") {
     return label;
 }
 
+// "Nov 30, 2026, 6:14 PM": the date as in the design, the time in the PC's own clock format
+// (Windows' short time setting: "6:14 PM" on a 12-hour clock, "18:14" on a 24-hour one).
 QString formatTime(std::int64_t seconds) {
     if (seconds <= 0) {
         return QStringLiteral("Never");
     }
-    return QDateTime::fromSecsSinceEpoch(seconds).toString(QStringLiteral("MMM d, yyyy, h:mm AP"));
+    const QDateTime when = QDateTime::fromSecsSinceEpoch(seconds);
+    return QStringLiteral("%1, %2").arg(when.toString(QStringLiteral("MMM d, yyyy")),
+                                        QLocale::system().toString(when.time(), QLocale::ShortFormat));
 }
 
 // The header's star at `scale` (1 = normal), centred in a fixed square so the button
@@ -115,6 +121,55 @@ QPixmap starIcon(bool filled, qreal scale, qreal ratio) {
 }
 
 }  // namespace
+
+// The footer's two dates as two equal labelled columns with a thin divider between them:
+//   Created                 |  Last updated
+//   May 14, 2026, 6:14 PM   |  May 18, 2026, 9:02 AM
+// It keeps this shape at every width (nothing snaps onto another line); a value that ever
+// doesn't fit ends in "..." and shows in full on hover.
+class FooterDates : public QWidget {
+public:
+    explicit FooterDates(QWidget* parent) : QWidget(parent) {
+        auto* columns = new QHBoxLayout(this);
+        columns->setContentsMargins(0, 0, 0, 0);
+        columns->setSpacing(16);
+        created_ = addColumn("Created", columns);
+        auto* divider = new QFrame(this);
+        divider->setObjectName("footerDivider");
+        divider->setFixedSize(1, 28);
+        columns->addWidget(divider, 0, Qt::AlignVCenter);
+        updated_ = addColumn("Last updated", columns);
+    }
+    void setDates(const QString& created, const QString& updated) {
+        created_->setText(created);
+        updated_->setText(updated);
+        created_->update();
+        updated_->update();
+    }
+    void clear() {
+        created_->clear();
+        updated_->clear();
+    }
+
+private:
+    QLabel* addColumn(const QString& caption, QHBoxLayout* columns) {
+        auto* column = new QWidget(this);
+        auto* lines = new QVBoxLayout(column);
+        lines->setContentsMargins(0, 0, 0, 0);
+        lines->setSpacing(2);
+        auto* title = new QLabel(caption, column);
+        title->setObjectName("footerCaption");
+        auto* value = new ElidedLabel(QString(), column);
+        value->setObjectName("footerValue");
+        lines->addWidget(title);
+        lines->addWidget(value);
+        columns->addWidget(column, 1);  // equal halves: the divider sits in the middle
+        return value;
+    }
+
+    QLabel* created_ = nullptr;
+    QLabel* updated_ = nullptr;
+};
 
 EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     stack_ = new QStackedWidget(this);
@@ -336,15 +391,10 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     // --- Footer: created / updated ---
     auto* footer = new QFrame(content_);
     footer->setObjectName("detailFooter");
-    auto* footerIcon = new QLabel(footer);
-    footerIcon->setPixmap(iconPixmap("info", QColor(palette::kTextMuted), 16));
-    footer_ = new QLabel(footer);
-    footer_->setObjectName("footerText");
-    footer_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    footer_ = new FooterDates(footer);
     auto* footerLayout = new QHBoxLayout(footer);
-    footerLayout->setContentsMargins(14, 10, 14, 10);
-    footerLayout->setSpacing(10);
-    footerLayout->addWidget(footerIcon);
+    footerLayout->setContentsMargins(16, 10, 16, 10);
+    footerLayout->setSpacing(8);
     footerLayout->addWidget(footer_, 1);
 
     auto* contentLayout = new QVBoxLayout(content_);
@@ -447,11 +497,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     notes_->setProperty("empty", entry.notes.empty());
     notes_->style()->unpolish(notes_);
     notes_->style()->polish(notes_);
-    // The footer gives dates only (the Activity tab has the times), so it fits on one line.
-    const auto day = [](std::int64_t seconds) {
-        return QDateTime::fromSecsSinceEpoch(seconds).toString(QStringLiteral("MMM d, yyyy"));
-    };
-    footer_->setText(QString("Created: %1      |      Updated: %2").arg(day(entry.created_at), day(entry.updated_at)));
+    footer_->setDates(formatTime(entry.created_at), formatTime(entry.updated_at));
 
     stack_->setCurrentWidget(content_);
     moveUnderline(false);
