@@ -69,6 +69,7 @@ namespace vault::ui {
 namespace {
 
 constexpr int kUndoMs = 8000;  // how long Undo is offered after deleting an item
+constexpr int kRecentSearches = 5;  // how many recent searches are offered
 
 constexpr int kDashboardWidth = 320;
 constexpr int kShowDashboardFrom = 1110;  // narrower than this: the dashboard column hides
@@ -263,6 +264,10 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     search_ = new QLineEdit(listCard);
     search_->setObjectName("listSearch");
     search_->setPlaceholderText("Search credentials...");
+    search_->setToolTip("Searches titles, descriptions, websites, usernames, tags, categories and notes "
+                        "(never passwords).\nFilters: tag:work  cat:finance  site:example  is:fav  "
+                        "no:password  no:website  no:category");
+    search_->installEventFilter(this);  // focus and Esc: the recent searches
     search_->setClearButtonEnabled(true);
     search_->setFixedHeight(44);
     searchIcon_ = new QLabel(search_);  // a 20 px icon (a QLineEdit action would shrink it to 16)
@@ -415,6 +420,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(sidebar_, &Sidebar::lockRequested, this, &VaultScreen::lockRequested);
     connect(sidebar_, &Sidebar::quitRequested, this, &VaultScreen::quitRequested);
     connect(search_, &QLineEdit::textChanged, this, &VaultScreen::onSearchTextChanged);
+    connect(search_, &QLineEdit::returnPressed, this, &VaultScreen::rememberSearch);
     // The detail follows the chosen (selected) row, not the keyboard cursor: see handleListKey().
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, &VaultScreen::onEntrySelectionChanged);
     list_->installEventFilter(this);  // arrow keys move the cursor only
@@ -503,6 +509,8 @@ void VaultScreen::clearSensitiveData() {
     detail_->clear();
     detail_->welcome()->clear();  // no numbers left behind
     forgetUndo();                  // a deleted item is not kept past a lock
+    recentSearches_.clear();       // searches can hold sensitive words
+    hideSearchHistory();
     search_->clear();
     sidebar_->clear();
     vault_ = nullptr;
@@ -646,7 +654,80 @@ void VaultScreen::moveCategory(qlonglong categoryId, int position) {
 
 void VaultScreen::onSearchTextChanged(const QString& text) {
     sidebarFilter_.query = text.trimmed().toStdString();
-    applyFilter(false);  // no fade while typing
+    applyFilter(true);  // the results cross-fade as you type
+    if (text.isEmpty() && search_->hasFocus()) {
+        showSearchHistory();
+    } else {
+        hideSearchHistory();
+    }
+}
+
+void VaultScreen::rememberSearch() {
+    const QString text = search_->text().trimmed();
+    if (text.size() < 2) {
+        return;
+    }
+    recentSearches_.removeIf([&text](const QString& old) { return old.compare(text, Qt::CaseInsensitive) == 0; });
+    recentSearches_.prepend(text);
+    while (recentSearches_.size() > kRecentSearches) {
+        recentSearches_.removeLast();
+    }
+}
+
+void VaultScreen::showSearchHistory() {
+    if (recentSearches_.isEmpty() || vault_ == nullptr) {
+        hideSearchHistory();
+        return;
+    }
+    // Rebuilt each time it opens (never while one of its own buttons is being clicked).
+    if (searchHistory_ == nullptr) {
+        searchHistory_ = new QFrame(listCard_);
+        searchHistory_->setObjectName("searchHistory");
+    }
+    for (QObject* child : searchHistory_->children()) {
+        if (auto* widget = qobject_cast<QWidget*>(child)) {
+            widget->hide();
+            widget->deleteLater();
+        }
+    }
+    delete searchHistory_->layout();
+    auto* layout = new QVBoxLayout(searchHistory_);
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(2);
+    auto* title = new QLabel("Recent searches", searchHistory_);
+    title->setObjectName("historyTitle");
+    auto* clearButton = new QPushButton("Clear", searchHistory_);
+    clearButton->setObjectName("historyClear");
+    clearButton->setFocusPolicy(Qt::NoFocus);  // clicking keeps the typing in the search box
+    clearButton->setCursor(Qt::PointingHandCursor);
+    connect(clearButton, &QPushButton::clicked, this, [this] {
+        recentSearches_.clear();
+        hideSearchHistory();
+    });
+    auto* header = new QHBoxLayout;
+    header->setContentsMargins(8, 2, 2, 2);
+    header->addWidget(title);
+    header->addStretch();
+    header->addWidget(clearButton);
+    layout->addLayout(header);
+    for (const QString& text : recentSearches_) {
+        auto* row = new QPushButton(icon("clock", QColor(palette::kTextMuted), 14), text, searchHistory_);
+        row->setObjectName("historyRow");
+        row->setFocusPolicy(Qt::NoFocus);
+        row->setCursor(Qt::PointingHandCursor);
+        connect(row, &QPushButton::clicked, this, [this, text] { search_->setText(text); });  // a copy of the text
+        layout->addWidget(row);
+    }
+    const QPoint at = search_->mapTo(listCard_, QPoint(0, search_->height() + 6));
+    searchHistory_->setGeometry(at.x(), at.y(), search_->width(), searchHistory_->sizeHint().height());
+    searchHistory_->raise();
+    searchHistory_->show();
+}
+
+void VaultScreen::hideSearchHistory() {
+    if (searchHistory_ != nullptr) {
+        searchHistory_->hide();
+    }
 }
 
 void VaultScreen::onEntrySelectionChanged() {
@@ -679,6 +760,9 @@ void VaultScreen::onEntrySelectionChanged() {
         detail_->clear();
         return;
     }
+    if (!sidebarFilter_.query.empty()) {
+        rememberSearch();  // it found what you wanted
+    }
     detail_->showEntry(*entry, categoryName(entry->category_id), categoryIcon(entry->category_id));
 }
 
@@ -709,7 +793,7 @@ void VaultScreen::updateListChrome() {
     updateWelcome();  // the welcome panel's numbers follow every change
     const std::size_t total = vault_ != nullptr ? vault_->entries.size() : 0;
     const core::TabCounts counts =
-        vault_ != nullptr ? core::count_tabs(vault_->entries, currentFilter()) : core::TabCounts{};
+        vault_ != nullptr ? core::count_tabs(vault_->entries, currentFilter(), vault_->categories) : core::TabCounts{};
     listTabParts_[0].badge->setText(QString::number(counts.all));
     listTabParts_[1].badge->setText(QString::number(counts.favorites));
     listTabParts_[2].badge->setText(QString::number(counts.recent));  // hidden: Recent shows no count
@@ -1457,6 +1541,18 @@ bool VaultScreen::eventFilter(QObject* watched, QEvent* event) {
     }
     if (watched == list_ && event->type() == QEvent::KeyPress && handleListKey(static_cast<QKeyEvent*>(event))) {
         return true;
+    }
+    if (watched == search_) {
+        if (event->type() == QEvent::FocusIn && search_->text().isEmpty()) {
+            showSearchHistory();
+        } else if (event->type() == QEvent::FocusOut) {
+            rememberSearch();
+            hideSearchHistory();
+        } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape
+                   && searchHistory_ != nullptr && searchHistory_->isVisible()) {
+            hideSearchHistory();  // the first Esc closes the list only
+            return true;
+        }
     }
     if (event->type() == QEvent::Resize) {
         if (watched == listTabBar_) {

@@ -27,9 +27,12 @@ enum class SortOrder {
 
 // Which entries to list, in order, as positions in `entries`: those that pass `filter` and
 // `tab`, sorted by `sort`. The Recent tab always lists the most recently used first and
-// ignores `sort`. Ties keep a stable order (by id).
+// ignores `sort`. Ties keep a stable order (by id). While `filter.query` is set, the best
+// matches come first (see search.h) and `sort` only orders equal matches. `categories` gives
+// the category names the search can find.
 [[nodiscard]] std::vector<std::size_t> arrange(const std::vector<Entry>& entries, const EntryFilter& filter,
-                                               ListTab tab, SortOrder sort);
+                                               ListTab tab, SortOrder sort,
+                                               const std::vector<Category>& categories = {});
 
 // How many entries each tab would list for this filter.
 struct TabCounts {
@@ -37,7 +40,8 @@ struct TabCounts {
     std::size_t favorites = 0;
     std::size_t recent = 0;
 };
-[[nodiscard]] TabCounts count_tabs(const std::vector<Entry>& entries, const EntryFilter& filter);
+[[nodiscard]] TabCounts count_tabs(const std::vector<Entry>& entries, const EntryFilter& filter,
+                                   const std::vector<Category>& categories = {});
 
 // Every tag used by any entry, once each, sorted A to Z ignoring case.
 [[nodiscard]] std::vector<std::string> all_tags(const std::vector<Entry>& entries);

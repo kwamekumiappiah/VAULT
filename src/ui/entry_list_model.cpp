@@ -1,10 +1,53 @@
 #include "ui/entry_list_model.h"
 
+#include <QPoint>
+#include <QVariantList>
 #include <utility>
 
 #include "core/url.h"
 
 namespace vault::ui {
+
+namespace {
+
+// The row's second line: the website's host; else the username; else the description. Also
+// which field that is, so a match there needs no "Found in" label.
+std::pair<std::string, core::SearchField> secondLine(const core::Entry& entry) {
+    const std::string domain = core::display_domain(entry.url);
+    if (!domain.empty()) {
+        return {domain, core::SearchField::Website};
+    }
+    if (!entry.username.empty()) {
+        return {entry.username, core::SearchField::Username};
+    }
+    return {entry.subtitle, core::SearchField::Subtitle};
+}
+
+// Byte ranges of UTF-8 text -> QPoint(first, count) in the QString made from it.
+QVariantList marks(const std::string& text, const std::vector<std::pair<std::size_t, std::size_t>>& ranges) {
+    QVariantList out;
+    for (const auto& range : ranges) {
+        const int first = static_cast<int>(QString::fromUtf8(text.data(), static_cast<qsizetype>(range.first)).size());
+        const int last = static_cast<int>(QString::fromUtf8(text.data(), static_cast<qsizetype>(range.second)).size());
+        out.push_back(QPoint(first, last - first));
+    }
+    return out;
+}
+
+QString fieldName(core::SearchField field) {
+    switch (field) {
+    case core::SearchField::Title:    return "title";
+    case core::SearchField::Subtitle: return "description";
+    case core::SearchField::Website:  return "website";
+    case core::SearchField::Username: return "username";
+    case core::SearchField::Tags:     return "tags";
+    case core::SearchField::Category: return "category";
+    case core::SearchField::Notes:    return "notes";
+    }
+    return {};
+}
+
+}  // namespace
 
 EntryListModel::EntryListModel(QObject* parent) : QAbstractListModel(parent) {}
 
@@ -18,6 +61,7 @@ void EntryListModel::setEntries(std::vector<core::Entry> entries) {
 void EntryListModel::setCategories(const std::vector<core::Category>& categories) {
     beginResetModel();
     categories_.clear();
+    categoryList_ = categories;
     for (const core::Category& category : categories) {
         categories_[category.id] = {QString::fromStdString(category.name), QString::fromStdString(category.icon)};
     }
@@ -27,6 +71,7 @@ void EntryListModel::setCategories(const std::vector<core::Category>& categories
 void EntryListModel::setView(core::EntryFilter filter, core::ListTab tab, core::SortOrder sort) {
     beginResetModel();
     filter_ = std::move(filter);
+    query_ = core::parse_search(filter_.query);
     tab_ = tab;
     sort_ = sort;
     rebuildVisibleRows();
@@ -38,8 +83,10 @@ void EntryListModel::clear() {
     entries_.clear();
     entries_.shrink_to_fit();
     categories_.clear();
+    categoryList_.clear();
     visible_.clear();
     filter_ = core::EntryFilter{};
+    query_ = core::SearchQuery{};
     endResetModel();
 }
 
@@ -76,13 +123,34 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
         return QString::fromStdString(entry->title);
     case IdRole:
         return QVariant::fromValue<qlonglong>(entry->id);
-    case DomainRole: {
-        // The website; else the username; else the description.
-        const std::string domain = core::display_domain(entry->url);
-        if (!domain.empty()) {
-            return QString::fromStdString(domain);
+    case DomainRole:
+        return QString::fromStdString(secondLine(*entry).first);
+    case TitleMarksRole:
+        return query_.words.empty() ? QVariantList{} : marks(entry->title, core::highlight(entry->title, query_));
+    case DomainMarksRole: {
+        if (query_.words.empty()) {
+            return QVariantList{};
         }
-        return QString::fromStdString(!entry->username.empty() ? entry->username : entry->subtitle);
+        const std::string line = secondLine(*entry).first;
+        return marks(line, core::highlight(line, query_));
+    }
+    case FoundInRole: {
+        if (query_.words.empty()) {
+            return QString();
+        }
+        // The most important field a word was found in that the row doesn't show.
+        const core::SearchResult result = core::search_entry(*entry, query_, categoryNameOf(*entry).toStdString());
+        const core::SearchField shown = secondLine(*entry).second;
+        bool any = false;
+        core::SearchField hidden = core::SearchField::Notes;
+        for (const core::SearchHit& hit : result.hits) {
+            if (hit.field != core::SearchField::Title && hit.field != shown && (!any || hit.field < hidden)) {
+                hidden = hit.field;
+                any = true;
+            }
+        }
+        // Only where it was found, never the text found there (notes stay private on screen).
+        return any ? QString("Found in %1").arg(fieldName(hidden)) : QString();
     }
     case CategoryNameRole:
     case CategoryIconRole: {
@@ -101,7 +169,12 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
 }
 
 void EntryListModel::rebuildVisibleRows() {
-    visible_ = core::arrange(entries_, filter_, tab_, sort_);
+    visible_ = core::arrange(entries_, filter_, tab_, sort_, categoryList_);
+}
+
+QString EntryListModel::categoryNameOf(const core::Entry& entry) const {
+    const auto it = entry.category_id ? categories_.find(*entry.category_id) : categories_.end();
+    return it == categories_.end() ? QString() : it->second.name;
 }
 
 }  // namespace vault::ui

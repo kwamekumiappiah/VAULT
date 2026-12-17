@@ -54,6 +54,41 @@ bool hovered(const QStyleOptionViewItem& option, const QRectF& spot) {
 
 }  // namespace
 
+namespace {
+
+// Soft marks behind the matched letters of `full`, drawn as it is shown (`shown`: maybe cut
+// with "..."). `marks`: QPoint(first, count) in `full`. Marks past the cut are left out.
+void paintMarks(QPainter& painter, const QRectF& rect, const QString& full, const QString& shown,
+                const QFontMetrics& metrics, const QVariantList& marks) {
+    if (marks.isEmpty() || shown.isEmpty()) {
+        return;
+    }
+    const bool cut = shown != full;
+    const int visible = cut ? std::max(0, static_cast<int>(shown.size()) - 1) : static_cast<int>(full.size());
+    QColor fill(palette::kGlowCyan);
+    fill.setAlphaF(0.28F);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(fill);
+    for (const QVariant& value : marks) {
+        const QPoint mark = value.toPoint();
+        const int first = mark.x();
+        const int last = std::min(mark.x() + mark.y(), visible);
+        if (first >= last) {
+            continue;
+        }
+        const qreal x0 = rect.left() + metrics.horizontalAdvance(full.left(first));
+        const qreal x1 = rect.left() + metrics.horizontalAdvance(full.left(last));
+        const qreal height = metrics.height();
+        const qreal y = rect.center().y() - height / 2;
+        painter.drawRoundedRect(QRectF(x0 - 1, y, x1 - x0 + 2, height), 3, 3);
+    }
+    painter.restore();
+}
+
+}  // namespace
+
 EntryRowDelegate::EntryRowDelegate(QObject* parent)
     : QStyledItemDelegate(parent), slide_(new QVariantAnimation(this)), flash_(new QVariantAnimation(this)),
       pop_(new QVariantAnimation(this)) {
@@ -253,14 +288,32 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     const int width = static_cast<int>(parts.text.width());
     const qreal block = titleMetrics.height() + 2 + domainMetrics.height();
     const qreal top = parts.text.center().y() - block / 2;
+    // While searching, the matched letters get a soft cyan mark behind them, and a match in a
+    // field the row doesn't show says where it was ("Found in notes"), never what it found.
+    const QRectF titleRect(parts.text.left(), top, width, titleMetrics.height());
+    const QString titleShown = titleMetrics.elidedText(title, Qt::ElideRight, width);
+    paintMarks(*painter, titleRect, title, titleShown, titleMetrics, index.data(EntryListModel::TitleMarksRole).toList());
     painter->setFont(titleFont);
     painter->setPen(QColor(palette::kTextPrimary));
-    painter->drawText(QRectF(parts.text.left(), top, width, titleMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter,
-                      titleMetrics.elidedText(title, Qt::ElideRight, width));
+    painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, titleShown);
+
+    const QString foundIn = index.data(EntryListModel::FoundInRole).toString();
+    const int foundWidth = foundIn.isEmpty() ? 0 : domainMetrics.horizontalAdvance(foundIn);
+    const int gap = domain.isEmpty() || foundIn.isEmpty() ? 0 : domainMetrics.horizontalAdvance(QStringLiteral("  \u00B7  "));
+    const int domainWidth = std::max(0, width - foundWidth - gap);
+    const QRectF domainRect(parts.text.left(), top + titleMetrics.height() + 2, domainWidth, domainMetrics.height());
+    const QString domainShown = domainMetrics.elidedText(domain, Qt::ElideRight, domainWidth);
+    paintMarks(*painter, domainRect, domain, domainShown, domainMetrics, index.data(EntryListModel::DomainMarksRole).toList());
     painter->setFont(domainFont);
     painter->setPen(QColor(palette::kTextSecondary));
-    painter->drawText(QRectF(parts.text.left(), top + titleMetrics.height() + 2, width, domainMetrics.height()),
-                      Qt::AlignLeft | Qt::AlignVCenter, domainMetrics.elidedText(domain, Qt::ElideRight, width));
+    painter->drawText(domainRect, Qt::AlignLeft | Qt::AlignVCenter, domainShown);
+    if (!foundIn.isEmpty()) {
+        const qreal x = parts.text.left() + domainMetrics.horizontalAdvance(domainShown);
+        const QString text = (domainShown.isEmpty() ? QString() : QStringLiteral("  \u00B7  ")) + foundIn;
+        painter->setPen(QColor(palette::kColorSky));
+        painter->drawText(QRectF(x, domainRect.top(), parts.text.right() - x, domainRect.height()),
+                          Qt::AlignLeft | Qt::AlignVCenter, domainMetrics.elidedText(text, Qt::ElideRight, static_cast<int>(parts.text.right() - x)));
+    }
 
     // Category chip: icon + name in a full pill (left out on narrow rows; the detail still shows it).
     if (!parts.chip.isEmpty()) {

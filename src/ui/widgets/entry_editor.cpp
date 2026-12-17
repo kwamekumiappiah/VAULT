@@ -27,6 +27,8 @@ namespace vault::ui {
 
 namespace {
 
+constexpr qreal kMaskSpacing = 4.0;  // px between the dots of a hidden password
+
 constexpr int kFieldHeight = 40;
 constexpr int kMessageHeight = 18;  // a message line is always kept free, so nothing jumps
 constexpr qlonglong kNoCategory = -1;
@@ -90,6 +92,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     showPassword_ = new QToolButton(form);
     showPassword_->setObjectName("fieldButton");
     showPassword_->setIconSize(QSize(16, 16));
+    setPasswordVisible(false);  // the eye icon, and spaced-out dots from the start
     showPassword_->setFixedSize(kFieldHeight, kFieldHeight);
     showPassword_->setCursor(Qt::PointingHandCursor);
     showPassword_->setFocusPolicy(Qt::NoFocus);
@@ -368,6 +371,11 @@ void EntryEditor::checkLength(QLineEdit* field, QLabel* message, std::size_t lim
 
 void EntryEditor::setPasswordVisible(bool visible) {
     password_->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
+    // Hidden, the dots get room between them so they can be counted; shown, the letters go
+    // back to the normal spacing of the monospaced font.
+    QFont font = password_->font();
+    font.setLetterSpacing(QFont::AbsoluteSpacing, visible ? 0.0 : kMaskSpacing);
+    password_->setFont(font);
     showPassword_->setIcon(icon(visible ? "eye-off" : "eye", QColor(palette::kTextSecondary), 16));
     showPassword_->setToolTip(visible ? "Hide password" : "Show password");
 }

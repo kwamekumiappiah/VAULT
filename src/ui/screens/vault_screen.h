@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QModelIndex>
+#include <QStringList>
 #include <QWidget>
 #include <cstdint>
 #include <optional>
@@ -96,6 +97,10 @@ private slots:
     void deleteCategory(qlonglong categoryId);
     void moveCategory(qlonglong categoryId, int position);
     void onSearchTextChanged(const QString& text);
+    // Recent searches (in memory only, cleared on lock), shown under an empty search box.
+    void rememberSearch();
+    void showSearchHistory();
+    void hideSearchHistory();
     void onEntrySelectionChanged();  // the chosen (blue) row changed: show it in the detail
     void toggleFavorite(qlonglong entryId);
     void showRowMenu(qlonglong entryId, const QPoint& globalPos);
@@ -170,6 +175,8 @@ private:
 
     Sidebar* sidebar_ = nullptr;  // shown by AppWindow, beside the top bar (see app_window.cpp)
     QLineEdit* search_ = nullptr;
+    QFrame* searchHistory_ = nullptr;  // floats under the search box
+    QStringList recentSearches_;       // newest first, at most kRecentSearches
     QButtonGroup* listTabs_ = nullptr;
     struct ListTabParts {
         QPushButton* button = nullptr;

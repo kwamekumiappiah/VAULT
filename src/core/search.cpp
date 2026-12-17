@@ -385,6 +385,26 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
     return result;
 }
 
+std::vector<std::pair<std::size_t, std::size_t>> highlight(const std::string& text, const SearchQuery& query) {
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
+    const FoldedText folded = fold_text(text);
+    for (const std::u32string& word : query.words) {
+        if (auto match = match_word(folded, word)) {
+            ranges.insert(ranges.end(), match->ranges.begin(), match->ranges.end());
+        }
+    }
+    std::sort(ranges.begin(), ranges.end());
+    std::vector<std::pair<std::size_t, std::size_t>> merged;  // overlapping marks become one
+    for (const auto& range : ranges) {
+        if (!merged.empty() && range.first <= merged.back().second) {
+            merged.back().second = std::max(merged.back().second, range.second);
+        } else {
+            merged.push_back(range);
+        }
+    }
+    return merged;
+}
+
 std::vector<RankedEntry> search_entries(const std::vector<Entry>& entries, const std::vector<Category>& categories,
                                         const SearchQuery& query) {
     std::vector<RankedEntry> ranked;

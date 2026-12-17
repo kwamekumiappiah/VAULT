@@ -1,25 +1,13 @@
 #include "core/entry_filter.h"
 
 #include <algorithm>
-#include <cctype>
+
+#include "core/search.h"
 
 namespace vault::core {
 
-namespace {
 
-char to_lower(char c) {
-    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-}
-
-bool contains_ignore_case(const std::string& text, const std::string& needle) {
-    const auto it = std::search(text.begin(), text.end(), needle.begin(), needle.end(),
-                                [](char a, char b) { return to_lower(a) == to_lower(b); });
-    return it != text.end();
-}
-
-}  // namespace
-
-bool matches(const Entry& entry, const EntryFilter& filter) {
+bool matches(const Entry& entry, const EntryFilter& filter, const std::string& category_name) {
     if (filter.favorites_only && !entry.favorite) {
         return false;
     }
@@ -46,9 +34,7 @@ bool matches(const Entry& entry, const EntryFilter& filter) {
     if (filter.query.empty()) {
         return true;
     }
-    return contains_ignore_case(entry.title, filter.query)
-        || contains_ignore_case(entry.username, filter.query)
-        || contains_ignore_case(entry.url, filter.query);
+    return search_entry(entry, parse_search(filter.query), category_name).matched;
 }
 
 }  // namespace vault::core

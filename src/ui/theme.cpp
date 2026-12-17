@@ -295,7 +295,7 @@ QPushButton#welcomeTag:hover { background-color: @bg-card; border-color: @color-
 
 /* Entry editor (M8): the form shown in the detail card while adding or editing an item */
 QLabel#editorCaption         { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
-QLineEdit#passwordEdit       { font-family: @font-mono; }
+QLineEdit#passwordEdit       { font-family: @font-mono; lineedit-password-character: 9679; }  /* a round dot (U+25CF) */
 QComboBox#editorCombo        { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
                                padding: 0 12px; color: @text-primary; font-size: @size-body; }
 QComboBox#editorCombo:focus, QComboBox#editorCombo:on { border-color: @color-cyan; }
@@ -308,6 +308,15 @@ QPlainTextEdit#editorNotes:focus { border-color: @color-cyan; }
 QFrame#tagInput              { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px; }
 QFrame#tagInput[focused="true"] { border-color: @color-cyan; }
 QFrame#tagInput[invalid="true"], QLineEdit[invalid="true"], QLineEdit[invalid="true"]:focus { border-color: @danger; }
+QFrame#searchHistory         { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 10px; }
+QFrame#searchHistory QLabel  { background: transparent; }
+QLabel#historyTitle          { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#historyClear     { background: transparent; border: none; color: @color-sky; padding: 2px 8px;
+                               font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#historyClear:hover { color: @text-primary; }
+QPushButton#historyRow       { background: transparent; border: none; border-radius: 7px; text-align: left;
+                               padding: 6px 8px; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QPushButton#historyRow:hover { background-color: @bg-elevated; }
 QScrollArea#tagSuggestions   { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 10px; }
 QWidget#tagSuggestionContent { background: transparent; }
 QPushButton#suggestionPill   { background-color: @color-deep-blue; border: 1px solid transparent; border-radius: 14px;

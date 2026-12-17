@@ -10,6 +10,7 @@
 #include "core/entry.h"
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
+#include "core/search.h"
 
 namespace vault::ui {
 
@@ -27,6 +28,11 @@ public:
         CategoryNameRole,  // QString, empty = no category
         CategoryIconRole,  // QString: Lucide icon name
         FavoriteRole,      // bool
+        // While searching: the letters to mark, as a QVariantList of QPoint(first, count) in
+        // the QString (empty when not searching).
+        TitleMarksRole,
+        DomainMarksRole,   // in the DomainRole text
+        FoundInRole,       // QString: "Found in notes" when the match is in a field the row doesn't show
     };
 
     explicit EntryListModel(QObject* parent = nullptr);
@@ -46,6 +52,7 @@ public:
 
 private:
     void rebuildVisibleRows();
+    QString categoryNameOf(const core::Entry& entry) const;  // "" if none
 
     struct CategoryLook {
         QString name;
@@ -54,6 +61,8 @@ private:
 
     std::vector<core::Entry> entries_;
     std::map<std::int64_t, CategoryLook> categories_;
+    std::vector<core::Category> categoryList_;  // for searching by category name
+    core::SearchQuery query_;                   // the search, read once per change of view
     std::vector<std::size_t> visible_;  // positions in entries_, in display order
     core::EntryFilter filter_;
     core::ListTab tab_ = core::ListTab::All;

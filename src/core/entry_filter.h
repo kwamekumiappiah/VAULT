@@ -20,8 +20,10 @@ struct EntryFilter {
 };
 
 // True if the entry should be listed for this filter. All set parts must match.
-// Search is case-insensitive (ASCII letters only for now) and looks at the
-// title, username and URL. It never looks at the password or the notes.
-[[nodiscard]] bool matches(const Entry& entry, const EntryFilter& filter);
+// `query` is searched with core::search (see search.h and docs/search-design.md): title,
+// description, website, username, tags, category name and notes, ignoring capitals and
+// accents, with typed filters such as tag:work. It never looks at the password.
+// `category_name` is the name of the entry's category ("" if none), for searching by it.
+[[nodiscard]] bool matches(const Entry& entry, const EntryFilter& filter, const std::string& category_name = "");
 
 }  // namespace vault::core

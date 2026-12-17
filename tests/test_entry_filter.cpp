@@ -41,7 +41,10 @@ int main() {
     CHECK(matches(e, filter_for(std::nullopt, "example.com")));     // URL
     CHECK(!matches(e, filter_for(std::nullopt, "zzz")));            // no match
     CHECK(!matches(e, filter_for(std::nullopt, "Secret")));         // never searches the password
-    CHECK(!matches(e, filter_for(std::nullopt, "remember")));       // never searches notes
+    CHECK(matches(e, filter_for(std::nullopt, "remember")));        // notes are searched too (ranked last)
+    CHECK(matches(e, filter_for(std::nullopt, "maill")));           // a near miss
+    CHECK(matches(e, filter_for(std::nullopt, "tag:none")) == false);  // a typed filter
+    CHECK(matches(e, filter_for(std::nullopt, "work"), "Work"));    // the category's name
     CHECK(!matches(e, filter_for(3, "mail")));                      // category AND search must both match
 
     // Favorites.

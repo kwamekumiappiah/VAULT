@@ -4,11 +4,13 @@
 #include <vector>
 
 #include "check.h"
+#include "core/entry_list.h"
 #include "core/search.h"
 
 using vault::core::Category;
 using vault::core::Entry;
 using vault::core::fold;
+using vault::core::highlight;
 using vault::core::MatchKind;
 using vault::core::parse_search;
 using vault::core::search_entries;
@@ -185,6 +187,32 @@ int main() {
         // The whole phrase at the start of the title beats the same words scattered.
         std::vector<Entry> phrase = {make(1, "Bank Demo Old"), make(2, "Demo Bank")};
         CHECK((ids(phrase, {}, "demo bank") == std::vector<std::int64_t>{2, 1}));
+    }
+
+    // --- Highlighting any text ---
+    {
+        using Ranges = std::vector<std::pair<std::size_t, std::size_t>>;
+        CHECK((highlight("Demo Bank", parse_search("bank demo")) == Ranges{{0, 4}, {5, 9}}));
+        CHECK((highlight("Demo Bank", parse_search("de dem")) == Ranges{{0, 3}}));  // overlaps merge
+        CHECK((highlight("Demo Bank", parse_search("zzz")).empty()));
+        CHECK((highlight("Demo Bank", parse_search("is:fav")).empty()));             // filters mark nothing
+        CHECK((highlight("bank.example.com", parse_search("example")) == Ranges{{5, 12}}));
+    }
+
+    // --- The list: searching ranks the rows; the sort only orders equal matches ---
+    {
+        std::vector<Entry> entries = {make(1, "Piggy Bank"), make(2, "Bank Zeta"), make(3, "Bank Alpha")};
+        vault::core::EntryFilter filter;
+        filter.query = "bank";
+        const auto rows = vault::core::arrange(entries, filter, vault::core::ListTab::All,
+                                               vault::core::SortOrder::NameAscending);
+        CHECK((rows == std::vector<std::size_t>{2, 1, 0}));  // Bank Alpha, Bank Zeta (A to Z), then Piggy Bank
+        filter.query.clear();
+        const auto all = vault::core::arrange(entries, filter, vault::core::ListTab::All,
+                                              vault::core::SortOrder::NameAscending);
+        CHECK((all == std::vector<std::size_t>{2, 1, 0}));  // no search: A to Z as before
+        filter.query = "piggy";
+        CHECK(vault::core::count_tabs(entries, filter).all == 1);
     }
 
     return vault::test::result();

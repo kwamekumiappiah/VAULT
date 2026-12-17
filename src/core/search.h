@@ -75,6 +75,11 @@ struct RankedEntry {
                                                       const std::vector<Category>& categories,
                                                       const SearchQuery& query);
 
+// The letters to mark in `text` for this search, as byte ranges [first, second), in order and
+// not overlapping. Each word marks its best match in the text (near misses mark the whole word).
+[[nodiscard]] std::vector<std::pair<std::size_t, std::size_t>> highlight(const std::string& text,
+                                                                         const SearchQuery& query);
+
 // Text folded for comparing: lower case and accents removed (Latin letters), so "Café" -> "cafe".
 // Exposed for tests and for the filter menu.
 [[nodiscard]] std::u32string fold(const std::string& text);
