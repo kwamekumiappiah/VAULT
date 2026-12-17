@@ -61,11 +61,21 @@ public:
     void clipboardTick(int secondsLeft);
     void clipboardIdle();  // VAULT's password left the clipboard (wiped, or replaced)
 
+    // The saved presets as plain rules, for the editor's 🎲 popover (never a password).
+    std::vector<SavedRules> savedRules() const;
+    // "For this credential" (from the editor's 🎲 → More options…): a strip at the top names the
+    // credential being edited, and Save to Vault becomes "Use Password". `title` may be empty.
+    void startPicking(const QString& title);
+    void stopPicking();  // back to the normal page (the strip slides away)
+    bool picking() const { return picking_; }
+
 signals:
     void clearClipboardRequested();  // "Clear now" on the session card
     void copyRequested(const QString& password);
     void saveRequested(const QString& password);    // "Save to Vault": a new item with it
     void updateRequested(const QString& password);  // "Update an existing item..."
+    void pickUsed(const QString& password);  // "Use Password" while picking for a credential
+    void pickCancelled();                    // "Back" while picking (nothing changes)
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -242,7 +252,19 @@ private:
     std::vector<QLayout*> ruleRows_;
     QWidget* middleColumn_ = nullptr;             // the password and presets cards (each scrolls inside)
     bool compact_ = false;
-    void fitMiddleToWidth(int width);
+    void fitMiddleToWidth(int width, bool force = false);
+    QWidget* buildPickStrip();
+    void usePicked();
+    void setSaveButtonForPicking(bool picking);
+
+    bool picking_ = false;
+    QString pickTitle_;
+    QWidget* pickHolder_ = nullptr;   // the strip and its gap; its height slides open and shut
+    QLabel* pickText_ = nullptr;
+    QVariantAnimation* pickSlide_ = nullptr;
+    QLabel* saveIcon_ = nullptr;
+    QLabel* saveText_ = nullptr;
+    QLabel* saveChevron_ = nullptr;
     void showModePage();  // the options page for the mode; the others don't count for its size
     void keepFocusHere(QWidget* going);  // `going` is about to hide: the page keeps the focus             // re-lays the password card for the column's width
     StrengthBar* strengthBar_ = nullptr;

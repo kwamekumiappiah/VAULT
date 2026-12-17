@@ -164,6 +164,10 @@ private:
     // "Update an existing item": choose an item, then edit it with this password filled in.
     void updateItemWith(const QString& password);
     void showGenerator(bool show);  // the generator page in place of the vault's columns
+    // 🎲 → More options… in the editor: the full generator for the credential being edited. The
+    // editor stays open (hidden) with everything typed; Use Password or Back returns to it.
+    void openGeneratorForEditor();
+    void returnToEditor(const QString& password);  // empty: back without a new password
     void editEntry(std::int64_t id, bool atTags = false);
     // Asks first (a 5 s countdown that can be cancelled), then deletes and offers Undo.
     void deleteEntry(std::int64_t id);
@@ -241,6 +245,7 @@ private:
     EntryDetail* detail_ = nullptr;
     QStackedWidget* detailStack_ = nullptr;  // the details, or the editor
     EntryEditor* editor_ = nullptr;
+    SidebarSelection pickReturnTo_;  // where the vault was when the full generator was opened
     bool handOver_ = false;  // the editor holds a password from the generator (Save to Vault)
     bool editorOpen_ = false;
     std::int64_t editingId_ = 0;        // the item being edited; 0 = a new item

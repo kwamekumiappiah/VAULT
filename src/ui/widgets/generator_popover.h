@@ -4,8 +4,10 @@
 #include <QPointer>
 #include <QString>
 #include <string>
+#include <vector>
 
 #include "core/password_generator.h"
+#include "ui/generator_support.h"
 
 class QButtonGroup;
 class QLabel;
@@ -34,10 +36,13 @@ public:
     // Opens under `anchor` (the Password field) with a fresh password. A click on `toggle` (the
     // 🎲 that opened it) while it is open only closes it.
     void open(QWidget* anchor, QWidget* toggle);
+    // The user's saved rules from the Generator page, offered as extra choices (rules only).
+    void setSavedRules(std::vector<SavedRules> rules);
     void dismiss();              // closes it and wipes the password
 
 signals:
     void used(const QString& password);
+    void moreRequested();  // "More options…": the full Password Generator page
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -56,7 +61,16 @@ private:
     void place();
     void wipe();
 
+    void chooseRule(int index);
+    bool showsWords() const;  // the shown password is a passphrase (wraps after separators)
+
     Mode mode_ = Mode::Password;
+    std::vector<SavedRules> rules_;
+    int activeRule_ = -1;      // a saved rule in use instead of Strong / Memorable / PIN
+    QWidget* rulesHost_ = nullptr;
+    QButtonGroup* ruleButtons_ = nullptr;
+    QWidget* lengthHost_ = nullptr;
+    QLabel* ruleNote_ = nullptr;  // "Using your rules…" (length and kinds come from the rule)
     core::GeneratorOptions options_;
     core::PassphraseOptions passphrase_;
     int pinLength_ = 6;

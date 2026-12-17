@@ -351,12 +351,17 @@ GeneratorPage::GeneratorPage(QWidget* parent) : QWidget(parent) {
     historyCard_->setMinimumHeight(220);  // room for a row or two; the session card gives way first
     rightColumn_->installEventFilter(this);
 
-    auto* columns = new QHBoxLayout(this);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    outer->addWidget(buildPickStrip());
+    auto* columns = new QHBoxLayout;
     columns->setContentsMargins(0, 0, 0, 0);
     columns->setSpacing(16);
     columns->addWidget(optionsCard_, 5);
     columns->addWidget(middleColumn_, 6);
     columns->addWidget(rightColumn_);
+    outer->addLayout(columns, 1);
 
     // The new password "scrambles" into place: random characters settle left to right
     // (kShowpiece). The random characters are decoration only, never the password.
@@ -399,7 +404,13 @@ GeneratorPage::GeneratorPage(QWidget* parent) : QWidget(parent) {
     connect(copyKey, &QShortcut::activated, this, &GeneratorPage::copyCurrent);
     auto* saveKey = new QShortcut(QKeySequence::Save, this);
     saveKey->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(saveKey, &QShortcut::activated, this, &GeneratorPage::saveCurrent);
+    connect(saveKey, &QShortcut::activated, this, [this] {
+        if (picking_) {
+            usePicked();
+        } else {
+            saveCurrent();
+        }
+    });
 
     choosePreset(Preset::Strong);
     refreshHistory();
@@ -881,6 +892,9 @@ QFrame* GeneratorPage::buildPasswordCard() {
     for (QLabel* label : {saveIcon, saveText, chevron}) {
         label->setAttribute(Qt::WA_TransparentForMouseEvents);
     }
+    saveIcon_ = saveIcon;
+    saveText_ = saveText;
+    saveChevron_ = chevron;
     auto* saveInner = new QHBoxLayout(saveButton);
     saveInner->setContentsMargins(12, 0, 12, 0);
     saveInner->setSpacing(6);
@@ -906,20 +920,152 @@ QFrame* GeneratorPage::buildPasswordCard() {
     fitMiddleToWidth(10000);  // wide until the column's real width is known
     connect(generateButton, &QPushButton::clicked, this, [this] { generate(); });
     connect(copyButton, &QPushButton::clicked, this, &GeneratorPage::copyCurrent);
-    connect(saveButton, &QPushButton::clicked, this, &GeneratorPage::showSaveMenu);
+    connect(saveButton, &QPushButton::clicked, this, [this] {
+        if (picking_) {
+            usePicked();
+        } else {
+            showSaveMenu();
+        }
+    });
     return card;
+}
+
+QWidget* GeneratorPage::buildPickStrip() {
+    pickHolder_ = new QWidget(this);
+    auto* holderLayout = new QVBoxLayout(pickHolder_);
+    holderLayout->setContentsMargins(0, 0, 0, 16);  // the gap above the cards
+    auto* strip = new QFrame(pickHolder_);
+    strip->setObjectName("pickStrip");
+    auto* stripIcon = new QLabel(strip);
+    stripIcon->setPixmap(iconPixmap("key-round", QColor(palette::kColorSky), 20));
+    pickText_ = new QLabel(strip);
+    pickText_->setObjectName("pickText");
+    pickText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto* back = new QPushButton("Back", strip);
+    back->setIcon(icon("chevron-left", QColor(palette::kTextPrimary), 16));
+    back->setCursor(Qt::PointingHandCursor);
+    back->setAutoDefault(false);
+    back->setToolTip("Back to the credential without a new password");
+    connect(back, &QPushButton::clicked, this, [this] { emit pickCancelled(); });
+    auto* use = new QPushButton("Use Password", strip);
+    use->setObjectName("primaryButton");
+    use->setIcon(icon("check", QColor(palette::kTextPrimary), 16));
+    use->setCursor(Qt::PointingHandCursor);
+    use->setAutoDefault(false);
+    use->setToolTip("Put the generated password into the credential (Ctrl+S)");
+    connect(use, &QPushButton::clicked, this, &GeneratorPage::usePicked);
+    auto* layout = new QHBoxLayout(strip);
+    layout->setContentsMargins(16, 10, 10, 10);
+    layout->setSpacing(10);
+    layout->addWidget(stripIcon);
+    layout->addWidget(pickText_, 1);
+    layout->addWidget(back);
+    layout->addWidget(use);
+    holderLayout->addWidget(strip);
+
+    // Slides open (and shut) by growing its height (kNormal).
+    pickSlide_ = new QVariantAnimation(this);
+    pickSlide_->setDuration(motion::kNormal);
+    pickSlide_->setEasingCurve(motion::easing());
+    connect(pickSlide_, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant& value) { pickHolder_->setMaximumHeight(value.toInt()); });
+    connect(pickSlide_, &QVariantAnimation::finished, this, [this] {
+        if (!picking_) {
+            pickHolder_->hide();
+        } else {
+            pickHolder_->setMaximumHeight(QWIDGETSIZE_MAX);
+        }
+    });
+    pickHolder_->hide();
+    return pickHolder_;
+}
+
+void GeneratorPage::startPicking(const QString& title) {
+    picking_ = true;
+    pickTitle_ = title;
+    const QString name = title.isEmpty() ? QString("the new credential")
+                                         : QString::fromUtf8("\u201C%1\u201D").arg(title);
+    pickText_->setText(QString("Making a password for %1 (not saved yet)").arg(name));
+    setSaveButtonForPicking(true);
+    pickSlide_->stop();
+    pickHolder_->show();
+    const int full = pickHolder_->sizeHint().height();
+    if (motion::enabled()) {
+        pickHolder_->setMaximumHeight(0);
+        pickSlide_->setStartValue(0);
+        pickSlide_->setEndValue(full);
+        pickSlide_->start();
+    } else {
+        pickHolder_->setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+}
+
+void GeneratorPage::stopPicking() {
+    if (!picking_) {
+        return;
+    }
+    picking_ = false;
+    pickTitle_.clear();
+    setSaveButtonForPicking(false);
+    pickSlide_->stop();
+    if (motion::enabled() && isVisible()) {
+        pickSlide_->setStartValue(pickHolder_->height());
+        pickSlide_->setEndValue(0);
+        pickSlide_->start();
+    } else {
+        pickHolder_->hide();
+    }
+}
+
+void GeneratorPage::setSaveButtonForPicking(bool picking) {
+    saveIcon_->setPixmap(iconPixmap(picking ? "check" : "bookmark", QColor(palette::kTextPrimary), 20));
+    saveText_->setText(picking ? "Use Password" : "Save to Vault");
+    saveChevron_->setVisible(!picking);
+    saveButton_->setAccessibleName(saveText_->text());
+    saveButton_->setToolTip(picking ? "Put this password into the credential you're editing (Ctrl+S)"
+                                    : "A new credential with this password (Ctrl+S), or put it into a credential you have");
+    saveButton_->setMinimumWidth(saveButton_->layout()->sizeHint().width() + 8);
+    fitMiddleToWidth(middleColumn_->width(), true);
+}
+
+void GeneratorPage::usePicked() {
+    if (!picking_ || current_.empty()) {
+        return;
+    }
+    handOverBefore_ = actionOfCurrent();
+    handOverId_ = remember(pickTitle_.isEmpty()
+                               ? QString("In a new credential, not saved yet")
+                               : QString::fromUtf8("In \u201C%1\u201D, not saved yet").arg(pickTitle_));
+    emit pickUsed(QString::fromStdString(current_));
+}
+
+std::vector<SavedRules> GeneratorPage::savedRules() const {
+    std::vector<SavedRules> rules;
+    for (const SavedPreset& preset : saved_) {
+        SavedRules rule;
+        rule.name = preset.name;
+        rule.kind = preset.mode == Mode::Passphrase ? SavedRules::Kind::Words
+                    : preset.mode == Mode::Pin      ? SavedRules::Kind::Pin
+                                                    : SavedRules::Kind::Characters;
+        rule.options = preset.options;
+        rule.passphrase = preset.passphrase;
+        rule.pin = preset.pin;
+        rule.wordList = preset.wordList;
+        rules.push_back(std::move(rule));
+    }
+    return rules;
 }
 
 void GeneratorPage::showModePage() {
     modeOptions_->setCurrentIndex(static_cast<int>(mode_));  // the stack then measures only this page
 }
 
-void GeneratorPage::fitMiddleToWidth(int width) {
+void GeneratorPage::fitMiddleToWidth(int width, bool force) {
     // Room for the buttons on one line: their smallest widths, the gaps, and the card's padding.
     const int oneLine = generateButton_->minimumSizeHint().width() + copyButton_->minimumSizeHint().width() +
                         saveButton_->minimumWidth() + 2 * 10 + 2 * 22;
     const bool compact = width < oneLine;
-    if (compact == compact_) {
+    if (compact == compact_ && !force) {
         return;
     }
     compact_ = compact;

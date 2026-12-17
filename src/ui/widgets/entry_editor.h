@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QWidget>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ namespace vault::ui {
 
 class GeneratorPopover;
 class StrengthBar;
+struct SavedRules;
 
 class TagInput;
 
@@ -64,9 +66,14 @@ public:
     // under the field). Nothing is kept: Save keeps it, Cancel drops it.
     void setGeneratedPassword(const QString& password);
 
+    QString currentTitle() const;  // what the Title box holds now (for "Making a password for …")
+    // Gives the 🎲 popover the saved rules from the Generator page each time it opens.
+    std::function<std::vector<SavedRules>()> savedRulesSource;
+
 signals:
     void saveRequested();
     void cancelRequested(bool byEscape);  // Esc may ask first if there are changes; Cancel doesn't
+    void fullGeneratorRequested();        // "More options…" in the 🎲 popover
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;  // Esc

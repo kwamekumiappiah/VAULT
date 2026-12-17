@@ -27,6 +27,19 @@ QString colouredHtml(const QString& text, bool breakAnywhere = true);
 const std::vector<std::string>& effWordList();       // Large: 7,776 words (7,772 plain-letter ones)
 const std::vector<std::string>& effShortWordList();  // Short 1: 1,296 shorter words (1,295 plain-letter ones)
 
+// A saved generator preset ("Save Rules" on the Generator page): rules only, never a password.
+// The editor's 🎲 popover offers them too.
+struct SavedRules {
+    enum class Kind { Characters, Words, Pin };
+    QString name;
+    Kind kind = Kind::Characters;
+    core::GeneratorOptions options;
+    core::PassphraseOptions passphrase;
+    core::PinOptions pin;
+    int wordList = 0;  // 0: EFF Large, 1: EFF Short
+};
+core::GeneratedPassword generateWith(const SavedRules& rules);
+
 // A number you can type or change with − / + next to it: digits only, within a range. A number
 // over the top is shown as the top at once; one under the bottom (or an empty box) goes back to
 // the current value when you leave the box. `onValue` gets every typed number that is in range.

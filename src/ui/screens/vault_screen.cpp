@@ -432,6 +432,8 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
             [this](const QString& password) { emit copyRequested(password, true, "Password"); });
     connect(generator_, &GeneratorPage::saveRequested, this, &VaultScreen::startNewItemWith);
     connect(generator_, &GeneratorPage::updateRequested, this, &VaultScreen::updateItemWith);
+    connect(generator_, &GeneratorPage::pickUsed, this, &VaultScreen::returnToEditor);
+    connect(generator_, &GeneratorPage::pickCancelled, this, [this] { returnToEditor(QString()); });
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(layout::kEdge, 0, layout::kEdge, layout::kEdge);
@@ -489,6 +491,8 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     });
     connect(editor_, &EntryEditor::saveRequested, this, &VaultScreen::saveEditor);
     connect(editor_, &EntryEditor::cancelRequested, this, &VaultScreen::cancelEditor);
+    connect(editor_, &EntryEditor::fullGeneratorRequested, this, &VaultScreen::openGeneratorForEditor);
+    editor_->savedRulesSource = [this] { return generator_->savedRules(); };
     // Double-click a row (not its star or "...") to edit it.
     connect(list_, &QListView::doubleClicked, this, [this](const QModelIndex& index) {
         const QPoint at = list_->viewport()->mapFromGlobal(QCursor::pos());
@@ -531,6 +535,7 @@ void VaultScreen::loadVault(core::VaultData* vault) {
 
 void VaultScreen::clearSensitiveData() {
     const QSignalBlocker blockSearch(search_);
+    generator_->stopPicking();
     generator_->clearSecrets();  // the shown password and Recent Generations
     editor_->clearAll();  // also a password typed but not saved
     editorOpen_ = false;
@@ -1794,7 +1799,10 @@ void VaultScreen::showGenerator(bool show) {
     if (show == (pages_->currentWidget() == generator_)) {
         return;
     }
-    if (show && !confirmLeaveEditor()) {
+    if (!show && generator_->picking()) {
+        generator_->stopPicking();  // left by the sidebar: the editor is still there, as it was
+    }
+    if (show && !generator_->picking() && !confirmLeaveEditor()) {
         sidebar_->select(sidebar_->selection().kind == SidebarSelection::Kind::Generator ? SidebarSelection{}
                                                                                          : sidebar_->selection());
         return;
@@ -1804,6 +1812,27 @@ void VaultScreen::showGenerator(bool show) {
     pageSubtitle_->setText(show ? "Create strong, secure passwords for your accounts." : "Welcome back.");
     crossFade(pages_);
     emit bannerAreaChanged();
+}
+
+void VaultScreen::openGeneratorForEditor() {
+    if (!editorOpen_) {
+        return;
+    }
+    pickReturnTo_ = sidebar_->selection();
+    generator_->startPicking(editor_->currentTitle());
+    sidebar_->select(SidebarSelection{SidebarSelection::Kind::Generator, 0});  // the editor stays open
+}
+
+void VaultScreen::returnToEditor(const QString& password) {
+    generator_->stopPicking();
+    sidebar_->select(pickReturnTo_);  // back to the vault, where the editor still is
+    if (!editorOpen_) {
+        return;
+    }
+    if (!password.isEmpty()) {
+        editor_->setGeneratedPassword(password);
+        handOver_ = true;  // Recent Generations hears whether it gets saved
+    }
 }
 
 void VaultScreen::startNewItemWith(const QString& password) {

@@ -21,6 +21,7 @@
 #include "ui/icons.h"
 #include "ui/motion.h"
 #include "ui/palette.h"
+#include "ui/widgets/flow_box.h"
 
 namespace vault::ui {
 
@@ -67,7 +68,9 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     lengthBox_->onValue = [this](int value) { setLength(value); };
     lengthValue_ = new QLabel(this);
     lengthValue_->setObjectName("generatorRule");
-    auto* lengthRow = new QHBoxLayout;
+    lengthHost_ = new QWidget(this);
+    auto* lengthRow = new QHBoxLayout(lengthHost_);
+    lengthRow->setContentsMargins(0, 0, 0, 0);
     lengthRow->setSpacing(8);
     lengthRow->addWidget(lengthName_);
     lengthRow->addStretch();
@@ -164,6 +167,22 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
         dismiss();
         emit used(password);
     });
+    // More options…: the full Password Generator page, for this credential.
+    auto* more = new QPushButton("More options\u2026", this);
+    more->setObjectName("clearHistory");  // the same quiet text button as "Save Rules"
+    more->setIcon(icon("sliders-horizontal", QColor(palette::kColorSky), 16));
+    more->setCursor(Qt::PointingHandCursor);
+    more->setAutoDefault(false);
+    more->setToolTip("Open the full Password Generator for this credential. Your changes here are kept.");
+    connect(more, &QPushButton::clicked, this, [this] {
+        dismiss();
+        emit moreRequested();
+    });
+    auto* headingRow = new QHBoxLayout;
+    headingRow->setContentsMargins(0, 0, 0, 0);
+    headingRow->addWidget(heading);
+    headingRow->addStretch();
+    headingRow->addWidget(more);
     auto* buttons = new QHBoxLayout;
     buttons->addStretch();
     buttons->addWidget(cancel);
@@ -172,10 +191,22 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 14, 16, 14);
     layout->setSpacing(10);
-    layout->addWidget(heading);
+    layout->addLayout(headingRow);
     layout->addLayout(modeRow);
+    // Your saved rules (filled in by setSavedRules; hidden when there are none).
+    rulesHost_ = new QWidget(this);
+    auto* rulesLayout = new QVBoxLayout(rulesHost_);
+    rulesLayout->setContentsMargins(0, 0, 0, 0);
+    rulesLayout->setSpacing(6);
+    rulesHost_->hide();
+    layout->addWidget(rulesHost_);
+    ruleNote_ = new QLabel("Using your saved rules. Change them on the Password Generator page.", this);
+    ruleNote_->setObjectName("generatorCaption");
+    ruleNote_->setWordWrap(true);
+    ruleNote_->hide();
+    layout->addWidget(ruleNote_);
     layout->addSpacing(2);
-    layout->addLayout(lengthRow);
+    layout->addWidget(lengthHost_);
     layout->addWidget(slider_);
     layout->addWidget(kinds_);
     layout->addWidget(field);
@@ -271,7 +302,61 @@ void GeneratorPopover::wipe() {
     }
 }
 
+void GeneratorPopover::setSavedRules(std::vector<SavedRules> rules) {
+    // Keep the chosen rule if it still exists (by name); otherwise go back to the mode pills.
+    const QString chosen = activeRule_ >= 0 ? rules_[static_cast<std::size_t>(activeRule_)].name : QString();
+    rules_ = std::move(rules);
+    activeRule_ = -1;
+    for (std::size_t i = 0; i < rules_.size(); ++i) {
+        if (!chosen.isEmpty() && rules_[i].name == chosen) {
+            activeRule_ = static_cast<int>(i);
+        }
+    }
+    // Rebuild the pills.
+    auto* layout = static_cast<QVBoxLayout*>(rulesHost_->layout());
+    while (QLayoutItem* item = layout->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    delete ruleButtons_;
+    ruleButtons_ = new QButtonGroup(this);
+    rulesHost_->setVisible(!rules_.empty());
+    if (!rules_.empty()) {
+        auto* caption = new QLabel("Your rules", rulesHost_);
+        caption->setObjectName("generatorCaption");
+        layout->addWidget(caption);
+        auto* flow = new FlowBox(rulesHost_, 8);
+        for (std::size_t i = 0; i < rules_.size(); ++i) {
+            auto* pill = new QPushButton(rules_[i].name);
+            pill->setObjectName("optionPill");
+            pill->setCheckable(true);
+            pill->setFixedHeight(28);
+            pill->setCursor(Qt::PointingHandCursor);
+            pill->setFocusPolicy(Qt::NoFocus);
+            ruleButtons_->addButton(pill, static_cast<int>(i));
+            flow->add(pill);
+        }
+        layout->addWidget(flow);
+        connect(ruleButtons_, &QButtonGroup::idClicked, this, &GeneratorPopover::chooseRule);
+    }
+    syncControls();
+}
+
+void GeneratorPopover::chooseRule(int index) {
+    activeRule_ = index;
+    syncControls();
+    optionsTouched();
+}
+
+bool GeneratorPopover::showsWords() const {
+    if (activeRule_ >= 0) {
+        return rules_[static_cast<std::size_t>(activeRule_)].kind == SavedRules::Kind::Words;
+    }
+    return mode_ == Mode::Passphrase;
+}
+
 void GeneratorPopover::chooseMode(Mode mode) {
+    activeRule_ = -1;
     mode_ = mode;
     syncControls();
     optionsTouched();
@@ -301,7 +386,21 @@ void GeneratorPopover::optionsTouched() {
 
 void GeneratorPopover::syncControls() {
     syncing_ = true;
-    modes_->button(static_cast<int>(mode_))->setChecked(true);
+    // A saved rule in use: no mode pill is lit, and its own length and kinds apply.
+    const bool usingRule = activeRule_ >= 0;
+    modes_->setExclusive(false);
+    for (QAbstractButton* pill : modes_->buttons()) {
+        pill->setChecked(!usingRule && modes_->id(pill) == static_cast<int>(mode_));
+    }
+    modes_->setExclusive(true);
+    if (ruleButtons_ != nullptr) {
+        for (QAbstractButton* pill : ruleButtons_->buttons()) {
+            pill->setChecked(ruleButtons_->id(pill) == activeRule_);
+        }
+    }
+    ruleNote_->setVisible(usingRule);
+    lengthHost_->setVisible(!usingRule);
+    slider_->setVisible(!usingRule);
     const bool kinds[] = {options_.uppercase, options_.lowercase, options_.digits, options_.symbols};
     const int on = int{kinds[0]} + int{kinds[1]} + int{kinds[2]} + int{kinds[3]};
     for (int i = 0; i < 4; ++i) {
@@ -311,7 +410,7 @@ void GeneratorPopover::syncControls() {
         pill->setEnabled(!last);
         pill->setToolTip(last ? "At least one kind of character must stay on" : QString());
     }
-    kinds_->setVisible(mode_ == Mode::Password);
+    kinds_->setVisible(!usingRule && mode_ == Mode::Password);
 
     int low = core::kMinPasswordLength;
     int high = core::kMaxPasswordLength;
@@ -346,7 +445,9 @@ void GeneratorPopover::syncControls() {
 void GeneratorPopover::generate(bool animate) {
     staleNote_->hide();
     core::GeneratedPassword result;
-    if (mode_ == Mode::Password) {
+    if (activeRule_ >= 0) {
+        result = generateWith(rules_[static_cast<std::size_t>(activeRule_)]);
+    } else if (mode_ == Mode::Password) {
         result = core::generate_password(options_);
     } else if (mode_ == Mode::Pin) {
         result = core::generate_pin(pinLength_);
@@ -378,7 +479,7 @@ void GeneratorPopover::generate(bool animate) {
 
 void GeneratorPopover::showPassword() {
     password_->setText(current_.empty() ? QString()
-                                        : colouredHtml(QString::fromStdString(current_), mode_ != Mode::Passphrase));
+                                        : colouredHtml(QString::fromStdString(current_), !showsWords()));
 }
 
 void GeneratorPopover::place() {

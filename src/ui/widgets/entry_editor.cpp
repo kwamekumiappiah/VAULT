@@ -187,6 +187,10 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
         if (generator_ == nullptr) {
             generator_ = new GeneratorPopover(window());
             connect(generator_, &GeneratorPopover::used, this, &EntryEditor::setGeneratedPassword);
+            connect(generator_, &GeneratorPopover::moreRequested, this, &EntryEditor::fullGeneratorRequested);
+        }
+        if (savedRulesSource) {
+            generator_->setSavedRules(savedRulesSource());
         }
         generator_->open(password_, generateButton_);
     });
@@ -618,6 +622,10 @@ void EntryEditor::updatePreview() {
     favoriteButton_->setIcon(QIcon(starPixmap(favorite_, favorite_ ? QColor(palette::kFavorite) : QColor(palette::kTextSecondary),
                                               20, devicePixelRatioF())));
     favoriteButton_->setToolTip(favorite_ ? "Remove from Favorites" : "Add to Favorites");
+}
+
+QString EntryEditor::currentTitle() const {
+    return title_->text().trimmed();
 }
 
 void EntryEditor::updatePasswordChecks() {

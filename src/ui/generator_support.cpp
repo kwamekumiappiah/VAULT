@@ -76,6 +76,18 @@ const std::vector<std::string>& effShortWordList() {
     return words;
 }
 
+core::GeneratedPassword generateWith(const SavedRules& rules) {
+    switch (rules.kind) {
+    case SavedRules::Kind::Words:
+        return core::generate_passphrase(rules.passphrase, rules.wordList == 1 ? effShortWordList() : effWordList());
+    case SavedRules::Kind::Pin:
+        return core::generate_pin(rules.pin);
+    case SavedRules::Kind::Characters:
+        break;
+    }
+    return core::generate_password(rules.options);
+}
+
 NumberBox::NumberBox(QWidget* parent) : QLineEdit(parent) {
     setObjectName("generatorStepEdit");
     setAlignment(Qt::AlignCenter);

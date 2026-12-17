@@ -46,6 +46,7 @@ opened); they never decorate or slow a task down.
 | Entry editor: problems | Save with a problem (no title, a non-web address, a bad tag) shows the message under the field and shakes it | `kEmphasis` |
 | Entry editor: preview | The monogram and category pill cross-fade when the title's first letter or the category changes | `kFast` |
 | Entry editor: password checks | Each of the four basic checks fades between ○ and ✓ as you type | `kFast` |
+| Generator page: "for this credential" strip | Slides open above the cards when the full generator is opened from the editor's 🎲 (More options…), and shut on Use Password / Back | `kNormal` |
 | Entry editor: website check | The hint (missing ending) fades in once typing pauses for 400 ms | `kFast` |
 | Entry editor: unsaved dot | A small dot fades in beside the heading at the first change | `kFast` |
 | Deleting an item | The deleted row's picture fades out where it was while the rows below slide up to close the gap; Undo brings it back with the new-row glow | `kEmphasis` (fade), `kNormal` (slide) |

@@ -353,6 +353,9 @@ QPushButton#clearFilters:hover, QPushButton#clearFilters:focus { color: @text-pr
 QToolButton#chipArrow        { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 15px; }
 QToolButton#chipArrow:hover  { background-color: @bg-card; }
 /* The dropdown a chip opens, drawn like the command palette. */
+QFrame#pickStrip             { background-color: @bg-elevated; border: 1px solid @color-blue; border-radius: 14px; }
+QFrame#pickStrip QLabel      { background: transparent; }
+QLabel#pickText              { color: @text-primary; font-size: @size-body; font-weight: @weight-label; }
 QFrame#filterDropdown        { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 QFrame#filterDropdown QLabel { background: transparent; }
 QLabel#dropHeading           { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
