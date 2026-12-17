@@ -1119,6 +1119,10 @@ bool GeneratorPage::eventFilter(QObject* watched, QEvent* event) {
     }
     if (watched == middleColumn_ && event->type() == QEvent::Resize) {
         fitMiddleToWidth(middleColumn_->width());
+        // Too short for both middle cards (a small window, or the "for this credential" strip
+        // taking room): the presets give way, so the password card keeps its password and buttons.
+        const int needed = passwordCard_->minimumSizeHint().height() + 16 + presetsCard_->minimumSizeHint().height();
+        presetsCard_->setVisible(middleColumn_->height() >= needed);
     }
     return QWidget::eventFilter(watched, event);
 }
