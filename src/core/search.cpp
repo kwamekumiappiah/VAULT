@@ -1,6 +1,7 @@
 #include "core/search.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <optional>
 
@@ -220,8 +221,9 @@ std::u32string fold(const std::string& text) {
 }
 
 bool SearchQuery::empty() const {
-    return words.empty() && tags.empty() && categories.empty() && sites.empty() && !favorites_only &&
-           !without_password && !without_website && !without_category;
+    return words.empty() && excluded.empty() && tags.empty() && categories.empty() && sites.empty() &&
+           !favorites_only && !without_password && !without_website && !without_category &&
+           updated == UpdatedWithin::Any;
 }
 
 namespace {
@@ -239,22 +241,150 @@ std::optional<SearchField> field_named(const std::u32string& name) {
 
 }  // namespace
 
-SearchQuery parse_search(const std::string& text) {
-    SearchQuery query;
+namespace {
+
+// The values of a filter: "a,b" or "\"road trip\",work" -> {a, b} / {road trip, work}, folded.
+std::vector<std::u32string> filter_values(const std::u32string& raw) {
+    std::vector<std::u32string> values;
+    std::u32string current;
+    bool quoted = false;
+    for (char32_t c : raw) {
+        if (c == U'"') {
+            quoted = !quoted;
+        } else if (c == U',' && !quoted) {
+            if (!current.empty()) {
+                values.push_back(current);
+            }
+            current.clear();
+        } else {
+            current += c;
+        }
+    }
+    if (!current.empty()) {
+        values.push_back(current);
+    }
+    return values;
+}
+
+}  // namespace
+
+std::vector<std::string> search_tokens(const std::string& text) {
+    std::vector<std::string> tokens;
     std::size_t i = 0;
     while (i < text.size()) {
         while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
             ++i;
         }
         std::size_t end = i;
-        while (end < text.size() && text[end] != ' ' && text[end] != '\t') {
+        bool quoted = false;
+        while (end < text.size() && (quoted || (text[end] != ' ' && text[end] != '\t'))) {
+            if (text[end] == '"') {
+                quoted = !quoted;  // spaces inside quotes belong to the token
+            }
             ++end;
         }
-        if (end == i) {
-            break;
+        if (end > i) {
+            tokens.push_back(text.substr(i, end - i));
         }
-        const std::string token = text.substr(i, end - i);
         i = end;
+    }
+    return tokens;
+}
+
+namespace {
+
+// The filter key of a token ("tag" for tag:work, "category" counted as "cat"), or "" for a word.
+std::string token_key(const std::string& token) {
+    const std::size_t colon = token.find(':');
+    if (colon == std::string::npos || colon == 0 || token[0] == '"') {
+        return {};
+    }
+    std::string key;
+    for (std::size_t i = 0; i < colon; ++i) {
+        key += static_cast<char>(std::tolower(static_cast<unsigned char>(token[i])));
+    }
+    if (key == "category") {
+        key = "cat";
+    }
+    return key;
+}
+
+std::string lower_ascii(std::string text) {
+    for (char& c : text) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+std::string quote_if_needed(const std::string& value) {
+    return value.find_first_of(" \t,\"") == std::string::npos ? value : "\"" + value + "\"";
+}
+
+std::string join_tokens(const std::vector<std::string>& tokens) {
+    std::string out;
+    for (const std::string& token : tokens) {
+        out += (out.empty() ? "" : " ") + token;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string set_filter(const std::string& text, const std::string& key, const std::vector<std::string>& values,
+                       bool joined) {
+    const std::string wanted = key == "category" ? "cat" : key;
+    std::vector<std::string> kept;
+    for (const std::string& token : search_tokens(text)) {
+        if (token_key(token) != wanted) {
+            kept.push_back(token);
+        }
+    }
+    if (!values.empty()) {
+        if (joined) {
+            std::string all;
+            for (const std::string& value : values) {
+                all += (all.empty() ? "" : ",") + quote_if_needed(value);
+            }
+            kept.push_back(wanted + ":" + all);
+        } else {
+            for (const std::string& value : values) {
+                kept.push_back(wanted + ":" + quote_if_needed(value));
+            }
+        }
+    }
+    return join_tokens(kept);
+}
+
+std::string set_switch(const std::string& text, const std::string& token, bool on) {
+    const std::string wanted = lower_ascii(token);
+    const auto same = [&wanted](const std::string& t) {
+        const std::string low = lower_ascii(t);
+        if (wanted == "is:fav") {
+            return low == "is:fav" || low == "is:favorite" || low == "is:favourite";
+        }
+        if (wanted == "no:website") {
+            return low == "no:website" || low == "no:site";
+        }
+        if (wanted == "no:category") {
+            return low == "no:category" || low == "no:cat";
+        }
+        return low == wanted;
+    };
+    std::vector<std::string> kept;
+    for (const std::string& t : search_tokens(text)) {
+        if (!same(t)) {
+            kept.push_back(t);
+        }
+    }
+    if (on) {
+        kept.push_back(wanted);
+    }
+    return join_tokens(kept);
+}
+
+SearchQuery parse_search(const std::string& text) {
+    SearchQuery query;
+    for (const std::string& token : search_tokens(text)) {
         const std::u32string folded = fold(token);
         const auto value_after = [&folded](const std::u32string& prefix) -> std::optional<std::u32string> {
             if (folded.size() > prefix.size() && starts_with(folded, prefix)) {
@@ -262,14 +392,24 @@ SearchQuery parse_search(const std::string& text) {
             }
             return std::nullopt;
         };
-        if (auto tag = value_after(U"tag:")) {
-            query.tags.push_back(*tag);
-        } else if (auto category = value_after(U"cat:")) {
-            query.categories.push_back(*category);
-        } else if (auto longCategory = value_after(U"category:")) {
-            query.categories.push_back(*longCategory);
+        if (auto tag = value_after(U"tag:"); tag && !filter_values(*tag).empty()) {
+            query.tags.push_back(filter_values(*tag));
+        } else if (auto category = value_after(U"cat:"); category && !filter_values(*category).empty()) {
+            query.categories.push_back(filter_values(*category));
+        } else if (auto longCategory = value_after(U"category:"); longCategory && !filter_values(*longCategory).empty()) {
+            query.categories.push_back(filter_values(*longCategory));
         } else if (auto site = value_after(U"site:")) {
             query.sites.push_back(*site);
+        } else if (auto updated = value_after(U"updated:")) {
+            if (*updated == U"7d") {
+                query.updated = UpdatedWithin::Last7Days;
+            } else if (*updated == U"30d") {
+                query.updated = UpdatedWithin::Last30Days;
+            } else if (*updated == U">1y") {
+                query.updated = UpdatedWithin::OlderThanYear;
+            } else {
+                query.words.push_back(folded);  // unknown period: an ordinary word
+            }
         } else if (auto where = value_after(U"in:"); where && field_named(*where)) {
             const SearchField field = *field_named(*where);
             if (std::find(query.fields.begin(), query.fields.end(), field) == query.fields.end()) {
@@ -283,8 +423,18 @@ SearchQuery parse_search(const std::string& text) {
             query.without_website = true;
         } else if (folded == U"no:category" || folded == U"no:cat") {
             query.without_category = true;
+        } else if (folded.size() > 1 && folded[0] == U'-') {
+            query.excluded.push_back(folded.substr(1));
         } else {
-            query.words.push_back(folded);
+            std::u32string word;  // "road trip" in quotes: one word with a space, without the quotes
+            for (char32_t c : folded) {
+                if (c != U'"') {
+                    word += c;
+                }
+            }
+            if (!word.empty()) {
+                query.words.push_back(word);
+            }
         }
     }
     return query;
@@ -345,13 +495,28 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
         (query.without_website && !entry.url.empty()) || (query.without_category && entry.category_id)) {
         return result;
     }
-    for (const std::u32string& tag : query.tags) {
-        if (!any_starts_with(entry.tags, tag)) {
+    for (const auto& either : query.tags) {  // one of these tags
+        if (std::none_of(either.begin(), either.end(), [&entry](const std::u32string& tag) {
+                return any_starts_with(entry.tags, tag);
+            })) {
             return result;
         }
     }
-    for (const std::u32string& category : query.categories) {
-        if (!entry.category_id || !starts_with(fold(category_name), category)) {
+    for (const auto& either : query.categories) {  // one of these categories
+        const std::u32string name = fold(category_name);
+        if (!entry.category_id || std::none_of(either.begin(), either.end(), [&name](const std::u32string& category) {
+                return starts_with(name, category);
+            })) {
+            return result;
+        }
+    }
+    if (query.now > 0 && query.updated != UpdatedWithin::Any) {
+        constexpr std::int64_t kDay = 24 * 60 * 60;
+        const std::int64_t age = query.now - entry.updated_at;
+        const bool keep = query.updated == UpdatedWithin::Last7Days    ? age <= 7 * kDay
+                          : query.updated == UpdatedWithin::Last30Days ? age <= 30 * kDay
+                                                                       : age > 365 * kDay;
+        if (!keep) {
             return result;
         }
     }
@@ -423,6 +588,25 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
         }
         score += *best;
         add_ranges(bestField, bestRanges);
+    }
+
+    // -word: a clear match (not a near miss or initials) in any searched field drops the entry.
+    for (const std::u32string& word : query.excluded) {
+        const auto clear = [](const std::optional<WordMatch>& match) {
+            return match && match->kind != MatchKind::Fuzzy && match->kind != MatchKind::Initials;
+        };
+        for (std::size_t f = 0; f < fields.size(); ++f) {
+            if (query.searches(fields[f].id) && clear(match_word(folded[f], word))) {
+                return SearchResult{};
+            }
+        }
+        if (query.searches(SearchField::Tags)) {
+            for (const FoldedText& tag : tags) {
+                if (clear(match_word(tag, word))) {
+                    return SearchResult{};
+                }
+            }
+        }
     }
 
     // The whole phrase at the start of the title ranks above the same words scattered.

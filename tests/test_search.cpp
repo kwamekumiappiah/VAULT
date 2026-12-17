@@ -56,8 +56,8 @@ int main() {
     {
         const auto q = parse_search("  tag:Work  git   is:fav no:password cat:fin site:example foo:bar ");
         CHECK(q.words == (std::vector<std::u32string>{U"git", U"foo:bar"}));  // unknown prefix = text
-        CHECK(q.tags == (std::vector<std::u32string>{U"work"}));
-        CHECK(q.categories == (std::vector<std::u32string>{U"fin"}));
+        CHECK(q.tags == (std::vector<std::vector<std::u32string>>{{U"work"}}));
+        CHECK(q.categories == (std::vector<std::vector<std::u32string>>{{U"fin"}}));
         CHECK(q.sites == (std::vector<std::u32string>{U"example"}));
         CHECK(q.favorites_only && q.without_password && !q.without_website && !q.without_category);
         CHECK(parse_search("").empty());
@@ -230,6 +230,80 @@ int main() {
         CHECK(!vault::core::matches(e, filter));
         filter.search_fields = {SearchField::Title};
         CHECK(vault::core::matches(e, filter));
+    }
+
+    // --- F1: either-lists, quotes, -word, updated:, editing the text ---
+    {
+        const SearchQuery q = parse_search("tag:streaming,work cat:\"my stuff\",finance -old updated:30d bank");
+        CHECK((q.tags == std::vector<std::vector<std::u32string>>{{U"streaming", U"work"}}));
+        CHECK((q.categories == std::vector<std::vector<std::u32string>>{{U"my stuff", U"finance"}}));
+        CHECK((q.excluded == std::vector<std::u32string>{U"old"}));
+        CHECK(q.updated == vault::core::UpdatedWithin::Last30Days);
+        CHECK((q.words == std::vector<std::u32string>{U"bank"}));
+        CHECK(parse_search("updated:soon").words.size() == 1);    // unknown period: a word
+        CHECK(parse_search("tag:").words.size() == 1);            // no value: a word
+        CHECK(parse_search("-").words.size() == 1);               // a lone minus is a word
+        CHECK(!parse_search("-old").empty());
+
+        Entry a = make(1, "Stream One");
+        a.tags = {"Streaming"};
+        Entry b = make(2, "Work Two");
+        b.tags = {"Work"};
+        Entry c = make(3, "Other Three");
+        c.tags = {"Gaming"};
+        const SearchQuery either = parse_search("tag:streaming,work");
+        CHECK(search_entry(a, either, "").matched);
+        CHECK(search_entry(b, either, "").matched);
+        CHECK(!search_entry(c, either, "").matched);
+        CHECK(!search_entry(a, parse_search("tag:streaming tag:work"), "").matched);  // separate = both
+
+        CHECK(search_entry(a, parse_search("cat:\"my stuff\""), "My Stuff").matched == false);  // no category id
+        a.category_id = 7;
+        CHECK(search_entry(a, parse_search("cat:\"my stuff\",work"), "My Stuff").matched);
+
+        // -word: a clear match anywhere searched drops it; a near miss doesn't.
+        Entry d = make(4, "Demo Bank");
+        d.notes = "old account";
+        CHECK(!search_entry(d, parse_search("demo -old"), "").matched);
+        CHECK(search_entry(d, parse_search("demo -old in:title"), "").matched);  // notes not searched
+        CHECK(search_entry(d, parse_search("demo -bnak"), "").matched);          // a typo excludes nothing
+        CHECK(!search_entry(d, parse_search("-bank"), "").matched);              // only exclusions
+
+        // updated: measured from query.now (ignored while now is 0).
+        constexpr std::int64_t kDay = 24 * 60 * 60;
+        Entry fresh = make(5, "Fresh");
+        fresh.updated_at = 1000 * kDay;
+        Entry stale = make(6, "Stale");
+        stale.updated_at = 500 * kDay;
+        SearchQuery recent = parse_search("updated:7d");
+        CHECK(search_entry(stale, recent, "").matched);   // now = 0: no date filter
+        recent.now = 1003 * kDay;
+        CHECK(search_entry(fresh, recent, "").matched);
+        CHECK(!search_entry(stale, recent, "").matched);
+        SearchQuery old = parse_search("updated:>1y");
+        old.now = 1003 * kDay;
+        CHECK(search_entry(stale, old, "").matched);
+        CHECK(!search_entry(fresh, old, "").matched);
+
+        // Editing the text: only the key's own filters change; the rest stays in order.
+        using vault::core::set_filter;
+        using vault::core::set_switch;
+        using vault::core::search_tokens;
+        CHECK((search_tokens("bank  tag:\"road trip\",x  is:fav") ==
+               std::vector<std::string>{"bank", "tag:\"road trip\",x", "is:fav"}));
+        CHECK(set_filter("bank is:fav", "tag", {"Streaming", "Road Trip"}, true) ==
+              "bank is:fav tag:Streaming,\"Road Trip\"");
+        CHECK(set_filter("tag:a bank tag:b", "tag", {"c"}, true) == "bank tag:c");
+        CHECK(set_filter("tag:a bank", "tag", {}, true) == "bank");
+        CHECK(set_filter("category:Work bank", "cat", {"Finance"}, true) == "bank cat:Finance");
+        CHECK(set_filter("bank in:notes", "in", {"title", "notes"}, false) == "bank in:title in:notes");
+        CHECK(set_switch("bank", "is:fav", true) == "bank is:fav");
+        CHECK(set_switch("bank is:Favourite", "is:fav", false) == "bank");
+        CHECK(set_switch("no:site bank", "no:website", false) == "bank");
+        CHECK(set_switch("bank is:fav", "is:fav", true) == "bank is:fav");  // never twice
+        // What the chips write is read back the same way.
+        const SearchQuery round = parse_search(set_filter("x", "tag", {"Road Trip", "Work"}, true));
+        CHECK((round.tags == std::vector<std::vector<std::u32string>>{{U"road trip", U"work"}}));
     }
 
     // --- Highlighting any text ---

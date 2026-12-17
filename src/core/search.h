@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,13 +28,23 @@ enum class MatchKind {
 //   no:password   no:website   no:category
 //   in:title  in:description  in:website  in:username  in:tags  in:category  in:notes
 //   (where to look; several can be given)
+//   tag:streaming,work  cat:work,finance  (comma = either)   tag:"road trip"  (quotes: spaces)
+//   updated:7d  updated:30d  updated:>1y (older than a year)
+//   -word  (must not contain it)
 // Words and filter values ignore capitals and accents ("cafe" finds "Café"). A word with an
 // unknown "x:" prefix is searched as ordinary text.
+// updated: how recently an entry was changed.
+enum class UpdatedWithin { Any, Last7Days, Last30Days, OlderThanYear };
+
 struct SearchQuery {
     std::vector<std::u32string> words;  // folded: lower case, accents removed
-    std::vector<std::u32string> tags;   // tag:  (a tag starting with this)
-    std::vector<std::u32string> categories;  // cat: (a category starting with this)
+    std::vector<std::u32string> excluded;  // -word: must not be found (in the searched fields)
+    // tag:a,b  (a tag starting with a OR b). Each tag: written is one group; all groups must hold.
+    std::vector<std::vector<std::u32string>> tags;
+    std::vector<std::vector<std::u32string>> categories;  // cat:a,b  (same, for the category name)
     std::vector<std::u32string> sites;  // site: (in the website)
+    UpdatedWithin updated = UpdatedWithin::Any;  // updated:7d / 30d / >1y
+    std::int64_t now = 0;  // Unix time to measure updated: from; set by the caller (0 = ignore updated:)
     bool favorites_only = false;
     bool without_password = false;
     bool without_website = false;
@@ -92,6 +103,23 @@ struct SearchGroup {
     std::vector<RankedEntry> entries;
 };
 [[nodiscard]] std::vector<SearchGroup> group_by_field(const std::vector<RankedEntry>& ranked);
+
+// --- Editing the search text (the filter chips write into it, keeping everything else) ---
+
+// The search text split into its parts, as typed: words, filters ("tag:a,b"), quoted values
+// kept whole ("tag:\"road trip\"").
+[[nodiscard]] std::vector<std::string> search_tokens(const std::string& text);
+
+// `text` with every `key:` filter removed (the key's other spellings too: cat:/category:,
+// is:fav/is:favorite) and, if `values` is not empty, new ones added at the end. `joined`:
+// one filter listing every value ("tag:a,b"); otherwise one per value ("in:title in:notes").
+// Values with spaces or commas are put in quotes. `values` is the complete new set for the key.
+// (On/off filters such as is:fav and no:password use set_switch.)
+[[nodiscard]] std::string set_filter(const std::string& text, const std::string& key,
+                                     const std::vector<std::string>& values, bool joined);
+
+// Adds or removes one value-less switch such as "is:fav" or "no:password".
+[[nodiscard]] std::string set_switch(const std::string& text, const std::string& token, bool on);
 
 // The name used for a field in in: and in labels: "title", "description", "website",
 // "username", "tags", "category", "notes".

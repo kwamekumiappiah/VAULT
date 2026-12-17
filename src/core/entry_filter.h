@@ -19,6 +19,7 @@ struct EntryFilter {
     bool without_website = false;             // true = only entries with no website
     std::vector<std::string> tags;            // empty = any; else the entry has at least one of them
     std::vector<SearchField> search_fields;   // where `query` looks (the field chips); empty = everywhere
+    std::int64_t now = 0;                     // Unix time for updated: (0 = updated: is ignored)
 };
 
 // The search to run for this filter: `query` read by parse_search, plus `search_fields`
