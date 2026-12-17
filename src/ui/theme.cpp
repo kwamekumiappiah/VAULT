@@ -317,6 +317,18 @@ QPushButton#historyClear:hover { color: @text-primary; }
 QPushButton#historyRow       { background: transparent; border: none; border-radius: 7px; text-align: left;
                                padding: 6px 8px; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QPushButton#historyRow:hover { background-color: @bg-elevated; }
+QFrame#commandPalette        { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
+QScrollArea#paletteScroll, QWidget#paletteRows { background: transparent; border: none; }
+QLabel#paletteHeading        { background: transparent; color: @text-muted; padding: 6px 10px 2px 10px;
+                               font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#paletteRow       { background: transparent; border: 1px solid transparent; border-radius: 10px; text-align: left; }
+QPushButton#paletteRow:hover { background-color: @bg-elevated; }
+QPushButton#paletteRow[current="true"] { background-color: @color-deep-blue; border-color: @color-blue; }
+QPushButton#paletteRow QLabel { background: transparent; }
+QLabel#paletteIcon           { background-color: @bg-elevated; border-radius: 8px; }
+QLabel#paletteTitle          { color: @text-primary; font-size: @size-body; font-weight: @weight-subsection; }
+QLabel#paletteDetail         { color: @text-muted; font-size: @size-caption; font-weight: @weight-body; }
+QLabel#paletteEmpty          { background: transparent; color: @text-muted; font-size: @size-body; }
 QScrollArea#tagSuggestions   { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 10px; }
 QWidget#tagSuggestionContent { background: transparent; }
 QPushButton#suggestionPill   { background-color: @color-deep-blue; border: 1px solid transparent; border-radius: 14px;

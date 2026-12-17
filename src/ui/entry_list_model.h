@@ -37,6 +37,13 @@ public:
 
     explicit EntryListModel(QObject* parent = nullptr);
 
+    // Shared with the command palette, so both describe an item the same way:
+    // the second line under a title (website host, else username, else description) ...
+    static QString secondLineOf(const core::Entry& entry);
+    // ... and "Found in notes" when a word matched only in a field that line doesn't show
+    // (never the text found there). Empty if the title or the second line shows the match.
+    static QString foundInOf(const core::Entry& entry, const core::SearchResult& result);
+
     void setEntries(std::vector<core::Entry> entries);
     void setCategories(const std::vector<core::Category>& categories);
     void setView(core::EntryFilter filter, core::ListTab tab, core::SortOrder sort);

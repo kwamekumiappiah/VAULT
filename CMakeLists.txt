@@ -115,6 +115,8 @@ add_executable(vault
   src/ui/widgets/tag_input.cpp
   src/ui/widgets/toast.h
   src/ui/widgets/toast.cpp
+  src/ui/widgets/command_palette.h
+  src/ui/widgets/command_palette.cpp
   src/ui/widgets/countdown_bar.h
   src/ui/widgets/countdown_bar.cpp
   src/ui/widgets/entry_row_delegate.h

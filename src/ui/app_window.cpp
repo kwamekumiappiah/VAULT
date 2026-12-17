@@ -5,6 +5,8 @@
 #include <QKeySequence>
 #include <QScreen>
 #include <QShortcut>
+#include <QLineEdit>
+#include <QKeyEvent>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -29,6 +31,7 @@
 #include "ui/widgets/sidebar.h"
 #include "ui/widgets/title_bar.h"
 #include "ui/widgets/toast.h"
+#include "ui/widgets/command_palette.h"
 
 namespace vault::ui {
 
@@ -90,6 +93,7 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
 
     // The toast floats on top of the content (not in the layout).
     toast_ = new Toast(root);
+    palette_ = new CommandPalette(root);
 
     setWindowTitle("VAULT");
     setMinimumSize(kMinWidth, kMinHeight);
@@ -123,7 +127,14 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
             [this](const QString& message, int durationMs) { toast_->showAction(message, "Undo", durationMs); });
     connect(vaultScreen_, &VaultScreen::undoClosed, toast_, &Toast::dismissAction);
     connect(toast_, &Toast::actionTriggered, vaultScreen_, &VaultScreen::undoDelete);
-    connect(titleBar_, &TitleBar::searchTextChanged, vaultScreen_, &VaultScreen::setGlobalSearch);
+    // The top search box opens the command palette (it no longer filters the list as you type;
+    // the palette's "Show all results" does that).
+    connect(titleBar_, &TitleBar::searchTextChanged, this, [this] { updatePalette(); });
+    titleBar_->searchBox()->installEventFilter(this);
+    connect(palette_, &CommandPalette::closeRequested, this, [this] {
+        titleBar_->clearSearch();
+        vaultScreen_->focusList();
+    });
     connect(titleBar_, &TitleBar::maximizeClicked, this, &AppWindow::toggleMaximized);
 
     auto* lockShortcut = new QShortcut(QKeySequence("Ctrl+L"), this);
@@ -180,12 +191,54 @@ void AppWindow::placeBanner() {
 
 void AppWindow::lock() {
     clipboard_->clearNow();              // wipe a pending password first
+    palette_->clear();                   // its lines hold item titles
     titleBar_->setSearchEnabled(false);  // hide and clear the vault search
     vaultScreen_->clearSensitiveData();  // clear first, then hide
     sidebarHost_->hide();
     unlockScreen_->reset();
     stack_->setCurrentWidget(unlockScreen_);
     placeBanner();  // no banner while locked
+}
+
+void AppWindow::updatePalette() {
+    QLineEdit* box = titleBar_->searchBox();
+    if (stack_->currentWidget() != vaultScreen_ || !box->hasFocus()) {
+        palette_->close();
+        return;
+    }
+    // Under the search box, at least 480 px wide, centred on it.
+    const int width = std::max(480, box->width());
+    const QPoint below = box->mapTo(palette_->parentWidget(), QPoint(box->width() / 2, box->height() + 8));
+    palette_->place(QPoint(below.x() - width / 2, below.y()), width);
+    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), "No items or actions match.");
+}
+
+bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == titleBar_->searchBox()) {
+        switch (event->type()) {
+        case QEvent::FocusIn:
+            updatePalette();
+            break;
+        case QEvent::FocusOut:
+            palette_->close();  // clicking a palette line keeps the focus here (rows take none)
+            break;
+        case QEvent::KeyPress:
+            if (palette_->handleKey(static_cast<QKeyEvent*>(event))) {
+                return true;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void AppWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    if (palette_ != nullptr && palette_->isVisible()) {
+        updatePalette();
+    }
 }
 
 void AppWindow::onCopyRequested(const QString& text, bool sensitive, const QString& what) {

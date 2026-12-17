@@ -37,12 +37,14 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <functional>
 #include <algorithm>
 #include <string>
 #include <utility>
 
 #include "core/categories.h"
 #include "core/entry_edit.h"
+#include "core/search.h"
 #include "core/url.h"
 #include "core/vault_stats.h"
 #include "ui/dialogs/category_dialog.h"
@@ -534,6 +536,104 @@ void VaultScreen::hideRevealedPassword() {
 void VaultScreen::setGlobalSearch(const QString& text) {
     sidebar_->selectAllItems();      // whole vault: switch to All Items
     search_->setText(text);          // filters through onSearchTextChanged
+}
+
+std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
+    std::vector<PaletteEntry> lines;
+    if (vault_ == nullptr) {
+        return lines;
+    }
+    const std::string typed = text.trimmed().toStdString();
+    const core::SearchQuery query = core::parse_search(typed);
+    // The letters to mark in `utf8`, as QString positions (a byte range -> QPoint(first, count)).
+    auto marksIn = [&query](const std::string& utf8) {
+        QList<QPoint> marks;
+        for (const auto& range : core::highlight(utf8, query)) {
+            const int first = static_cast<int>(QString::fromUtf8(utf8.data(), static_cast<qsizetype>(range.first)).size());
+            const int last = static_cast<int>(QString::fromUtf8(utf8.data(), static_cast<qsizetype>(range.second)).size());
+            marks.append(QPoint(first, last - first));
+        }
+        return marks;
+    };
+
+    // Items: the best matches first (typing something is needed: an empty box lists actions).
+    constexpr std::size_t kMaxItems = 8;
+    if (!query.empty()) {
+        const auto ranked = core::search_entries(vault_->entries, vault_->categories, query);
+        for (std::size_t i = 0; i < ranked.size() && i < kMaxItems; ++i) {
+            const core::Entry& entry = vault_->entries[ranked[i].index];
+            PaletteEntry line;
+            line.kind = PaletteEntry::Kind::Item;
+            line.title = QString::fromStdString(entry.title);
+            line.marks = marksIn(entry.title);
+            line.detail = EntryListModel::secondLineOf(entry);
+            line.note = EntryListModel::foundInOf(entry, ranked[i].result);
+            const std::int64_t id = entry.id;  // a copy: the entry may be gone when this runs
+            line.run = [this, id] {
+                if (vault_ != nullptr && findEntry(id) != nullptr) {
+                    showSavedEntry(id, false);  // shows everything first if the list hides it
+                    focusList();
+                }
+            };
+            lines.push_back(std::move(line));
+        }
+    }
+
+    // Actions: all of them for an empty box, else those whose name holds every typed word.
+    auto add = [&query, &lines, &marksIn](const QString& name, const QString& iconName, const QString& hint, std::function<void()> run) {
+        const std::u32string folded = core::fold(name.toStdString());
+        for (const std::u32string& word : query.words) {
+            if (folded.find(word) == std::u32string::npos) {
+                return;
+            }
+        }
+        if (!query.words.empty() || query.empty()) {
+            PaletteEntry line;
+            line.title = name;
+            line.icon = iconName;
+            line.detail = hint;
+            line.run = std::move(run);
+            line.marks = marksIn(name.toStdString());
+            lines.push_back(std::move(line));
+        }
+    };
+    add("New item", "plus", "Ctrl+N", [this] { startNewItem(); });
+    add("Lock vault", "lock", "Ctrl+L", [this] { emit lockRequested(); });
+    add("Go to All items", "layout-grid", {}, [this] {
+        sidebar_->selectAllItems();
+        listTabs_->button(0)->click();
+    });
+    add("Go to Favorites", "star", {}, [this] { listTabs_->button(1)->click(); });
+    add("Go to Recent", "clock", {}, [this] { listTabs_->button(2)->click(); });
+    for (const core::Category& category : vault_->categories) {
+        const qlonglong id = category.id;
+        add(QString("Go to %1").arg(QString::fromStdString(category.name)), QString::fromStdString(category.icon), {},
+            [this, id] { sidebar_->select({SidebarSelection::Kind::Category, id}); });
+    }
+    if (!tagFilter_.empty() || withoutCategory_ || withoutPassword_ || withoutWebsite_ || !search_->text().isEmpty()) {
+        add("Clear search and filters", "x", {}, [this] {
+            tagFilter_.clear();
+            withoutCategory_ = false;
+            withoutPassword_ = false;
+            withoutWebsite_ = false;
+            search_->clear();
+            applyFilter();
+        });
+    }
+    if (!typed.empty()) {
+        // Always offered, last: the same search in the list, with every result and the filters.
+        PaletteEntry line;
+        line.title = QString("Show all results for “%1”").arg(text.trimmed());
+        line.icon = "search";
+        line.detail = "List";
+        const QString words = text.trimmed();
+        line.run = [this, words] {
+            setGlobalSearch(words);
+            focusList();
+        };
+        lines.push_back(std::move(line));
+    }
+    return lines;
 }
 
 void VaultScreen::resizeEvent(QResizeEvent* event) {

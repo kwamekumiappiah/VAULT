@@ -50,6 +50,8 @@ public:
 
     // Selects All Items and signals selectionChanged() if that changed anything.
     void selectAllItems();
+    // Selects this filter (e.g. a category) and signals selectionChanged().
+    void select(const SidebarSelection& selection);
 
     void setUnlockedAt(const QTime& time);
 

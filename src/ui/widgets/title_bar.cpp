@@ -39,7 +39,7 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
 
     search_ = new QLineEdit(this);
     search_->setObjectName("globalSearch");
-    search_->setPlaceholderText("Search vault...   (Ctrl+K)");
+    search_->setPlaceholderText("Search or jump to...   (Ctrl+K)");
     search_->setClearButtonEnabled(true);
     search_->addAction(icon("search", QColor(palette::kTextMuted), kIconSize), QLineEdit::LeadingPosition);
     search_->setFixedHeight(layout::kSearchHeight);
@@ -103,6 +103,11 @@ void TitleBar::setSearchEnabled(bool enabled) {
         search_->clear();  // a search term can reveal which sites are in the vault
     }
     search_->setVisible(enabled);
+}
+
+void TitleBar::clearSearch() {
+    const QSignalBlocker blocker(search_);
+    search_->clear();
 }
 
 void TitleBar::focusSearch() {

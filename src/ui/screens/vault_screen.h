@@ -11,6 +11,7 @@
 #include "core/entry_edit.h"
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
+#include "ui/widgets/command_palette.h"
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
 class QAction;
@@ -60,6 +61,10 @@ public:
 
     // Hides a revealed password (used when VAULT stops being the active app).
     void hideRevealedPassword();
+
+    // The command palette's lines for `text` (Ctrl+K): the best matching items (at most 8),
+    // then the matching actions. Each line knows what choosing it does.
+    std::vector<PaletteEntry> paletteEntries(const QString& text);
 
     // The main glass panels (list, detail and dashboard cards), for the window to glow around.
     QList<QWidget*> glassPanels() const;

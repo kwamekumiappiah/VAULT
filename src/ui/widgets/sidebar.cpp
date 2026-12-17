@@ -738,6 +738,10 @@ void Sidebar::selectAllItems() {
     }
 }
 
+void Sidebar::select(const SidebarSelection& selection) {
+    choose(selection);
+}
+
 void Sidebar::setUnlockedAt(const QTime& time) {
     status_->setUnlockedAt(time);
 }

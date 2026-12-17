@@ -134,24 +134,11 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
         const std::string line = secondLine(*entry).first;
         return marks(line, core::highlight(line, query_));
     }
-    case FoundInRole: {
+    case FoundInRole:
         if (query_.words.empty()) {
             return QString();
         }
-        // The most important field a word was found in that the row doesn't show.
-        const core::SearchResult result = core::search_entry(*entry, query_, categoryNameOf(*entry).toStdString());
-        const core::SearchField shown = secondLine(*entry).second;
-        bool any = false;
-        core::SearchField hidden = core::SearchField::Notes;
-        for (const core::SearchHit& hit : result.hits) {
-            if (hit.field != core::SearchField::Title && hit.field != shown && (!any || hit.field < hidden)) {
-                hidden = hit.field;
-                any = true;
-            }
-        }
-        // Only where it was found, never the text found there (notes stay private on screen).
-        return any ? QString("Found in %1").arg(fieldName(hidden)) : QString();
-    }
+        return foundInOf(*entry, core::search_entry(*entry, query_, categoryNameOf(*entry).toStdString()));
     case CategoryNameRole:
     case CategoryIconRole: {
         // An item without a category gets an "Uncategorized" chip, with the sidebar's inbox icon.
@@ -170,6 +157,25 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
 
 void EntryListModel::rebuildVisibleRows() {
     visible_ = core::arrange(entries_, filter_, tab_, sort_, categoryList_);
+}
+
+QString EntryListModel::secondLineOf(const core::Entry& entry) {
+    return QString::fromStdString(secondLine(entry).first);
+}
+
+QString EntryListModel::foundInOf(const core::Entry& entry, const core::SearchResult& result) {
+    // The most important field a word was found in that the row doesn't show.
+    const core::SearchField shown = secondLine(entry).second;
+    bool any = false;
+    core::SearchField hidden = core::SearchField::Notes;
+    for (const core::SearchHit& hit : result.hits) {
+        if (hit.field != core::SearchField::Title && hit.field != shown && (!any || hit.field < hidden)) {
+            hidden = hit.field;
+            any = true;
+        }
+    }
+    // Only where it was found, never the text found there (notes stay private on screen).
+    return any ? QString("Found in %1").arg(fieldName(hidden)) : QString();
 }
 
 QString EntryListModel::categoryNameOf(const core::Entry& entry) const {

@@ -28,6 +28,8 @@ public:
     // starts at the same height so their tops line up.
     static int contentTop();  // hidden and cleared while the vault is locked
     void focusSearch();
+    QLineEdit* searchBox() const { return search_; }  // the command palette opens under it
+    void clearSearch();                               // without signalling a change
     void setMaximized(bool maximized);    // swaps the maximize/restore icon
     void setMaximizeHovered(bool hovered);  // hover look, set by AppWindow (see hitTest)
 

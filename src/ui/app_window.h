@@ -9,6 +9,7 @@ class QStackedWidget;
 namespace vault::ui {
 
 class ClipboardGuard;
+class CommandPalette;
 class TitleBar;
 class Toast;
 class UnlockScreen;
@@ -27,6 +28,8 @@ protected:
     void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private slots:
     void showVault();
@@ -35,6 +38,7 @@ private slots:
 
 private:
     void toggleMaximized();
+    void updatePalette();  // fills the palette for the top search box's text and places it
     void placeBanner();  // the banner sits behind the vault's "My Vault" strip, up to the window's top
 
     class AmbientBackground* ambient_ = nullptr;
@@ -45,6 +49,7 @@ private:
     VaultScreen* vaultScreen_ = nullptr;
     ClipboardGuard* clipboard_ = nullptr;
     Toast* toast_ = nullptr;
+    CommandPalette* palette_ = nullptr;  // Ctrl+K: floats under the top search box
     bool nativeFrameReady_ = false;
 
     // TEMPORARY: the synthetic demo vault, kept in memory while VAULT runs so category
