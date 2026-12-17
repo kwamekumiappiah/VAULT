@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstddef>
+#include <vector>
 
 namespace vault::core {
 
@@ -36,6 +37,81 @@ std::string display_domain(const std::string& url) {
         rest.erase(0, 4);
     }
     return rest;
+}
+
+namespace {
+
+bool is_ipv4(const std::string& host) {
+    int parts = 0;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t dot = host.find('.', start);
+        const std::string part = host.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        if (part.empty() || part.size() > 3) {
+            return false;
+        }
+        for (const char c : part) {
+            if (!std::isdigit(static_cast<unsigned char>(c))) {
+                return false;
+            }
+        }
+        if (std::stoi(part) > 255) {
+            return false;
+        }
+        ++parts;
+        if (dot == std::string::npos) {
+            break;
+        }
+        start = dot + 1;
+    }
+    return parts == 4;
+}
+
+bool is_letter(unsigned char c) {
+    return std::isalpha(c) || c >= 0x80;  // bytes of letters outside English (UTF-8) count too
+}
+
+}  // namespace
+
+bool has_real_host(const std::string& url) {
+    const std::string host = display_domain(url);  // lower case, without "www."
+    if (host == "localhost" || is_ipv4(host)) {
+        return true;
+    }
+    std::vector<std::string> labels;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t dot = host.find('.', start);
+        labels.push_back(host.substr(start, dot == std::string::npos ? std::string::npos : dot - start));
+        if (dot == std::string::npos) {
+            break;
+        }
+        start = dot + 1;
+    }
+    if (labels.size() < 2) {
+        return false;  // a single word, e.g. "hello"
+    }
+    for (const std::string& label : labels) {
+        if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-') {
+            return false;
+        }
+        for (const char c : label) {
+            const auto u = static_cast<unsigned char>(c);
+            if (!is_letter(u) && !std::isdigit(u) && c != '-') {
+                return false;
+            }
+        }
+    }
+    const std::string& ending = labels.back();  // ".com", ".uk", ...
+    if (ending.size() < 2) {
+        return false;
+    }
+    for (const char c : ending) {
+        if (!is_letter(static_cast<unsigned char>(c))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool is_openable_web_url(const std::string& url) {

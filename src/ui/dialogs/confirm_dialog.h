@@ -10,7 +10,9 @@ class ConfirmDialog : public VaultDialog {
     Q_OBJECT
 
 public:
-    ConfirmDialog(const QString& title, const QString& message, const QString& confirmText, QWidget* parent);
+    // `cancelText`: the safe choice's label ("Cancel", or e.g. "Keep editing").
+    ConfirmDialog(const QString& title, const QString& message, const QString& confirmText, QWidget* parent,
+                  const QString& cancelText = QStringLiteral("Cancel"));
 };
 
 }  // namespace vault::ui

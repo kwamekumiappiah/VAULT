@@ -54,7 +54,26 @@ bool hovered(const QStyleOptionViewItem& option, const QRectF& spot) {
 }  // namespace
 
 EntryRowDelegate::EntryRowDelegate(QObject* parent)
-    : QStyledItemDelegate(parent), slide_(new QVariantAnimation(this)), pop_(new QVariantAnimation(this)) {
+    : QStyledItemDelegate(parent), slide_(new QVariantAnimation(this)), flash_(new QVariantAnimation(this)),
+      pop_(new QVariantAnimation(this)) {
+    flash_->setDuration(motion::kShowpiece);
+    flash_->setStartValue(0.0);
+    flash_->setEndValue(1.0);
+    flash_->setEasingCurve(motion::easing());
+    connect(flash_, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        flashProgress_ = value.toReal();
+        if (QAbstractItemView* list = view(); list != nullptr) {
+            list->viewport()->update();
+        }
+    });
+    connect(flash_, &QVariantAnimation::finished, this, [this] {
+        flashProgress_ = 1.0;
+        flashId_ = 0;
+        if (QAbstractItemView* list = view(); list != nullptr) {
+            list->viewport()->update();
+        }
+    });
+
     slide_->setDuration(motion::kNormal);
     slide_->setStartValue(0.0);
     slide_->setEndValue(1.0);
@@ -174,6 +193,11 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     if (id == draggedId_ && option.widget != nullptr) {
         painter->setOpacity(0.35);  // its picture follows the mouse; this is where it was
     }
+    // A row just added fades in during the first part of its flash.
+    const qreal flash = (id == flashId_ && option.widget != nullptr) ? flashProgress_ : 1.0;
+    if (flash < 1.0) {
+        painter->setOpacity(painter->opacity() * std::min<qreal>(1.0, flash / 0.4));
+    }
 
     // The card is a frosted layer on the glass list card (see-through, so the light behind
     // shows). Hover and the keyboard cursor make it more opaque (the cursor adds a dashed cyan
@@ -201,6 +225,22 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     painter->setPen(edge);
     painter->setBrush(fill);
     painter->drawRoundedRect(card, 12, 12);
+    if (flash < 1.0) {
+        // "Here it is": a cyan wash and glow that fade out.
+        QColor wash(palette::kColorCyan);
+        wash.setAlphaF(static_cast<float>((1.0 - flash) * 0.18));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(wash);
+        painter->drawRoundedRect(card, 12, 12);
+        painter->setBrush(Qt::NoBrush);
+        for (int ring = 0; ring < 3; ++ring) {
+            QColor glow(palette::kColorCyan);
+            glow.setAlphaF(static_cast<float>((1.0 - flash) * (0.6 - 0.18 * ring)));
+            painter->setPen(QPen(glow, 1.5));
+            const qreal grow = 1.2 * ring;
+            painter->drawRoundedRect(card.adjusted(-grow, -grow, grow, grow), 12 + grow, 12 + grow);
+        }
+    }
 
     paintMonogram(*painter, parts.monogram, title);
 
@@ -342,6 +382,26 @@ void EntryRowDelegate::startSlide(const QHash<qlonglong, qreal>& fromOffsets, ql
     slide_->start();
 }
 
+void EntryRowDelegate::showInserted(qlonglong entryId, const QList<qlonglong>& below) {
+    if (!motion::enabled() || view() == nullptr) {
+        return;
+    }
+    slide_->stop();
+    slideFrom_.clear();
+    for (qlonglong other : below) {
+        slideFrom_.insert(other, -kRowHeight);  // each starts where it was: one row higher
+    }
+    slideId_ = 0;
+    if (slideCover_ != nullptr) {
+        slideCover_->hide();
+    }
+    slideProgress_ = 0.0;
+    slide_->start();
+    flashId_ = entryId;
+    flash_->stop();
+    flash_->start();
+}
+
 QSize EntryRowDelegate::sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const {
     // No width of its own: the list stretches every row to its visible width. (Asking for the
     // old width made rows wider than the list after the scrollbar appeared, so it scrolled sideways.)
@@ -398,6 +458,12 @@ bool EntryRowDelegate::helpEvent(QHelpEvent* event, QAbstractItemView* view, con
             tip = "More actions";
         } else if (!parts.chip.isEmpty() && parts.chip.contains(at)) {
             tip = "Category: " + chip;
+        } else if (parts.text.contains(at)) {
+            // A title cut with "…": the full one.
+            const QString title = index.data(EntryListModel::TitleRole).toString();
+            if (QFontMetrics(uiFont(type::kItem)).horizontalAdvance(title) > static_cast<int>(parts.text.width())) {
+                tip = title;
+            }
         }
         if (!tip.isEmpty()) {
             QToolTip::showText(event->globalPos(), tip, view);

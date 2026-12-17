@@ -47,6 +47,10 @@ public:
     void startSlide(const QHash<qlonglong, qreal>& fromOffsets, qlonglong movedId, const QPixmap& picture,
                     const QPoint& from, const QPoint& to);
 
+    // A row just added: it fades in with a cyan glow while the rows in `below` slide down from
+    // where they were (one row higher) to make room.
+    void showInserted(qlonglong entryId, const QList<qlonglong>& below);
+
 signals:
     void favoriteToggled(qlonglong entryId);
     void menuRequested(qlonglong entryId, const QPoint& globalPos);  // where to open it
@@ -68,6 +72,10 @@ private:
     qreal slideProgress_ = 1.0;           // 0..1, eased
     QLabel* slideCover_ = nullptr;        // the moved row's picture, travelling on top
     QPoint slideFromPos_, slideToPos_;
+
+    QVariantAnimation* flash_ = nullptr;  // a new row fading in with a glow
+    qlonglong flashId_ = 0;
+    qreal flashProgress_ = 1.0;           // 0..1; 1 = no flash
 
     QVariantAnimation* pop_ = nullptr;  // the star's pop
     qlonglong popId_ = 0;               // whose star is popping

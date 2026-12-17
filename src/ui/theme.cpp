@@ -225,6 +225,9 @@ QToolButton#listTool:focus   { border-color: @color-cyan; }
 QToolButton#listTool:disabled { background-color: transparent; }
 QToolButton#listTool[active="true"] { background-color: @color-primary; }
 QToolButton#listTool::menu-indicator { image: none; width: 0; }
+QToolButton#newItem          { background-color: @color-primary; border: 1px solid @color-primary; border-radius: 10px; }
+QToolButton#newItem:hover    { background-color: @color-blue; }
+QToolButton#newItem:focus    { border-color: @color-cyan; }
 QListView#entryList          { background: transparent; }
 QListView#entryList::item    { padding: 0; border: none; background: transparent; }  /* the row delegate draws the card */
 /* A thin scrollbar floating over the rows' right edge (OverlayScrollBar) */
@@ -263,7 +266,37 @@ QLabel#tagPill               { background-color: @color-deep-blue; border-radius
                                color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
 QFrame#fieldCard QLabel#tagPill { background-color: @color-deep-blue; }
 QToolButton#addTag           { background: transparent; border: 1px dashed @border-default; border-radius: 9px;
-                               padding: 2px 10px; color: @text-disabled; font-size: @size-caption; font-weight: @weight-caption; }
+                               padding: 2px 10px; color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
+QToolButton#addTag:hover     { border-color: @color-sky; background-color: @glass-hover; }
+
+/* Entry editor (M8): the form shown in the detail card while adding or editing an item */
+QLabel#editorCaption         { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QLineEdit#passwordEdit       { font-family: @font-mono; }
+QComboBox#editorCombo        { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
+                               padding: 0 12px; color: @text-primary; font-size: @size-body; }
+QComboBox#editorCombo:focus, QComboBox#editorCombo:on { border-color: @color-cyan; }
+QComboBox#editorCombo::drop-down { border: none; width: 30px; }
+QComboBox#editorCombo QAbstractItemView { background-color: @bg-panel; border: 1px solid @border-default; padding: 4px;
+                               color: @text-primary; selection-background-color: @color-deep-blue; outline: none; }
+QPlainTextEdit#editorNotes   { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
+                               padding: 6px 8px; color: @text-primary; font-size: @size-body; }
+QPlainTextEdit#editorNotes:focus { border-color: @color-cyan; }
+QFrame#tagInput              { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px; }
+QFrame#tagInput[focused="true"] { border-color: @color-cyan; }
+QFrame#tagInput[invalid="true"], QLineEdit[invalid="true"], QLineEdit[invalid="true"]:focus { border-color: @danger; }
+QScrollArea#tagSuggestions   { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 10px; }
+QWidget#tagSuggestionContent { background: transparent; }
+QPushButton#suggestionPill   { background-color: @color-deep-blue; border: 1px solid transparent; border-radius: 14px;
+                               padding: 0 12px; color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#suggestionPill:hover, QPushButton#suggestionPill[current="true"] { border-color: @color-sky; color: @text-primary; }
+QPushButton#suggestionNew    { background: transparent; border: 1px dashed @color-sky; border-radius: 14px;
+                               padding: 0 12px; color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#suggestionNew:hover, QPushButton#suggestionNew[current="true"] { border-style: solid; background-color: @glass-hover; }
+QLineEdit#tagInputBox, QLineEdit#tagInputBox:focus { background: transparent; border: none; padding: 0 4px; }
+QFrame#tagChip               { background-color: @color-deep-blue; border-radius: 14px; }
+QFrame#tagChip QLabel        { background: transparent; color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
+QToolButton#tagRemove        { background: transparent; border: none; border-radius: 9px; }
+QToolButton#tagRemove:hover  { background-color: @color-primary; }
 QFrame#detailFooter          { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
 QFrame#detailFooter QLabel   { background: transparent; }
 QLabel#footerText            { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }

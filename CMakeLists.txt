@@ -49,6 +49,10 @@ add_library(vault_core STATIC
   src/core/categories.cpp
   src/core/entry_list.h
   src/core/entry_list.cpp
+  src/core/text_rules.h
+  src/core/text_rules.cpp
+  src/core/entry_edit.h
+  src/core/entry_edit.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -99,6 +103,10 @@ add_executable(vault
   src/ui/entry_list_model.cpp
   src/ui/widgets/entry_detail.h
   src/ui/widgets/entry_detail.cpp
+  src/ui/widgets/entry_editor.h
+  src/ui/widgets/entry_editor.cpp
+  src/ui/widgets/tag_input.h
+  src/ui/widgets/tag_input.cpp
   src/ui/widgets/toast.h
   src/ui/widgets/toast.cpp
   src/ui/widgets/countdown_bar.h

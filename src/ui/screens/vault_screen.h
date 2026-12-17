@@ -28,6 +28,7 @@ class QToolButton;
 namespace vault::ui {
 
 class EntryDetail;
+class EntryEditor;
 class EntryListModel;
 
 // The unlocked vault, laid out like docs/design/reference/vault-main.png:
@@ -127,6 +128,22 @@ private:
     // choosing a row; Enter or Space chooses the row under it. Returns true if handled.
     bool handleListKey(QKeyEvent* event);
 
+    // --- Adding and editing items (M8) ---
+    // The editor replaces the item's details in the detail card. While it has unsaved changes,
+    // anything that would close it (another row, New item, Esc) asks first.
+    void startNewItem();
+    void editEntry(std::int64_t id, bool atTags = false);
+    void saveEditor();
+    void cancelEditor(bool byEscape);
+    void openEditor();   // shows the editor (it fades in over the details)
+    void closeEditor();  // empties the editor and shows the details again
+    // True if it's fine to leave the editor: it isn't open, has no changes, or you chose to
+    // discard them (then it is closed). False: you chose to keep editing.
+    bool confirmLeaveEditor();
+    // Makes sure the entry is in the list (switching to All Items if the view hides it), selects
+    // it and, if `inserted`, lets it fade in with a blue glow while the rows below slide down.
+    void showSavedEntry(std::int64_t id, bool inserted);
+
     // Copy / reveal / open for the entry with this id; each one counts as "using" it.
     void copyField(std::int64_t id, const char* field);
     void revealPassword(std::int64_t id);
@@ -175,6 +192,12 @@ private:
     QListView* list_ = nullptr;
     QLabel* emptyLabel_ = nullptr;
     EntryDetail* detail_ = nullptr;
+    QStackedWidget* detailStack_ = nullptr;  // the details, or the editor
+    EntryEditor* editor_ = nullptr;
+    bool editorOpen_ = false;
+    std::int64_t editingId_ = 0;        // the item being edited; 0 = a new item
+    std::int64_t editorAnchorId_ = 0;   // the row chosen when the editor opened (reselecting it is fine)
+    QToolButton* newButton_ = nullptr;
     EntryListModel* model_ = nullptr;
     QWidget* dashboard_ = nullptr;
     QWidget* clock_ = nullptr;         // date and time above the dashboard column

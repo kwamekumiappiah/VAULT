@@ -2,6 +2,7 @@
 
 #include <QButtonGroup>
 #include <QDateTime>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -16,6 +17,7 @@
 #include <QToolButton>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
+#include <algorithm>
 
 #include "core/url.h"
 #include "ui/icons.h"
@@ -37,7 +39,7 @@ constexpr int kButtonIcon = 16;
 constexpr int kStarCanvas = 26;     // the header star is drawn in a square this big
 constexpr int kStarSide = 18;       // its normal size inside that square
 constexpr qreal kStarPop = 1.4;     // it grows to this when (un)starred, then settles
-const char* const kEditingLater = "Editing arrives in M8";
+const char* const kDeleteLater = "Deleting items arrives in the next step of M8";
 
 QToolButton* makeIconButton(const char* iconName, const QString& tooltip, QWidget* parent,
                             const char* objectName = "fieldButton") {
@@ -145,20 +147,18 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     actions->setObjectName("actionBar");
     favorite_ = makeIconButton("star", "Add to favorites", actions, "actionButton");
     favorite_->setIconSize(QSize(kStarCanvas, kStarCanvas));
-    QToolButton* edit = makeIconButton("pencil", kEditingLater, actions, "actionButton");
-    QToolButton* duplicate = makeIconButton("copy", kEditingLater, actions, "actionButton");
-    QToolButton* remove = makeIconButton("trash", kEditingLater, actions, "actionButton");
+    QToolButton* edit = makeIconButton("pencil", "Edit (Ctrl+E)", actions, "actionButton");
+    QToolButton* remove = makeIconButton("trash", kDeleteLater, actions, "actionButton");
     remove->setIcon(icon("trash", QColor(palette::kDanger), kButtonIcon));
     auto* actionsLayout = new QHBoxLayout(actions);
     actionsLayout->setContentsMargins(4, 4, 4, 4);
     actionsLayout->setSpacing(2);
-    for (QToolButton* button : {favorite_, edit, duplicate, remove}) {
+    for (QToolButton* button : {favorite_, edit, remove}) {
         button->setFixedSize(34, 34);
         actionsLayout->addWidget(button);
     }
-    for (QToolButton* later : {edit, duplicate, remove}) {
-        later->setEnabled(false);  // the tooltip still says when they arrive
-    }
+    remove->setEnabled(false);  // the tooltip still says when it arrives
+    connect(edit, &QToolButton::clicked, this, &EntryDetail::editRequested);
 
     auto* headerLayout = new QHBoxLayout(header);
     headerLayout->setContentsMargins(16, 14, 14, 14);
@@ -413,7 +413,8 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
 
     const QString title = QString::fromStdString(entry.title);
     monogram_->setPixmap(monogramPixmap(title, kMonogramSide, devicePixelRatioF()));
-    title_->setText(title);
+    fullTitle_ = title;
+    fitTitle();
     subtitle_->setText(QString::fromStdString(entry.subtitle));
     subtitle_->setVisible(!entry.subtitle.empty());
     setFavorite(entry.favorite, sameEntry && entry.favorite != isFavorite_);
@@ -431,10 +432,13 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     copyPassword_->setEnabled(hasPassword_);
     showPassword_->setEnabled(hasPassword_);
 
-    categoryChip_->setVisible(!categoryName.isEmpty());
-    noCategory_->setVisible(categoryName.isEmpty());
-    categoryName_->setText(categoryName);
-    categoryIcon_->setPixmap(iconPixmap(categoryIcon.isEmpty() ? "folder" : categoryIcon, QColor(palette::kColorSky), 14));
+    // No category: the same "Uncategorized" pill (inbox icon) the list shows.
+    const bool none = categoryName.isEmpty();
+    categoryChip_->setVisible(true);
+    noCategory_->setVisible(false);
+    categoryName_->setText(none ? QString("Uncategorized") : categoryName);
+    categoryIcon_->setPixmap(iconPixmap(none ? QString("inbox") : categoryIcon.isEmpty() ? QString("folder") : categoryIcon,
+                                        QColor(palette::kColorSky), 14));
     setTags(entry.tags);
 
     createdAt_->setText(formatTime(entry.created_at));
@@ -472,8 +476,9 @@ void EntryDetail::setTags(const std::vector<std::string>& tags) {
     auto* add = new QToolButton(tagBox_);
     add->setObjectName("addTag");
     add->setText("+ Add tag");
-    add->setToolTip(kEditingLater);
-    add->setEnabled(false);
+    add->setToolTip("Add a tag");
+    add->setCursor(Qt::PointingHandCursor);
+    connect(add, &QToolButton::clicked, this, &EntryDetail::addTagRequested);
     tagLayout_->addWidget(add);
     tagLayout_->addStretch();
 }
@@ -515,8 +520,17 @@ void EntryDetail::moveUnderline(bool animate) {
     }
 }
 
+void EntryDetail::fitTitle() {
+    const QFontMetrics metrics(title_->font());
+    const int room = std::max(40, title_->width());
+    const QString shown = metrics.elidedText(fullTitle_, Qt::ElideRight, room);
+    title_->setText(shown);
+    title_->setToolTip(shown == fullTitle_ ? QString() : fullTitle_);
+}
+
 void EntryDetail::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
+    QTimer::singleShot(0, this, [this] { fitTitle(); });  // after the header has its new size
     QTimer::singleShot(0, this, [this] { moveUnderline(false); });  // after the tabs have their new sizes
 }
 

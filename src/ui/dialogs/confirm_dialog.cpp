@@ -10,7 +10,7 @@
 namespace vault::ui {
 
 ConfirmDialog::ConfirmDialog(const QString& title, const QString& message, const QString& confirmText,
-                             QWidget* parent)
+                             QWidget* parent, const QString& cancelText)
     : VaultDialog(parent) {
     setMaximumWidth(440);
 
@@ -20,7 +20,7 @@ ConfirmDialog::ConfirmDialog(const QString& title, const QString& message, const
     text->setObjectName("subtitle");
     text->setWordWrap(true);
 
-    auto* cancelButton = new QPushButton("Cancel", this);
+    auto* cancelButton = new QPushButton(cancelText, this);
     cancelButton->setDefault(true);  // Enter = Cancel: deleting always needs a deliberate click
     auto* confirmButton = new QPushButton(confirmText, this);
     confirmButton->setObjectName("dangerButton");

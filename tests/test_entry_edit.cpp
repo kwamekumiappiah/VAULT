@@ -1,0 +1,222 @@
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "core/entry_edit.h"
+
+using namespace vault::core;
+
+namespace {
+
+// Synthetic test data only: never real names, sites or passwords.
+Entry make_entry(std::int64_t id, const std::string& title) {
+    Entry e;
+    e.id = id;
+    e.title = title;
+    e.username = "demo_user";
+    e.password = "not-a-real-pw-" + std::to_string(id);
+    e.url = "https://demo" + std::to_string(id) + ".example.com";
+    e.category_id = 2;
+    e.tags = {"Demo"};
+    e.created_at = 100;
+    e.updated_at = 200;
+    e.last_used_at = 300;
+    return e;
+}
+
+EntryDraft valid_draft() {
+    EntryDraft d;
+    d.title = "Demo Site";
+    d.username = "demo_user";
+    d.password = "not-a-real-pw";
+    d.url = "demo.example.com";
+    d.category_id = 1;
+    d.tags = {"Test"};
+    return d;
+}
+
+std::vector<std::int64_t> ids(const std::vector<Entry>& entries) {
+    std::vector<std::int64_t> out;
+    for (const Entry& e : entries) {
+        out.push_back(e.id);
+    }
+    return out;
+}
+
+}  // namespace
+
+int main() {
+    // --- Websites ---
+    CHECK(normalize_website("") == "");
+    CHECK(normalize_website("   ") == "");
+    CHECK(normalize_website("demo.example.com") == "https://demo.example.com");
+    CHECK(normalize_website("  demo.example.com/login ") == "https://demo.example.com/login");
+    CHECK(normalize_website("demo.example.com:8443/x") == "https://demo.example.com:8443/x");  // a port
+    CHECK(normalize_website("http://demo.example.com") == "http://demo.example.com");          // kept
+    CHECK(normalize_website("javascript:alert(1)") == "javascript:alert(1)");  // left alone: refused below
+    CHECK(normalize_website("mailto:demo@example.com") == "mailto:demo@example.com");
+
+    // --- Validating a draft ---
+    CHECK(validate_entry(valid_draft()) == EntryProblem::None);
+    {
+        EntryDraft d = valid_draft();
+        d.title = "   ";
+        CHECK(validate_entry(d) == EntryProblem::NoTitle);
+        d.title = std::string(kMaxTitleLength, 'a');
+        CHECK(validate_entry(d) == EntryProblem::None);  // exactly the limit is fine
+        d.title += "a";
+        CHECK(validate_entry(d) == EntryProblem::TitleTooLong);
+        d.title = "\u2605\u2605";  // ★★
+        CHECK(validate_entry(d) == EntryProblem::TitleNoLetters);
+        d.title = "C++ Docs";
+        CHECK(validate_entry(d) == EntryProblem::None);
+    }
+    {
+        EntryDraft d = valid_draft();
+        d.subtitle = std::string(kMaxSubtitleLength, 'd');
+        CHECK(validate_entry(d) == EntryProblem::None);
+        d.subtitle += "d";
+        CHECK(validate_entry(d) == EntryProblem::SubtitleTooLong);
+    }
+    {
+        EntryDraft d = valid_draft();
+        for (const char* good : {"github.com", "https://mail.example.co.uk/login", "localhost:8080", "192.168.1.1",
+                                 "http://10.0.0.1/admin", "caf\u00e9.example.fr"}) {
+            d.url = good;
+            CHECK(validate_entry(d) == EntryProblem::None);
+        }
+        d.url = "";
+        CHECK(validate_entry(d) == EntryProblem::None);  // a website is optional
+        for (const char* bad : {"javascript:alert(1)", "file:///C:/Windows/notepad.exe", "mailto:demo@example.com",
+                                "ftp://demo.example.com", "https://", "demo example.com", "hello", "https://hello",
+                                ".com", "example.", "example.c", "example.c0m", "-bad.example.com",
+                                "999.1.1.1", "1.2.3"}) {
+            d.url = bad;
+            CHECK(validate_entry(d) == EntryProblem::BadWebsite);
+        }
+    }
+    {
+        EntryDraft d = valid_draft();
+        d.tags.clear();
+        for (std::size_t i = 0; i < kMaxTags; ++i) {
+            d.tags.push_back("t" + std::to_string(i));
+        }
+        CHECK(validate_entry(d) == EntryProblem::None);
+        d.tags.push_back("one too many");
+        CHECK(validate_entry(d) == EntryProblem::TooManyTags);
+    }
+
+    // --- Tags ---
+    const std::vector<std::string> existing = {"Streaming", "Work"};
+    CHECK(validate_tag("Games", existing) == TagProblem::None);
+    CHECK(validate_tag("  ", existing) == TagProblem::Empty);
+    CHECK(validate_tag(std::string(kMaxTagLength + 1, 'x'), existing) == TagProblem::TooLong);
+    CHECK(validate_tag("!!!", existing) == TagProblem::NoLetters);
+    CHECK(validate_tag(" streaming ", existing) == TagProblem::Duplicate);  // case and spaces
+    {
+        std::vector<std::string> full;
+        for (std::size_t i = 0; i < kMaxTags; ++i) {
+            full.push_back("t" + std::to_string(i));
+        }
+        CHECK(validate_tag("another", full) == TagProblem::TooMany);
+    }
+
+    // --- Adding ---
+    {
+        std::vector<Entry> entries = {make_entry(1, "A"), make_entry(7, "B")};
+        EntryDraft d = valid_draft();
+        d.title = "  New Demo  ";
+        d.tags = {" Test ", "  ", "Other"};
+        const std::int64_t id = add_entry(entries, d, 5000);
+        CHECK(id == 8);                                     // the next free id
+        CHECK((ids(entries) == std::vector<std::int64_t>{8, 1, 7}));  // at the top
+        CHECK(entries[0].title == "New Demo");              // trimmed
+        CHECK(entries[0].url == "https://demo.example.com");  // normalized
+        CHECK((entries[0].tags == std::vector<std::string>{"Test", "Other"}));  // cleaned
+        CHECK(entries[0].created_at == 5000 && entries[0].updated_at == 5000);
+        CHECK(!entries[0].favorite && entries[0].last_used_at == 0);
+    }
+
+    // --- Editing ---
+    {
+        std::vector<Entry> entries = {make_entry(1, "A"), make_entry(2, "B")};
+        // No real change: "Updated" stays.
+        CHECK(update_entry(entries, 2, draft_from(entries[1]), 9000));
+        CHECK(entries[1].updated_at == 200);
+        // A change: applied, "Updated" moves, the rest is kept.
+        entries[1].favorite = true;
+        EntryDraft d = draft_from(entries[1]);
+        d.username = "demo_user_2";
+        d.url = "demo2.example.com";
+        CHECK(update_entry(entries, 2, d, 9000));
+        CHECK(entries[1].username == "demo_user_2");
+        CHECK(entries[1].url == "https://demo2.example.com");
+        CHECK(entries[1].updated_at == 9000);
+        CHECK(entries[1].created_at == 100);       // kept
+        CHECK(entries[1].last_used_at == 300);     // kept
+        CHECK(entries[1].favorite);                // kept
+        CHECK((ids(entries) == std::vector<std::int64_t>{1, 2}));  // order kept
+        // A password with spaces at the ends is kept exactly.
+        d.password = "  spaced  ";
+        CHECK(update_entry(entries, 2, d, 9100));
+        CHECK(entries[1].password == "  spaced  ");
+        // Unknown id: nothing changes.
+        CHECK(!update_entry(entries, 42, d, 9999));
+    }
+
+    // --- Tag history and suggestions ---
+    {
+        std::vector<Entry> entries = {make_entry(1, "A"), make_entry(2, "B"), make_entry(3, "C")};
+        entries[0].tags = {"Work", "Streaming"};
+        entries[1].tags = {"work", "  Games "};  // "work" is the same tag as "Work"
+        entries[2].tags = {};
+        const std::vector<std::string> known = tags_in_use(entries);
+        CHECK((known == std::vector<std::string>{"Games", "Streaming", "Work"}));  // once each, A to Z
+        entries[0].tags.clear();
+        entries[1].tags = {"Games"};
+        CHECK((tags_in_use(entries) == std::vector<std::string>{"Games"}));  // no item has the others: gone
+
+        const std::vector<std::string> pool = {"Banking", "Games", "Streaming", "Work"};
+        CHECK((suggest_tags(pool, "", {}) == pool));                                   // nothing typed: all
+        CHECK((suggest_tags(pool, "", {"games"}) == std::vector<std::string>{"Banking", "Streaming", "Work"}));
+        CHECK((suggest_tags(pool, "  IN ", {}) == std::vector<std::string>{"Banking", "Streaming"}));  // contains
+        CHECK((suggest_tags(pool, "s", {}) == std::vector<std::string>{"Streaming", "Games"}));  // starts-with first
+        CHECK(suggest_tags(pool, "xyz", {}).empty());
+    }
+
+    // --- Deleting and Undo ---
+    {
+        std::vector<Entry> entries = {make_entry(1, "A"), make_entry(2, "B"), make_entry(3, "C")};
+        entries[1].favorite = true;
+        auto removed = remove_entry(entries, 2);
+        CHECK(removed.has_value());
+        CHECK(removed->position == 1);
+        CHECK(removed->entry.title == "B");
+        CHECK((ids(entries) == std::vector<std::int64_t>{1, 3}));
+        CHECK(!remove_entry(entries, 42).has_value());
+
+        const std::int64_t back = restore_entry(entries, *removed);
+        CHECK(back == 2);
+        CHECK((ids(entries) == std::vector<std::int64_t>{1, 2, 3}));  // the same place
+        CHECK(entries[1].favorite && entries[1].tags == std::vector<std::string>{"Demo"});
+        CHECK(entries[1].created_at == 100 && entries[1].updated_at == 200 && entries[1].last_used_at == 300);
+
+        // The list got shorter in the meantime: it goes last.
+        auto last = remove_entry(entries, 3);
+        entries.erase(entries.begin());  // item 1 gone too
+        restore_entry(entries, *last);
+        CHECK((ids(entries) == std::vector<std::int64_t>{2, 3}));
+
+        // Its id was reused by a new item: it gets a fresh one, so ids stay unique.
+        auto gone = remove_entry(entries, 3);
+        const std::int64_t reused = add_entry(entries, valid_draft(), 8000);
+        CHECK(reused == 3);
+        const std::int64_t fresh = restore_entry(entries, *gone);
+        CHECK(fresh == 4);
+        CHECK(entries.size() == 3);
+    }
+
+    return vault::test::result();
+}

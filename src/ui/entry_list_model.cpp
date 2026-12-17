@@ -77,8 +77,12 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
     case IdRole:
         return QVariant::fromValue<qlonglong>(entry->id);
     case DomainRole: {
+        // The website; else the username; else the description.
         const std::string domain = core::display_domain(entry->url);
-        return QString::fromStdString(domain.empty() ? entry->username : domain);
+        if (!domain.empty()) {
+            return QString::fromStdString(domain);
+        }
+        return QString::fromStdString(!entry->username.empty() ? entry->username : entry->subtitle);
     }
     case CategoryNameRole:
     case CategoryIconRole: {

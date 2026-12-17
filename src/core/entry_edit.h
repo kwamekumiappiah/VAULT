@@ -1,0 +1,100 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/entry.h"
+
+namespace vault::core {
+
+// Adding, editing and deleting items (M8). The editor works on an EntryDraft,
+// the fields a user can change; these functions check a draft and apply it to the vault.
+// (Until real storage, M14-M16, everything lives in memory only; secure wiping comes in M16.)
+
+inline constexpr std::size_t kMaxTitleLength = 64;  // characters
+inline constexpr std::size_t kMaxSubtitleLength = 45;  // the description: it must fit beside the row's buttons
+inline constexpr std::size_t kMaxTagLength = 24;    // characters
+inline constexpr std::size_t kMaxTags = 10;         // per item
+
+// The fields the editor can change.
+struct EntryDraft {
+    std::string title;
+    std::string subtitle;  // the short description under the title
+    std::string username;
+    std::string password;
+    std::string url;
+    std::string notes;
+    std::optional<std::int64_t> category_id;
+    std::vector<std::string> tags;
+};
+
+// Why a draft can't be saved (None = it can). Checked in this order.
+enum class EntryProblem {
+    None,
+    NoTitle,         // the title is empty after trimming spaces
+    TitleTooLong,    // more than kMaxTitleLength characters
+    TitleNoLetters,  // only symbols or emoji
+    SubtitleTooLong, // the description is longer than kMaxSubtitleLength characters
+    BadWebsite,      // not empty, and not an http(s) address with a real host (see has_real_host)
+    TooManyTags,     // more than kMaxTags
+};
+
+// Why a tag can't be added (None = it can).
+enum class TagProblem {
+    None,
+    Empty,      // nothing left after trimming spaces
+    TooLong,    // more than kMaxTagLength characters
+    NoLetters,  // only symbols or emoji
+    Duplicate,  // the item already has it (ignoring upper/lower case)
+    TooMany,    // the item already has kMaxTags tags
+};
+
+// The draft for an existing item (to start editing it).
+[[nodiscard]] EntryDraft draft_from(const Entry& entry);
+
+// The website as it will be stored. Spaces at the ends are removed; an address without a
+// scheme gets "https://" ("github.com" -> "https://github.com", "example.com:8443/x" too).
+// Something that already names another scheme ("javascript:...", "mailto:...", "file:///...")
+// is left as it is, so validate_entry() refuses it. Empty stays empty.
+[[nodiscard]] std::string normalize_website(const std::string& url);
+
+[[nodiscard]] EntryProblem validate_entry(const EntryDraft& draft);
+[[nodiscard]] TagProblem validate_tag(const std::string& tag, const std::vector<std::string>& existing);
+
+// Adds a new item from a (valid) draft at the top of the list ("My order"): the title, tags
+// and website are cleaned, created and updated are `now`. Returns its new id.
+std::int64_t add_entry(std::vector<Entry>& entries, const EntryDraft& draft, std::int64_t now);
+
+// Applies a (valid) draft to item `id`. "Updated" becomes `now` only if something actually
+// changed. Favourite, dates created and last used are kept. Returns false if no item has `id`.
+bool update_entry(std::vector<Entry>& entries, std::int64_t id, const EntryDraft& draft, std::int64_t now);
+
+// Every tag the items use now, once each (ignoring upper/lower case; the first spelling
+// found is kept), in alphabetical order. This is the "tag history" the editor suggests from:
+// it is worked out from the items, so a tag no item has any more is simply gone.
+[[nodiscard]] std::vector<std::string> tags_in_use(const std::vector<Entry>& entries);
+
+// The tags from `known` worth suggesting while `typed` is being typed: those containing it
+// (ignoring case and spaces at the ends), the ones starting with it first, minus any in
+// `exclude` (the item's own tags). With nothing typed: all of them, minus `exclude`.
+[[nodiscard]] std::vector<std::string> suggest_tags(const std::vector<std::string>& known, const std::string& typed,
+                                                    const std::vector<std::string>& exclude);
+
+// A deleted item and where it was, so Undo can put it back exactly.
+struct RemovedEntry {
+    Entry entry;
+    std::size_t position = 0;
+};
+
+// Removes item `id` and hands it back (for Undo). Nothing, if no item has `id`.
+std::optional<RemovedEntry> remove_entry(std::vector<Entry>& entries, std::int64_t id);
+
+// Undo: puts a removed item back at its old position (or last, if the list got shorter).
+// If its id was taken in the meantime (an item added after the delete), it gets a new one.
+// Returns the id it has now.
+std::int64_t restore_entry(std::vector<Entry>& entries, RemovedEntry removed);
+
+}  // namespace vault::core

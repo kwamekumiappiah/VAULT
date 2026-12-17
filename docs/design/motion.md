@@ -37,6 +37,9 @@ opened); they never decorate or slow a task down.
 | Entry list: tabs | The blue pill (and its glow) slides from the old tab to the chosen one | `kNormal` |
 | Entry list: scrollbar | The floating scrollbar fades in when you point at or scroll the list, and fades out about 1.2 s after | `kFast` in, `kNormal` out |
 | Delete category: countdown | Delete doesn't act at once: a red bar drains (5 s, or 10 s when the items are deleted too) while the text counts down; Cancel or Esc stops it and nothing is deleted. A wrong typed code shakes the field | Linear, 5000 / 10000 ms (a safety delay, so it stays on even with Reduce motion); shake `kEmphasis` |
+| Entry editor | The details cross-fade into the editor form, and back when it closes (Save, Cancel, Esc) | `kFast` |
+| Entry list: new item | A new or duplicated row fades in with a cyan wash and glow that fade out; the rows below slide down from where they were to make room | `kShowpiece` (glow) / `kNormal` (slide) |
+| Entry editor: problems | Save with a problem (no title, a non-web address, a bad tag) shows the message under the field and shakes it | `kEmphasis` |
 | Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |
 
 ## Ideas for later (suggest these when working on the area)

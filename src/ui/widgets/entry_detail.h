@@ -22,8 +22,8 @@ namespace vault::ui {
 class CountdownBar;
 
 // The selected entry, like docs/design/reference/vault-main.png:
-// - a header card: monogram, title, description and actions (favourite, edit, duplicate,
-//   delete; editing arrives in M8, so those three are shown but disabled);
+// - a header card: monogram, title (cut with "…" and a tooltip if too long), description and
+//   actions (favourite, edit, delete);
 // - tabs: Details (website, username, password, category, tags), Security, Activity, Notes;
 // - a footer with when it was created and last changed.
 // It never fetches or keeps the password itself: it shows a mask until revealPassword() is
@@ -53,6 +53,8 @@ signals:
     void openUrlRequested();
     void revealPasswordRequested();
     void favoriteToggleRequested();
+    void editRequested();
+    void addTagRequested();  // "+ Add tag": opens the editor at the tags
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -62,6 +64,7 @@ private:
     void moveUnderline(bool animate);
     void setFavorite(bool favorite, bool animate);
     void setTags(const std::vector<std::string>& tags);
+    void fitTitle();  // the title, cut with "…" to the room it has (the full one in a tooltip)
     static void flashCopied(QToolButton* button);
 
     std::int64_t shownId_ = 0;
@@ -72,6 +75,7 @@ private:
     // Header
     QLabel* monogram_ = nullptr;
     QLabel* title_ = nullptr;
+    QString fullTitle_;
     QLabel* subtitle_ = nullptr;
     QToolButton* favorite_ = nullptr;
     QVariantAnimation* favoritePop_ = nullptr;

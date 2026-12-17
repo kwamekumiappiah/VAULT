@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QColor>
+#include <QCursor>
 #include <QDateTime>
 #include <QLocale>
 #include <QDesktopServices>
@@ -41,9 +42,11 @@
 #include <utility>
 
 #include "core/categories.h"
+#include "core/entry_edit.h"
 #include "core/url.h"
 #include "core/vault_stats.h"
 #include "ui/dialogs/category_dialog.h"
+#include "ui/dialogs/confirm_dialog.h"
 #include "ui/dialogs/delete_category_dialog.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
@@ -54,6 +57,7 @@
 #include "ui/palette.h"
 #include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
+#include "ui/widgets/entry_editor.h"
 #include "ui/widgets/entry_row_delegate.h"
 #include "ui/widgets/overlay_scroll_bar.h"
 #include "ui/widgets/sidebar.h"
@@ -241,6 +245,16 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     sortButton_->setMenu(sortMenu);
     setSortOrder(sort_);
     tabRow->addWidget(sortButton_);
+    newButton_ = new QToolButton(listCard);
+    newButton_->setObjectName("newItem");
+    newButton_->setIcon(icon("plus", QColor(palette::kTextPrimary), 20));
+    newButton_->setIconSize(QSize(20, 20));
+    newButton_->setFixedSize(44, 44);
+    newButton_->setCursor(Qt::PointingHandCursor);
+    newButton_->setToolTip("New item (Ctrl+N)");
+    newButton_->setAccessibleName("New item");
+    connect(newButton_, &QToolButton::clicked, this, &VaultScreen::startNewItem);
+    tabRow->addWidget(newButton_);
 
     search_ = new QLineEdit(listCard);
     search_->setObjectName("listSearch");
@@ -345,10 +359,14 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     detailCard_ = detailCard;
     makeGlass(detailCard);
     detailCard->setMinimumWidth(380);
-    detail_ = new EntryDetail(detailCard);
+    detailStack_ = new QStackedWidget(detailCard);
+    detail_ = new EntryDetail(detailStack_);
+    editor_ = new EntryEditor(detailStack_);
+    detailStack_->addWidget(detail_);
+    detailStack_->addWidget(editor_);
     auto* detailLayout = new QVBoxLayout(detailCard);
     detailLayout->setContentsMargins(0, 0, 0, 0);
-    detailLayout->addWidget(detail_);
+    detailLayout->addWidget(detailStack_);
 
     // --- Dashboard column (filled in R4) ---
     dashboard_ = new QWidget(this);
@@ -400,6 +418,25 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(detail_, &EntryDetail::openUrlRequested, this, [this] { openWebsite(detail_->shownId()); });
     connect(detail_, &EntryDetail::revealPasswordRequested, this, [this] { revealPassword(detail_->shownId()); });
     connect(detail_, &EntryDetail::favoriteToggleRequested, this, [this] { toggleFavorite(detail_->shownId()); });
+    connect(detail_, &EntryDetail::editRequested, this, [this] { editEntry(detail_->shownId()); });
+    connect(detail_, &EntryDetail::addTagRequested, this, [this] { editEntry(detail_->shownId(), true); });
+    connect(editor_, &EntryEditor::saveRequested, this, &VaultScreen::saveEditor);
+    connect(editor_, &EntryEditor::cancelRequested, this, &VaultScreen::cancelEditor);
+    // Double-click a row (not its star or "...") to edit it.
+    connect(list_, &QListView::doubleClicked, this, [this](const QModelIndex& index) {
+        const QPoint at = list_->viewport()->mapFromGlobal(QCursor::pos());
+        if (index.isValid() && !rowDelegate_->isHotSpot(list_->visualRect(index), index, at)) {
+            editEntry(index.data(EntryListModel::IdRole).toLongLong());
+        }
+    });
+    auto* newShortcut = new QShortcut(QKeySequence::New, this);
+    connect(newShortcut, &QShortcut::activated, this, &VaultScreen::startNewItem);
+    auto* editShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_E), this);
+    connect(editShortcut, &QShortcut::activated, this, [this] {
+        if (!editorOpen_ && detail_->shownId() != 0) {
+            editEntry(detail_->shownId());
+        }
+    });
 
     auto* findShortcut = new QShortcut(QKeySequence::Find, this);
     connect(findShortcut, &QShortcut::activated, this, [this] {
@@ -424,6 +461,11 @@ void VaultScreen::loadVault(core::VaultData* vault) {
 
 void VaultScreen::clearSensitiveData() {
     const QSignalBlocker blockSearch(search_);
+    editor_->clearAll();  // also a password typed but not saved
+    editorOpen_ = false;
+    editingId_ = 0;
+    editorAnchorId_ = 0;
+    detailStack_->setCurrentWidget(detail_);
     model_->clear();
     detail_->clear();
     search_->clear();
@@ -573,6 +615,29 @@ void VaultScreen::onSearchTextChanged(const QString& text) {
 void VaultScreen::onEntrySelectionChanged() {
     const QModelIndexList chosen = list_->selectionModel()->selectedIndexes();
     const core::Entry* entry = chosen.isEmpty() ? nullptr : model_->entryAt(chosen.first().row());
+    if (editorOpen_) {
+        // The list changing under the editor (a filter, the same row chosen again) is fine.
+        if (entry == nullptr || entry->id == editorAnchorId_) {
+            return;
+        }
+        const std::int64_t wanted = entry->id;
+        if (!confirmLeaveEditor()) {
+            // Keep editing: the chosen row goes back to the one being edited.
+            const QSignalBlocker block(list_->selectionModel());
+            const int row = model_->rowOf(editorAnchorId_);
+            if (row >= 0) {
+                list_->selectionModel()->setCurrentIndex(model_->index(row), QItemSelectionModel::ClearAndSelect);
+            } else {
+                list_->selectionModel()->clearSelection();
+            }
+            list_->viewport()->update();
+            return;
+        }
+        entry = findEntry(wanted);
+        if (entry == nullptr) {
+            return;
+        }
+    }
     if (entry == nullptr) {
         detail_->clear();
         return;
@@ -726,6 +791,9 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
     copyPass->setEnabled(!entry->password.empty());
     open->setEnabled(core::is_openable_web_url(entry->url));
     menu.addSeparator();
+    QAction* editAction = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Edit");
+    editAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));  // shown as a hint
+    menu.addSeparator();
     const int row = model_->rowOf(entryId);
     const int rows = model_->rowCount();
     QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), "Move up");
@@ -762,6 +830,8 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
         copyField(entryId, "password");
     } else if (chosen == open) {
         openWebsite(entryId);
+    } else if (chosen == editAction) {
+        editEntry(entryId);
     }
 }
 
@@ -818,6 +888,9 @@ void VaultScreen::refreshVault() {
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
     model_->setCategories(vault_->categories);
     model_->setEntries(vault_->entries);  // the list keeps its own copy
+    if (editorOpen_) {
+        editor_->setCategories(vault_->categories);  // a category made or changed while editing is there at once
+    }
     applySelection(sidebar_->selection());  // re-filters (and falls back to All Items if needed)
 }
 
@@ -1137,6 +1210,167 @@ void VaultScreen::finishDrag(bool drop) {
     }
     dropGap_ = -1;
     list_->viewport()->update();
+}
+
+// --- Adding and editing items (M8) ---
+
+namespace {
+
+QString quoted(const std::string& text) {
+    return QString("\"%1\"").arg(QString::fromStdString(text));
+}
+
+}  // namespace
+
+void VaultScreen::startNewItem() {
+    if (vault_ == nullptr || !confirmLeaveEditor()) {
+        return;
+    }
+    core::EntryDraft draft;
+    draft.category_id = sidebarFilter_.category_id;  // adding while a category is chosen: it goes there
+    editingId_ = 0;
+    editorAnchorId_ = detail_->shownId();
+    editor_->start(EntryEditor::Mode::New, "New item", draft, vault_->categories, core::tags_in_use(vault_->entries));
+    openEditor();
+    editor_->focusTitle();
+}
+
+void VaultScreen::editEntry(std::int64_t id, bool atTags) {
+    if (vault_ == nullptr || findEntry(id) == nullptr) {
+        return;
+    }
+    if (editorOpen_ && editingId_ == id) {  // already editing it
+        if (atTags) {
+            editor_->focusTags();
+        }
+        return;
+    }
+    if (!confirmLeaveEditor()) {
+        return;
+    }
+    selectEntry(id);  // its row is the chosen one while it's edited
+    const core::Entry* entry = findEntry(id);
+    editingId_ = id;
+    editorAnchorId_ = id;
+    editor_->start(EntryEditor::Mode::Edit, QString("Edit %1").arg(quoted(entry->title)), core::draft_from(*entry),
+                   vault_->categories, core::tags_in_use(vault_->entries));
+    openEditor();
+    if (atTags) {
+        editor_->focusTags();
+    } else {
+        editor_->focusTitle();
+    }
+}
+
+void VaultScreen::saveEditor() {
+    if (vault_ == nullptr || !editorOpen_) {
+        return;
+    }
+    if (!editor_->commitPendingTag()) {
+        return;  // a typed tag that can't be added: its message is showing
+    }
+    const core::EntryDraft draft = editor_->draft();
+    const core::EntryProblem problem = core::validate_entry(draft);
+    if (problem != core::EntryProblem::None) {
+        editor_->showProblem(problem);  // the field concerned shakes
+        return;
+    }
+    const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+    const bool changed = editor_->isDirty();
+    if (editingId_ == 0) {
+        const std::int64_t id = core::add_entry(vault_->entries, draft, now);
+        closeEditor();
+        showSavedEntry(id, true);
+        emit notify(QString("Added %1").arg(quoted(findEntry(id)->title)));
+        return;
+    }
+    const std::int64_t id = editingId_;
+    const bool saved = core::update_entry(vault_->entries, id, draft, now);
+    closeEditor();
+    if (saved) {
+        showSavedEntry(id, false);
+        if (changed) {
+            emit notify(QString("Saved changes to %1").arg(quoted(findEntry(id)->title)));
+        }
+    }
+}
+
+void VaultScreen::cancelEditor(bool byEscape) {
+    // Cancel is a deliberate click: it leaves at once. Esc is easy to press by mistake, so with
+    // changes it asks first.
+    if (byEscape && !confirmLeaveEditor()) {
+        return;
+    }
+    if (editorOpen_) {
+        closeEditor();
+    }
+}
+
+bool VaultScreen::confirmLeaveEditor() {
+    if (!editorOpen_) {
+        return true;
+    }
+    if (editor_->isDirty()) {
+        const core::Entry* entry = editingId_ != 0 ? findEntry(editingId_) : nullptr;
+        const QString message = entry != nullptr
+            ? QString("Discard your changes to %1? They haven't been saved.").arg(quoted(entry->title))
+            : QString("Discard the new item? It hasn't been saved.");
+        ConfirmDialog dialog("Discard changes?", message, "Discard", this, "Keep editing");
+        if (dialog.exec() != QDialog::Accepted) {
+            return false;  // keep editing (the focus goes back to where it was)
+        }
+    }
+    closeEditor();
+    return true;
+}
+
+void VaultScreen::openEditor() {
+    crossFade(detailStack_);   // the details fade into the form
+    detail_->hidePassword();
+    detailStack_->setCurrentWidget(editor_);
+    editorOpen_ = true;
+}
+
+void VaultScreen::closeEditor() {
+    crossFade(detailStack_);  // the form fades back into the details
+    editor_->clearAll();      // nothing typed stays behind in the hidden form
+    editorOpen_ = false;
+    editingId_ = 0;
+    editorAnchorId_ = 0;
+    detailStack_->setCurrentWidget(detail_);
+    focusList();
+}
+
+void VaultScreen::showSavedEntry(std::int64_t id, bool inserted) {
+    // The counts and the list, without the list's cross-fade (the row has its own animation).
+    sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
+    model_->setEntries(vault_->entries);
+    applyFilter(false);
+    if (model_->rowOf(id) < 0) {
+        // The view hides it (another category, Favorites, Recent, a search or a tag filter):
+        // show everything, so you see where it went.
+        search_->clear();
+        tagFilter_.clear();
+        withoutCategory_ = false;
+        rebuildFilterMenu();
+        if (tab_ != core::ListTab::All) {
+            listTabs_->button(0)->click();
+        }
+        sidebar_->selectAllItems();
+        applyFilter(false);
+    }
+    const int row = model_->rowOf(id);
+    if (row < 0) {
+        return;
+    }
+    selectEntry(id);
+    if (inserted) {
+        QList<qlonglong> below;  // they slide down to make room
+        for (int r = row + 1; r < model_->rowCount(); ++r) {
+            below.push_back(model_->index(r).data(EntryListModel::IdRole).toLongLong());
+        }
+        rowDelegate_->showInserted(id, below);
+    }
 }
 
 bool VaultScreen::eventFilter(QObject* watched, QEvent* event) {
