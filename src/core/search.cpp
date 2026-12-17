@@ -1,0 +1,410 @@
+#include "core/search.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+
+namespace vault::core {
+
+namespace {
+
+// Accented Latin letters -> their base letter, one letter for one, so positions stay the same.
+// '*' = keep as it is (×, ÷, Þ, þ).
+constexpr const char* kLatin1 =  // U+00C0 .. U+00FF
+    "aaaaaaaceeeeiiiidnooooo*ouuuuy*s"
+    "aaaaaaaceeeeiiiidnooooo*ouuuuy*y";
+constexpr const char* kLatinExtA =  // U+0100 .. U+017F
+    "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
+    "lllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";
+
+char32_t fold_char(char32_t c) {
+    if (c >= U'A' && c <= U'Z') {
+        return c + 32;
+    }
+    if (c >= 0xC0 && c <= 0xFF && kLatin1[c - 0xC0] != '*') {
+        return static_cast<char32_t>(kLatin1[c - 0xC0]);
+    }
+    if (c >= 0x100 && c <= 0x17F) {
+        return static_cast<char32_t>(kLatinExtA[c - 0x100]);
+    }
+    if ((c >= 0x391 && c <= 0x3A9) || (c >= 0x410 && c <= 0x42F)) {  // Greek and Cyrillic capitals
+        return c + 32;
+    }
+    return c;
+}
+
+// One folded letter and where it came from in the original UTF-8 text.
+struct FoldedText {
+    std::u32string text;
+    std::vector<std::size_t> from;  // byte where each letter starts
+    std::vector<std::size_t> to;    // byte after it
+    std::vector<bool> word_start;   // a word starts here (after a space or symbol, or a capital after a small letter)
+};
+
+bool is_word_char(char32_t c) {
+    return (c >= U'0' && c <= U'9') || (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z') || c >= 0x80;
+}
+
+// Decodes UTF-8 (a broken byte counts as one letter of its own) and folds it.
+FoldedText fold_text(const std::string& text) {
+    FoldedText out;
+    char32_t previous = 0;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        std::size_t length = 1;
+        char32_t c = 0xFFFD;
+        if (byte < 0x80) {
+            c = byte;
+        } else if ((byte >> 5) == 0x6) {
+            length = 2;
+            c = byte & 0x1F;
+        } else if ((byte >> 4) == 0xE) {
+            length = 3;
+            c = byte & 0x0F;
+        } else if ((byte >> 3) == 0x1E) {
+            length = 4;
+            c = byte & 0x07;
+        }
+        if (length > 1) {
+            bool ok = i + length <= text.size();
+            for (std::size_t k = 1; ok && k < length; ++k) {
+                const auto next = static_cast<unsigned char>(text[i + k]);
+                ok = (next & 0xC0) == 0x80;
+                c = (c << 6) | (next & 0x3F);
+            }
+            if (!ok) {
+                length = 1;
+                c = 0xFFFD;
+            }
+        }
+        const bool word = is_word_char(c);
+        const bool camel = previous >= U'a' && previous <= U'z' && c >= U'A' && c <= U'Z';
+        out.text.push_back(fold_char(c));
+        out.from.push_back(i);
+        out.to.push_back(i + length);
+        out.word_start.push_back(word && (!is_word_char(previous) || camel));
+        previous = c;
+        i += length;
+    }
+    return out;
+}
+
+bool starts_with(const std::u32string& text, const std::u32string& start) {
+    return text.size() >= start.size() && std::equal(start.begin(), start.end(), text.begin());
+}
+
+// Edit distance with swapped neighbours counting as one change ("netlfix" -> "netflix" = 1).
+std::size_t edit_distance(const std::u32string& a, const std::u32string& b) {
+    const std::size_t n = a.size();
+    const std::size_t m = b.size();
+    std::vector<std::vector<std::size_t>> d(n + 1, std::vector<std::size_t>(m + 1, 0));
+    for (std::size_t i = 0; i <= n; ++i) {
+        d[i][0] = i;
+    }
+    for (std::size_t j = 0; j <= m; ++j) {
+        d[0][j] = j;
+    }
+    for (std::size_t i = 1; i <= n; ++i) {
+        for (std::size_t j = 1; j <= m; ++j) {
+            const std::size_t cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            d[i][j] = std::min({d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost});
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                d[i][j] = std::min(d[i][j], d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    return d[n][m];
+}
+
+std::size_t typos_allowed(std::size_t length) {
+    return length >= 8 ? 2 : (length >= 4 ? 1 : 0);
+}
+
+struct WordMatch {
+    MatchKind kind = MatchKind::Exact;
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;  // bytes in the original text
+};
+
+// The letters [first, last) of `text` as one byte range.
+std::pair<std::size_t, std::size_t> bytes(const FoldedText& text, std::size_t first, std::size_t last) {
+    return {text.from[first], text.to[last - 1]};
+}
+
+std::optional<WordMatch> match_word(const FoldedText& field, const std::u32string& word) {
+    const std::u32string& text = field.text;
+    if (word.empty() || text.empty()) {
+        return std::nullopt;
+    }
+    if (text == word) {
+        return WordMatch{MatchKind::Exact, {bytes(field, 0, text.size())}};
+    }
+    if (starts_with(text, word)) {
+        return WordMatch{MatchKind::Prefix, {bytes(field, 0, word.size())}};
+    }
+    // The start of a later word.
+    for (std::size_t at = 1; at + word.size() <= text.size(); ++at) {
+        if (field.word_start[at] && text.compare(at, word.size(), word) == 0) {
+            return WordMatch{MatchKind::WordStart, {bytes(field, at, at + word.size())}};
+        }
+    }
+    // Initials: "db" = Demo Bank, from the first word on.
+    if (word.size() >= 2) {
+        std::vector<std::size_t> starts;
+        for (std::size_t at = 0; at < text.size() && starts.size() < word.size(); ++at) {
+            if (field.word_start[at]) {
+                starts.push_back(at);
+            }
+        }
+        bool initials = starts.size() == word.size();
+        for (std::size_t k = 0; initials && k < word.size(); ++k) {
+            initials = text[starts[k]] == word[k];
+        }
+        if (initials) {
+            WordMatch match{MatchKind::Initials, {}};
+            for (std::size_t at : starts) {
+                match.ranges.push_back(bytes(field, at, at + 1));
+            }
+            return match;
+        }
+    }
+    // Anywhere (one letter alone would match nearly everything).
+    if (word.size() >= 2) {
+        const std::size_t at = text.find(word);
+        if (at != std::u32string::npos) {
+            return WordMatch{MatchKind::Contains, {bytes(field, at, at + word.size())}};
+        }
+    }
+    // A near miss against one of the field's words, or the start of one while still typing.
+    const std::size_t allowed = typos_allowed(word.size());
+    if (allowed > 0) {
+        std::size_t at = 0;
+        while (at < text.size()) {
+            if (!is_word_char(text[at])) {
+                ++at;
+                continue;
+            }
+            std::size_t end = at;
+            while (end < text.size() && is_word_char(text[end])) {
+                ++end;
+            }
+            const std::u32string candidate = text.substr(at, end - at);
+            // The whole word ("netflx" ~ "netflix"), or its start while still typing ("netfl" ~ "netflix").
+            const bool whole = edit_distance(word, candidate) <= allowed;
+            const bool start = candidate.size() > word.size() &&
+                               edit_distance(word, candidate.substr(0, word.size())) <= allowed;
+            if (whole || start) {
+                return WordMatch{MatchKind::Fuzzy, {bytes(field, at, end)}};
+            }
+            at = end;
+        }
+    }
+    return std::nullopt;
+}
+
+constexpr int kKinds = 6;  // MatchKind values: field rank weighs more than any kind
+
+int word_score(SearchField field, MatchKind kind) {
+    return static_cast<int>(field) * kKinds + static_cast<int>(kind);
+}
+
+bool any_starts_with(const std::vector<std::string>& values, const std::u32string& start) {
+    return std::any_of(values.begin(), values.end(),
+                       [&start](const std::string& value) { return starts_with(fold(value), start); });
+}
+
+}  // namespace
+
+std::u32string fold(const std::string& text) {
+    return fold_text(text).text;
+}
+
+bool SearchQuery::empty() const {
+    return words.empty() && tags.empty() && categories.empty() && sites.empty() && !favorites_only &&
+           !without_password && !without_website && !without_category;
+}
+
+SearchQuery parse_search(const std::string& text) {
+    SearchQuery query;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
+            ++i;
+        }
+        std::size_t end = i;
+        while (end < text.size() && text[end] != ' ' && text[end] != '\t') {
+            ++end;
+        }
+        if (end == i) {
+            break;
+        }
+        const std::string token = text.substr(i, end - i);
+        i = end;
+        const std::u32string folded = fold(token);
+        const auto value_after = [&folded](const std::u32string& prefix) -> std::optional<std::u32string> {
+            if (folded.size() > prefix.size() && starts_with(folded, prefix)) {
+                return folded.substr(prefix.size());
+            }
+            return std::nullopt;
+        };
+        if (auto tag = value_after(U"tag:")) {
+            query.tags.push_back(*tag);
+        } else if (auto category = value_after(U"cat:")) {
+            query.categories.push_back(*category);
+        } else if (auto longCategory = value_after(U"category:")) {
+            query.categories.push_back(*longCategory);
+        } else if (auto site = value_after(U"site:")) {
+            query.sites.push_back(*site);
+        } else if (folded == U"is:fav" || folded == U"is:favorite" || folded == U"is:favourite") {
+            query.favorites_only = true;
+        } else if (folded == U"no:password") {
+            query.without_password = true;
+        } else if (folded == U"no:website" || folded == U"no:site") {
+            query.without_website = true;
+        } else if (folded == U"no:category" || folded == U"no:cat") {
+            query.without_category = true;
+        } else {
+            query.words.push_back(folded);
+        }
+    }
+    return query;
+}
+
+const SearchHit* SearchResult::hit(SearchField field) const {
+    const auto it = std::find_if(hits.begin(), hits.end(), [field](const SearchHit& h) { return h.field == field; });
+    return it == hits.end() ? nullptr : &*it;
+}
+
+SearchField SearchResult::best_field() const {
+    SearchField best = SearchField::Notes;
+    for (const SearchHit& h : hits) {
+        best = std::min(best, h.field);
+    }
+    return best;
+}
+
+SearchResult search_entry(const Entry& entry, const SearchQuery& query, const std::string& category_name) {
+    SearchResult result;
+    // Filters first: all must hold.
+    if ((query.favorites_only && !entry.favorite) || (query.without_password && !entry.password.empty()) ||
+        (query.without_website && !entry.url.empty()) || (query.without_category && entry.category_id)) {
+        return result;
+    }
+    for (const std::u32string& tag : query.tags) {
+        if (!any_starts_with(entry.tags, tag)) {
+            return result;
+        }
+    }
+    for (const std::u32string& category : query.categories) {
+        if (!entry.category_id || !starts_with(fold(category_name), category)) {
+            return result;
+        }
+    }
+    for (const std::u32string& site : query.sites) {
+        if (fold(entry.url).find(site) == std::u32string::npos) {
+            return result;
+        }
+    }
+
+    // Every word must be found somewhere; each counts by the best place it was found.
+    struct Field {
+        SearchField id;
+        const std::string* text;
+    };
+    std::vector<Field> fields = {
+        {SearchField::Title, &entry.title},       {SearchField::Subtitle, &entry.subtitle},
+        {SearchField::Website, &entry.url},       {SearchField::Username, &entry.username},
+        {SearchField::Category, &category_name},  {SearchField::Notes, &entry.notes},
+    };
+    std::vector<FoldedText> folded;
+    folded.reserve(fields.size());
+    for (const Field& field : fields) {
+        folded.push_back(fold_text(*field.text));
+    }
+    std::vector<FoldedText> tags;
+    for (const std::string& tag : entry.tags) {
+        tags.push_back(fold_text(tag));
+    }
+
+    const auto add_ranges = [&result](SearchField field, const std::vector<std::pair<std::size_t, std::size_t>>& ranges) {
+        auto it = std::find_if(result.hits.begin(), result.hits.end(), [field](const SearchHit& h) { return h.field == field; });
+        if (it == result.hits.end()) {
+            result.hits.push_back({field, {}});
+            it = result.hits.end() - 1;
+        }
+        it->ranges.insert(it->ranges.end(), ranges.begin(), ranges.end());
+    };
+
+    int score = 0;
+    for (const std::u32string& word : query.words) {
+        std::optional<int> best;
+        SearchField bestField = SearchField::Title;
+        std::vector<std::pair<std::size_t, std::size_t>> bestRanges;
+        const auto consider = [&](SearchField field, const std::optional<WordMatch>& match) {
+            if (match) {
+                const int s = word_score(field, match->kind);
+                if (!best || s < *best) {
+                    best = s;
+                    bestField = field;
+                    bestRanges = match->ranges;
+                }
+            }
+        };
+        for (std::size_t f = 0; f < fields.size(); ++f) {
+            consider(fields[f].id, match_word(folded[f], word));
+        }
+        for (const FoldedText& tag : tags) {
+            // Tag ranges are not shown (tags are pills), so only the score matters.
+            if (auto match = match_word(tag, word)) {
+                match->ranges.clear();
+                consider(SearchField::Tags, match);
+            }
+        }
+        if (!best) {
+            return SearchResult{};  // this word is nowhere: no match
+        }
+        score += *best;
+        add_ranges(bestField, bestRanges);
+    }
+
+    // The whole phrase at the start of the title ranks above the same words scattered.
+    if (query.words.size() > 1) {
+        std::u32string phrase;
+        for (const std::u32string& word : query.words) {
+            phrase += (phrase.empty() ? U"" : U" ") + word;
+        }
+        const std::u32string& title = folded[0].text;
+        if (title == phrase) {
+            score -= 2;
+        } else if (starts_with(title, phrase)) {
+            score -= 1;
+        }
+    }
+    result.matched = true;
+    result.score = score;
+    return result;
+}
+
+std::vector<RankedEntry> search_entries(const std::vector<Entry>& entries, const std::vector<Category>& categories,
+                                        const SearchQuery& query) {
+    std::vector<RankedEntry> ranked;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        std::string categoryName;
+        if (entries[i].category_id) {
+            for (const Category& category : categories) {
+                if (category.id == *entries[i].category_id) {
+                    categoryName = category.name;
+                }
+            }
+        }
+        SearchResult result = search_entry(entries[i], query, categoryName);
+        if (result.matched) {
+            ranked.push_back({i, std::move(result)});
+        }
+    }
+    std::stable_sort(ranked.begin(), ranked.end(),
+                     [](const RankedEntry& a, const RankedEntry& b) { return a.result.score < b.result.score; });
+    return ranked;
+}
+
+}  // namespace vault::core

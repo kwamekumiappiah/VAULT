@@ -49,6 +49,8 @@ add_library(vault_core STATIC
   src/core/categories.cpp
   src/core/entry_list.h
   src/core/entry_list.cpp
+  src/core/search.h
+  src/core/search.cpp
   src/core/text_rules.h
   src/core/text_rules.cpp
   src/core/entry_edit.h
