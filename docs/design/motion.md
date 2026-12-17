@@ -44,6 +44,10 @@ opened); they never decorate or slow a task down.
 | Entry editor | The details cross-fade into the editor form, and back when it closes (Save, Cancel, Esc) | `kFast` |
 | Entry list: new credential | A new or duplicated row fades in with a cyan wash and glow that fade out; the rows below slide down from where they were to make room | `kShowpiece` (glow) / `kNormal` (slide) |
 | Entry editor: problems | Save with a problem (no title, a non-web address, a bad tag) shows the message under the field and shakes it | `kEmphasis` |
+| Entry editor: preview | The monogram and category pill cross-fade when the title's first letter or the category changes | `kFast` |
+| Entry editor: password checks | Each of the four basic checks fades between ○ and ✓ as you type | `kFast` |
+| Entry editor: website check | The hint (missing ending) fades in once typing pauses for 400 ms | `kFast` |
+| Entry editor: unsaved dot | A small dot fades in beside the heading at the first change | `kFast` |
 | Deleting an item | The deleted row's picture fades out where it was while the rows below slide up to close the gap; Undo brings it back with the new-row glow | `kEmphasis` (fade), `kNormal` (slide) |
 | Delete countdown | Item deletion uses the same draining red bar as categories (5 s, linear, Cancel stops it); the Undo toast's bar drains over 8 s | linear |
 | Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |

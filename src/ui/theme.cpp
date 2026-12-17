@@ -302,6 +302,18 @@ QPushButton#welcomeTagMore:hover { color: @text-primary; border-color: @color-sk
 
 /* Entry editor (M8): the form shown in the detail card while adding or editing an item */
 QLabel#editorCaption         { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#editorPreviewTitle    { color: @text-primary; font-size: @size-card; font-weight: @weight-card; }
+QLabel#editorPreviewTitle[placeholder="true"] { color: @text-muted; }
+QLabel#editorCheck           { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#editorCheck[met="true"] { color: @text-secondary; }
+QLabel#editorCounter         { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#editorCounter[over="true"] { color: @danger; }
+QLabel#editorFootnote        { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#fieldError[state="hint"] { color: @warning; }
+QListView#completerPopup     { background-color: @bg-elevated; border: 1px solid @border-default; padding: 4px;
+                               color: @text-primary; font-size: @size-body; outline: none; }
+QListView#completerPopup::item { padding: 7px 10px; border-radius: 6px; }
+QListView#completerPopup::item:selected { background-color: @bg-card; color: @text-primary; }
 QLineEdit#passwordEdit       { font-family: @font-mono; lineedit-password-character: 9679; }  /* a round dot (U+25CF) */
 QComboBox#editorCombo        { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 10px;
                                padding: 0 12px; color: @text-primary; font-size: @size-body; }

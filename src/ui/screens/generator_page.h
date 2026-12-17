@@ -240,9 +240,10 @@ private:
     QGridLayout* buttonsGrid_ = nullptr;          // Generate | Copy | Save, or Generate above Copy | Save
     QGridLayout* rulesGrid_ = nullptr;            // the 4 strength checks: 2 columns, or 1 when narrow
     std::vector<QLayout*> ruleRows_;
-    QScrollArea* middleScroll_ = nullptr;         // the password and presets cards scroll when short
+    QWidget* middleColumn_ = nullptr;             // the password and presets cards (each scrolls inside)
     bool compact_ = false;
     void fitMiddleToWidth(int width);
+    void showModePage();  // the options page for the mode; the others don't count for its size
     void keepFocusHere(QWidget* going);  // `going` is about to hide: the page keeps the focus             // re-lays the password card for the column's width
     StrengthBar* strengthBar_ = nullptr;
     QLabel* strengthIcon_ = nullptr;

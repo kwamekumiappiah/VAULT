@@ -1817,7 +1817,8 @@ void VaultScreen::startNewItemWith(const QString& password) {
     draft.password = password.toStdString();
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
-    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries));
+    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries),
+                   core::usernames_in_use(vault_->entries));
     core::wipe_secret(draft.password);
     openEditor();
     handOver_ = true;  // Recent Generations hears whether it gets saved
@@ -1899,7 +1900,8 @@ void VaultScreen::startNewItem() {
     draft.category_id = sidebarFilter_.category_id;  // adding while a category is chosen: it goes there
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
-    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries));
+    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries),
+                   core::usernames_in_use(vault_->entries));
     openEditor();
     editor_->focusTitle();
 }
@@ -1922,7 +1924,8 @@ void VaultScreen::editEntry(std::int64_t id, bool atTags) {
     editingId_ = id;
     editorAnchorId_ = id;
     editor_->start(EntryEditor::Mode::Edit, QString("Edit %1").arg(quoted(entry->title)), core::draft_from(*entry),
-                   vault_->categories, core::tags_in_use(vault_->entries));
+                   vault_->categories, core::tags_in_use(vault_->entries),
+                   core::usernames_in_use(vault_->entries));
     openEditor();
     if (atTags) {
         editor_->focusTags();

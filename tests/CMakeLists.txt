@@ -3,7 +3,7 @@
 set(CMAKE_AUTOMOC OFF)
 
 # One test program per name: tests/test_<name>.cpp, registered as core.<name>.
-set(VAULT_TESTS init entry_filter demo_data clipboard_countdown text_template url vault_stats categories entry_list entry_edit search password_generator)
+set(VAULT_TESTS init entry_filter demo_data clipboard_countdown text_template url vault_stats categories entry_list entry_edit search password_generator password_basics)
 
 foreach(name IN LISTS VAULT_TESTS)
   add_executable(test_${name} test_${name}.cpp)

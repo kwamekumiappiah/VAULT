@@ -53,6 +53,8 @@ add_library(vault_core STATIC
   src/core/search.cpp
   src/core/password_generator.h
   src/core/password_generator.cpp
+  src/core/password_basics.h
+  src/core/password_basics.cpp
   src/core/text_rules.h
   src/core/text_rules.cpp
   src/core/entry_edit.h

@@ -1,12 +1,16 @@
 #pragma once
 
 #include <QWidget>
+#include <string>
 #include <vector>
 
 #include "core/entry.h"
 #include "core/entry_edit.h"
 
 class QComboBox;
+class QFrame;
+class QStringListModel;
+class QTimer;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -32,10 +36,12 @@ public:
 
     explicit EntryEditor(QWidget* parent = nullptr);
 
-    // Fills the form. `heading` is shown at the top ("New item", "Edit "GitHub"").
+    // Fills the form. `heading` is shown at the top ("New credential", "Edit "GitHub"").
     // `knownTags`: the tags the items use now, suggested in the tags field.
+    // `knownUsernames`: usernames other credentials use, suggested in the username field.
     void start(Mode mode, const QString& heading, const core::EntryDraft& draft,
-               const std::vector<core::Category>& categories, const std::vector<std::string>& knownTags);
+               const std::vector<core::Category>& categories, const std::vector<std::string>& knownTags,
+               const std::vector<std::string>& knownUsernames);
     // The categories changed while editing (one made, renamed, deleted or moved): the list is
     // refreshed, keeping the choice (or Uncategorized, if the chosen one is gone).
     void setCategories(const std::vector<core::Category>& categories);
@@ -72,12 +78,37 @@ private:
     void checkLength(QLineEdit* field, QLabel* message, std::size_t limit);
     void shake(QWidget* widget);
     void setPasswordVisible(bool visible);
+    void updatePreview();         // the card at the top: monogram, title, description, category, star
+    void updatePasswordChecks();  // the four basic checks under the password
+    void updatePasswordNote();    // "from the generator" / "you're changing this password"
+    void checkWebsite();          // once typing pauses: a tick, or a hint
+    void setUrlState(const QString& state, const QString& message);  // "", "ok", "hint" or "error"
+    void updateNotesCounter();    // "1,950 / 2,000" near the limit
 
     Mode mode_ = Mode::New;
     bool dirty_ = false;
     bool filling_ = false;  // start() is filling the form: those changes don't count
 
     QLabel* heading_ = nullptr;
+    QLabel* unsavedDot_ = nullptr;
+    QLabel* previewIcon_ = nullptr;
+    QLabel* previewTitle_ = nullptr;
+    QLabel* previewSubtitle_ = nullptr;
+    QFrame* previewChip_ = nullptr;
+    QLabel* previewChipIcon_ = nullptr;
+    QLabel* previewChipText_ = nullptr;
+    QToolButton* favoriteButton_ = nullptr;
+    QString previewLetter_;
+    QString previewCategory_;
+    bool favorite_ = false;
+    bool generated_ = false;          // the password came from the 🎲 and wasn't typed over
+    std::string originalPassword_;    // Edit: the saved one, to notice a change (wiped on close)
+    QLabel* checkIcons_[4] = {};
+    QLabel* checkTexts_[4] = {};
+    int checkStates_[4] = {-1, -1, -1, -1};
+    QTimer* urlTimer_ = nullptr;
+    QStringListModel* usernameModel_ = nullptr;
+    QLabel* notesCounter_ = nullptr;
     QScrollArea* scroll_ = nullptr;
     QLineEdit* title_ = nullptr;
     QLineEdit* subtitle_ = nullptr;

@@ -50,6 +50,69 @@ namespace vault::ui {
 namespace {
 
 constexpr int kRightColumnWidth = 320;  // the vault's dashboard column
+
+// The options' pages: unlike a plain QStackedWidget (as tall as its tallest page), only the
+// page shown counts for its size, so a short page (PIN) doesn't scroll as far as a long one.
+class CurrentPageStack : public QStackedWidget {
+public:
+    explicit CurrentPageStack(QWidget* parent) : QStackedWidget(parent) {
+        connect(this, &QStackedWidget::currentChanged, this, [this] { updateGeometry(); });
+    }
+    QSize sizeHint() const override { return currentWidget() != nullptr ? currentWidget()->sizeHint() : QSize(); }
+    QSize minimumSizeHint() const override {
+        return currentWidget() != nullptr ? currentWidget()->minimumSizeHint() : QSize();
+    }
+    bool hasHeightForWidth() const override { return currentWidget() != nullptr && currentWidget()->hasHeightForWidth(); }
+    int heightForWidth(int width) const override {
+        return currentWidget() != nullptr ? currentWidget()->heightForWidth(width) : -1;
+    }
+};
+
+// A scroll area inside a card: as tall as what it holds when there is room, and down to
+// `minimum` px (then scrolling) when there isn't. The card's frame and padding always stay.
+class FitScroll : public QScrollArea {
+public:
+    FitScroll(QWidget* content, int minimum, QWidget* parent) : QScrollArea(parent), minimum_(minimum) {
+        setObjectName("detailScroll");
+        setWidgetResizable(true);
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWidget(content);
+        content->installEventFilter(this);
+    }
+    QSize sizeHint() const override {
+        const QWidget* content = widget();
+        const int width = viewport()->width() > 0 ? viewport()->width() : content->sizeHint().width();
+        const int height = content->hasHeightForWidth() ? content->heightForWidth(width) : content->sizeHint().height();
+        return {content->sizeHint().width(), height};
+    }
+    QSize minimumSizeHint() const override { return {0, minimum_}; }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == widget() && event->type() == QEvent::LayoutRequest) {
+            updateGeometry();  // what it holds changed size: the card follows
+        }
+        return QScrollArea::eventFilter(watched, event);
+    }
+
+private:
+    int minimum_;
+};
+
+// The part of a card that scrolls when the window is short: returns its layout. The card's
+// heading (added before) and anything added to `cardLayout` after stay in place.
+QVBoxLayout* scrollingBody(QFrame* card, QVBoxLayout* cardLayout, int minimum, int spacing, int stretch) {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(spacing);
+    auto* scroll = new FitScroll(body, minimum, card);
+    roundScrollCorners(scroll, QMargins(0, 0, 0, 0), 10);
+    new OverlayScrollBar(scroll, card);
+    cardLayout->addWidget(scroll, stretch);
+    return layout;
+}
 constexpr int kMaxSessionCount = 9999;  // This Session counts stop here and show "9999+"
 constexpr int kStrongLength = 20;       // the Strong preset
 
@@ -267,26 +330,15 @@ GeneratorPage::GeneratorPage(QWidget* parent) : QWidget(parent) {
     historyCard_ = buildHistoryCard();
     sessionCard_ = buildSessionCard();
 
-    // The middle column scrolls when the window is short, so its cards keep their full height
-    // (nothing inside gets squashed). A thin scrollbar fades in beside it, in the gap.
-    auto* middleColumn = new QWidget;
-    auto* middle = new QVBoxLayout(middleColumn);
+    // The middle column: each card keeps its frame and padding; when the window is short, the
+    // inside of each card scrolls (like Generator Options), and the buttons stay in view.
+    middleColumn_ = new QWidget(this);
+    auto* middle = new QVBoxLayout(middleColumn_);
     middle->setContentsMargins(0, 0, 0, 0);
     middle->setSpacing(16);
     middle->addWidget(passwordCard_, 1);
     middle->addWidget(presetsCard_);
-    middleScroll_ = new QScrollArea(this);
-    middleScroll_->setObjectName("detailScroll");
-    middleScroll_->setWidgetResizable(true);
-    middleScroll_->setFrameShape(QFrame::NoFrame);
-    middleScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    middleScroll_->setWidget(middleColumn);
-    roundScrollCorners(middleScroll_, QMargins(0, 0, 0, 0), 14);
-    new OverlayScrollBar(middleScroll_, this);
-    middleScroll_->viewport()->installEventFilter(this);
-    // The glass shows the window behind it, so a scrolled card is drawn again, not shifted.
-    connect(middleScroll_->verticalScrollBar(), &QScrollBar::valueChanged, middleScroll_->viewport(),
-            qOverload<>(&QWidget::update));
+    middleColumn_->installEventFilter(this);
 
     rightColumn_ = new QWidget(this);
     rightColumn_->setFixedWidth(kRightColumnWidth);
@@ -303,7 +355,7 @@ GeneratorPage::GeneratorPage(QWidget* parent) : QWidget(parent) {
     columns->setContentsMargins(0, 0, 0, 0);
     columns->setSpacing(16);
     columns->addWidget(optionsCard_, 5);
-    columns->addWidget(middleScroll_, 6);
+    columns->addWidget(middleColumn_, 6);
     columns->addWidget(rightColumn_);
 
     // The new password "scrambles" into place: random characters settle left to right
@@ -360,7 +412,7 @@ GeneratorPage::~GeneratorPage() {
 QFrame* GeneratorPage::buildOptionsCard() {
     QFrame* card = glassCard("generatorCard", this);
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(22, 22, 22, 22);
+    layout->setContentsMargins(16, 22, 14, 22);  // thinner sides: more room for the options
     layout->setSpacing(18);
     layout->addLayout(cardHeading("settings", "Generator Options", card));
 
@@ -401,7 +453,7 @@ QFrame* GeneratorPage::buildOptionsCard() {
     layout->addWidget(lengthCaption_);
 
     // What the password is made of: one page per mode.
-    modeOptions_ = new QStackedWidget(card);
+    modeOptions_ = new CurrentPageStack(card);
     const auto noSymbolsOrOff = [this] { return options_.symbols; };
 
     // --- Strong / Custom: random characters ---
@@ -720,6 +772,9 @@ QFrame* GeneratorPage::buildPasswordCard() {
     layout->setContentsMargins(22, 22, 22, 22);
     layout->setSpacing(16);
     layout->addLayout(cardHeading("key", "Generated Password", card));
+    QVBoxLayout* cardLayout = layout;
+    layout = scrollingBody(card, cardLayout, 92, 16, 1);  // the password, strength and checks scroll when short
+                                                          // (at least the password stays in view)
 
     // The password, with hide/show, copy and regenerate inside the field.
     auto* field = new QFrame(card);
@@ -790,7 +845,18 @@ QFrame* GeneratorPage::buildPasswordCard() {
         ruleIcons_.push_back(ruleIcon);
     }
     layout->addLayout(rules);
+    // What the colours in the password mean (digits and symbols are coloured).
+    auto* key = new QLabel(card);
+    key->setObjectName("generatorCaption");
+    key->setWordWrap(true);
+    key->setTextFormat(Qt::RichText);
+    key->setText(QString("Colours in the password: <span style=\"color:%1\">Aa</span> letters \u00b7 "
+                         "<span style=\"color:%2\">123</span> numbers \u00b7 <span style=\"color:%3\">#$%</span> symbols")
+                     .arg(palette::kTextPrimary, palette::kColorSky, palette::kColorCyan));
+    key->setToolTip("Coloured so look-alike characters are easier to tell apart when you type the password by hand.");
+    layout->addWidget(key);
     layout->addStretch(1);
+    layout = cardLayout;  // the buttons stay in view below the scrolling part
     layout->addWidget(divider(card));
 
     // Generate | Copy | Save to Vault
@@ -842,6 +908,10 @@ QFrame* GeneratorPage::buildPasswordCard() {
     connect(copyButton, &QPushButton::clicked, this, &GeneratorPage::copyCurrent);
     connect(saveButton, &QPushButton::clicked, this, &GeneratorPage::showSaveMenu);
     return card;
+}
+
+void GeneratorPage::showModePage() {
+    modeOptions_->setCurrentIndex(static_cast<int>(mode_));  // the stack then measures only this page
 }
 
 void GeneratorPage::fitMiddleToWidth(int width) {
@@ -901,8 +971,8 @@ bool GeneratorPage::eventFilter(QObject* watched, QEvent* event) {
     if (watched == rightColumn_ && event->type() == QEvent::Resize) {
         fitRightColumn();
     }
-    if (middleScroll_ != nullptr && watched == middleScroll_->viewport() && event->type() == QEvent::Resize) {
-        fitMiddleToWidth(middleScroll_->viewport()->width());
+    if (watched == middleColumn_ && event->type() == QEvent::Resize) {
+        fitMiddleToWidth(middleColumn_->width());
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -921,6 +991,7 @@ QFrame* GeneratorPage::buildPresetsCard() {
     heading->addWidget(saveRulesButton_);
     layout->addLayout(heading);
     connect(saveRulesButton_, &QPushButton::clicked, this, [this] { startNaming(-1); });
+    layout = scrollingBody(card, layout, 28, 16, 0);  // the tiles and saved presets scroll when short (they give way first)
     presets_ = new QButtonGroup(this);
     auto* tiles = new QHBoxLayout;
     tiles->setSpacing(12);
@@ -1082,7 +1153,7 @@ void GeneratorPage::applySaved(int index) {
     customSeparatorChosen_ = preset.customSeparator;
     preset_ = mode_ == Mode::Passphrase ? Preset::Memorable : mode_ == Mode::Pin ? Preset::Pin : Preset::Custom;
     presets_->button(static_cast<int>(preset_))->setChecked(true);
-    modeOptions_->setCurrentIndex(static_cast<int>(mode_));
+    showModePage();
     savedActive_ = index;
     syncControls();
     optionsTouched();
@@ -1240,7 +1311,7 @@ QFrame* GeneratorPage::buildHistoryCard() {
                                card);
     historyEmpty_->setObjectName("generatorCaption");
     historyEmpty_->setWordWrap(true);
-    layout->addWidget(historyEmpty_);
+    layout->addWidget(historyEmpty_, 1, Qt::AlignTop);  // at the top, under the heading
     layout->addWidget(divider(card));
     clearHistory_ = new QPushButton("Clear History", card);
     clearHistory_->setObjectName("clearHistory");
@@ -1477,7 +1548,7 @@ void GeneratorPage::choosePreset(Preset preset) {
     if (QAbstractButton* tile = presets_->button(static_cast<int>(preset))) {
         tile->setChecked(true);
     }
-    modeOptions_->setCurrentIndex(static_cast<int>(mode_));
+    showModePage();
     syncControls();
     optionsTouched();  // the shown password stays until Generate
 }

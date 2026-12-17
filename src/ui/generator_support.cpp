@@ -104,10 +104,13 @@ void NumberBox::setRange(int low, int high) {
 }
 
 void NumberBox::setValue(int value) {
+    // A number half typed ("1" on the way to "12") is left alone when the value is only being
+    // shown again; a real change (another preset, the slider, - or +) always shows.
+    const bool changed = value != value_;
     value_ = value;
     const QString shown = QString::number(value);
     const bool halfTyped = hasFocus() && (text().isEmpty() || text().toInt() < low_);
-    if (text() != shown && !halfTyped) {
+    if (text() != shown && (changed || !halfTyped)) {
         setText(shown);
     }
 }

@@ -218,5 +218,46 @@ int main() {
         CHECK(entries.size() == 3);
     }
 
+    // --- Notes limit, favourite in the draft, usernames to suggest (E1) ---
+    {
+        EntryDraft d = valid_draft();
+        d.notes = std::string(kMaxNotesLength, 'n');
+        CHECK(validate_entry(d) == EntryProblem::None);
+        d.notes += "n";
+        CHECK(validate_entry(d) == EntryProblem::NotesTooLong);
+        d.notes.clear();
+        for (std::size_t i = 0; i < kMaxNotesLength; ++i) {
+            d.notes += "\xC3\xA9";  // é: two bytes, one character
+        }
+        CHECK(validate_entry(d) == EntryProblem::None);
+
+        std::vector<Entry> entries;
+        EntryDraft fav = valid_draft();
+        fav.favorite = true;
+        const std::int64_t id = add_entry(entries, fav, 100);
+        CHECK(entries[0].favorite);
+        CHECK(draft_from(entries[0]).favorite);
+        EntryDraft unstar = draft_from(entries[0]);
+        unstar.favorite = false;
+        CHECK(update_entry(entries, id, unstar, 200));
+        CHECK(!entries[0].favorite);
+        CHECK(entries[0].updated_at == 100);  // the star alone isn't an edit
+        EntryDraft retitled = draft_from(entries[0]);
+        retitled.title = "Demo Site Two";
+        retitled.favorite = true;
+        CHECK(update_entry(entries, id, retitled, 300));
+        CHECK(entries[0].favorite && entries[0].updated_at == 300);
+
+        std::vector<Entry> people(5);
+        people[0].username = "demo_user";
+        people[1].username = "zed@example.com";
+        people[2].username = "Demo_User";  // same as the first, ignoring case
+        people[3].username = "  ";         // blank: skipped
+        people[4].username = "amy@example.com";
+        const auto names = usernames_in_use(people);
+        CHECK((names == std::vector<std::string>{"demo_user", "amy@example.com", "zed@example.com"}));
+        CHECK(usernames_in_use({}).empty());
+    }
+
     return vault::test::result();
 }

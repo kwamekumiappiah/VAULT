@@ -1,12 +1,20 @@
 #include "ui/widgets/entry_editor.h"
 
 #include <QComboBox>
+#include <QCompleter>
+#include <QGraphicsOpacityEffect>
+#include <QLocale>
+#include <QPropertyAnimation>
+#include <QStringListModel>
+#include <QTimer>
+#include <QAbstractItemView>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -17,12 +25,16 @@
 #include <QVariantAnimation>
 #include <algorithm>
 
+#include "core/password_basics.h"
+#include "core/password_generator.h"
 #include "core/text_rules.h"
+#include "core/url.h"
 #include "ui/icons.h"
 #include "ui/widgets/generator_popover.h"
 #include "ui/motion.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
+#include "ui/widgets/flow_box.h"
 #include "ui/widgets/tag_input.h"
 
 namespace vault::ui {
@@ -48,6 +60,19 @@ QLabel* makeMessage(QWidget* parent) {
     return label;
 }
 
+// A small filled circle (the "unsaved" dot).
+QPixmap dotPixmap(const QColor& colour, int side, qreal ratio) {
+    QPixmap pixmap(QSize(side, side) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(colour);
+    painter.drawEllipse(QRectF(0, 0, side, side));
+    return pixmap;
+}
+
 QLineEdit* makeLine(const QString& placeholder, QWidget* parent) {
     auto* edit = new QLineEdit(parent);
     edit->setObjectName("editorField");
@@ -59,34 +84,84 @@ QLineEdit* makeLine(const QString& placeholder, QWidget* parent) {
 }  // namespace
 
 EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
-    // --- Header ---
+    // --- Header: the heading (with a dot once something changed) and a live preview of the
+    // credential as the list will show it ---
     auto* header = new QFrame(this);
     header->setObjectName("detailHeader");
     heading_ = new QLabel(header);
     heading_->setObjectName("detailTitle");
     heading_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    auto* note = new QLabel("Demo vault: changes are kept until VAULT closes; saving to disk arrives in M14.", header);
-    note->setObjectName("detailSubtitle");
-    note->setWordWrap(true);
+    unsavedDot_ = new QLabel(header);
+    unsavedDot_->setPixmap(dotPixmap(QColor(palette::kColorSky), 8, devicePixelRatioF()));
+    unsavedDot_->setToolTip("Unsaved changes");
+    unsavedDot_->hide();
+    auto* headingRow = new QHBoxLayout;
+    headingRow->setSpacing(8);
+    headingRow->addWidget(heading_, 1);
+    headingRow->addWidget(unsavedDot_);
+
+    previewIcon_ = new QLabel(header);
+    previewIcon_->setFixedSize(44, 44);
+    previewTitle_ = new QLabel(header);
+    previewTitle_->setObjectName("editorPreviewTitle");
+    previewTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    previewSubtitle_ = new QLabel(header);
+    previewSubtitle_->setObjectName("detailSubtitle");
+    previewSubtitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    previewChip_ = new QFrame(header);
+    previewChip_->setObjectName("categoryChip");
+    previewChipIcon_ = new QLabel(previewChip_);
+    previewChipText_ = new QLabel(previewChip_);
+    auto* chipLayout = new QHBoxLayout(previewChip_);
+    chipLayout->setContentsMargins(8, 3, 10, 3);
+    chipLayout->setSpacing(6);
+    chipLayout->addWidget(previewChipIcon_);
+    chipLayout->addWidget(previewChipText_);
+    favoriteButton_ = new QToolButton(header);
+    favoriteButton_->setObjectName("fieldButton");
+    favoriteButton_->setFixedSize(kFieldHeight, kFieldHeight);
+    favoriteButton_->setIconSize(QSize(20, 20));
+    favoriteButton_->setCursor(Qt::PointingHandCursor);
+    favoriteButton_->setFocusPolicy(Qt::NoFocus);
+    auto* previewTexts = new QVBoxLayout;
+    previewTexts->setSpacing(2);
+    previewTexts->addWidget(previewTitle_);
+    previewTexts->addWidget(previewSubtitle_);
+    auto* chipRow = new QHBoxLayout;
+    chipRow->setContentsMargins(0, 4, 0, 0);
+    chipRow->addWidget(previewChip_);
+    chipRow->addStretch(1);
+    previewTexts->addLayout(chipRow);
+    auto* previewRow = new QHBoxLayout;
+    previewRow->setSpacing(12);
+    previewRow->addWidget(previewIcon_, 0, Qt::AlignTop);
+    previewRow->addLayout(previewTexts, 1);
+    previewRow->addWidget(favoriteButton_, 0, Qt::AlignTop);
+
     auto* headerLayout = new QVBoxLayout(header);
     headerLayout->setContentsMargins(18, 14, 18, 14);
-    headerLayout->setSpacing(4);
-    headerLayout->addWidget(heading_);
-    headerLayout->addWidget(note);
+    headerLayout->setSpacing(12);
+    headerLayout->addLayout(headingRow);
+    headerLayout->addLayout(previewRow);
 
-    // --- The form ---
+    // --- The form, in four groups, in the order people fill it in ---
     auto* form = new QWidget(this);
     form->setObjectName("editorForm");
 
-    title_ = makeLine("e.g. GitHub", form);
-    title_->setMaxLength(static_cast<int>(core::kMaxTitleLength) + 16);  // room to see "too long"
-    titleMessage_ = makeMessage(form);
-    subtitle_ = makeLine("Optional, e.g. Code hosting", form);
-    subtitle_->setMaxLength(static_cast<int>(core::kMaxSubtitleLength) + 16);
-    subtitleMessage_ = makeMessage(form);
     url_ = makeLine("e.g. github.com", form);
     urlMessage_ = makeMessage(form);
+    urlTimer_ = new QTimer(this);
+    urlTimer_->setSingleShot(true);
+    urlTimer_->setInterval(400);  // checked once typing pauses, so it doesn't flicker
     username_ = makeLine("Optional", form);
+    usernameModel_ = new QStringListModel(this);
+    auto* completer = new QCompleter(usernameModel_, this);
+    completer->setCaseSensitivity(Qt::CaseInsensitive);
+    completer->setFilterMode(Qt::MatchContains);
+    completer->setCompletionMode(QCompleter::PopupCompletion);
+    completer->setMaxVisibleItems(6);
+    completer->popup()->setObjectName("completerPopup");
+    username_->setCompleter(completer);
 
     password_ = makeLine("Optional", form);
     password_->setObjectName("passwordEdit");
@@ -121,11 +196,39 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     passwordRow->addWidget(generate);
     setPasswordVisible(false);
 
+    // The four basic checks under the password (no score: that's M10).
+    auto* checks = new FlowBox(form, 14);
+    const char* checkNames[] = {"12+ characters", "Uppercase", "Lowercase", "Numbers & symbols"};
+    for (int i = 0; i < 4; ++i) {
+        auto* item = new QWidget;
+        checkIcons_[i] = new QLabel(item);
+        checkIcons_[i]->setFixedSize(16, 16);
+        checkTexts_[i] = new QLabel(checkNames[i], item);
+        checkTexts_[i]->setObjectName("editorCheck");
+        auto* itemLayout = new QHBoxLayout(item);
+        itemLayout->setContentsMargins(0, 0, 0, 0);
+        itemLayout->setSpacing(5);
+        itemLayout->addWidget(checkIcons_[i]);
+        itemLayout->addWidget(checkTexts_[i]);
+        checks->add(item);
+    }
+    checks->setToolTip("Basic checks only. A full strength score for passwords you type arrives in M10.");
+    passwordNote_ = new QLabel(form);
+    passwordNote_->setObjectName("fieldNote");
+    passwordNote_->setWordWrap(true);
+    passwordNote_->setMinimumHeight(kMessageHeight);
+
+    title_ = makeLine("e.g. GitHub", form);
+    title_->setMaxLength(static_cast<int>(core::kMaxTitleLength) + 16);  // room to see "too long"
+    titleMessage_ = makeMessage(form);
+    subtitle_ = makeLine("Optional, e.g. Code hosting", form);
+    subtitle_->setMaxLength(static_cast<int>(core::kMaxSubtitleLength) + 16);
+    subtitleMessage_ = makeMessage(form);
+
     category_ = new QComboBox(form);
     category_->setObjectName("editorCombo");
     category_->setFixedHeight(kFieldHeight);
     category_->setIconSize(QSize(16, 16));
-
     tags_ = new TagInput(form);
     tagsMessage_ = makeMessage(form);
 
@@ -134,6 +237,9 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     notes_->setPlaceholderText("Optional");
     notes_->setFixedHeight(110);
     notes_->setTabChangesFocus(true);
+    notesCounter_ = new QLabel(form);
+    notesCounter_->setObjectName("editorCounter");
+    notesCounter_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     auto* formLayout = new QVBoxLayout(form);
     formLayout->setContentsMargins(18, 6, 18, 160);  // room below for the tag suggestions
@@ -152,9 +258,8 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addSpacing(kMessageHeight);
     formLayout->addWidget(makeCaption("Password", form));
     formLayout->addLayout(passwordRow);
-    passwordNote_ = new QLabel(form);
-    passwordNote_->setObjectName("fieldNote");
-    passwordNote_->setFixedHeight(kMessageHeight);
+    formLayout->addSpacing(2);
+    formLayout->addWidget(checks);
     formLayout->addWidget(passwordNote_);
     formLayout->addWidget(makeCaption("Category", form));
     formLayout->addWidget(category_);
@@ -162,9 +267,20 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addWidget(makeCaption("Tags", form));
     formLayout->addWidget(tags_);
     formLayout->addWidget(tagsMessage_);
-    formLayout->addWidget(makeCaption("Notes", form));
+    auto* notesRow = new QHBoxLayout;
+    notesRow->setContentsMargins(0, 0, 0, 0);
+    notesRow->addWidget(makeCaption("Notes", form), 1);
+    notesRow->addWidget(notesCounter_);
+    formLayout->addLayout(notesRow);
     formLayout->addWidget(notes_);
     formLayout->addStretch();
+
+    // Tab goes through the fields in the order they are shown.
+    setTabOrder(title_, subtitle_);
+    setTabOrder(subtitle_, url_);
+    setTabOrder(url_, username_);
+    setTabOrder(username_, password_);
+    setTabOrder(password_, category_);
 
     scroll_ = new QScrollArea(this);
     scroll_->setObjectName("detailScroll");
@@ -174,7 +290,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     scroll_->setWidget(form);
     roundScrollCorners(scroll_, QMargins(18, 0, 18, 0), 10);  // the fields' corners, 18 px in
 
-    // --- Footer ---
+    // --- Footer: the shortcuts, Cancel and Save; under them, where the changes are kept ---
     auto* cancel = new QPushButton("Cancel", this);
     cancel->setAutoDefault(false);
     cancel->setToolTip("Leave without saving (Esc)");
@@ -182,11 +298,32 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     saveButton_->setObjectName("primaryButton");
     saveButton_->setAutoDefault(false);
     saveButton_->setToolTip("Save (Ctrl+S)");
+    auto keycap = [this](const QString& keys) {
+        auto* cap = new QLabel(keys, this);
+        cap->setObjectName("keycap");
+        return cap;
+    };
     auto* footer = new QHBoxLayout;
-    footer->setContentsMargins(18, 10, 18, 16);
+    footer->setContentsMargins(18, 10, 18, 4);
+    footer->setSpacing(6);
+    // Small key caps, centred on the buttons' line (not stretched to their height).
+    footer->addWidget(keycap("Ctrl+S"), 0, Qt::AlignVCenter);
+    auto* saveHint = new QLabel("save", this);
+    saveHint->setObjectName("editorCheck");
+    footer->addWidget(saveHint, 0, Qt::AlignVCenter);
+    footer->addSpacing(8);
+    footer->addWidget(keycap("Esc"), 0, Qt::AlignVCenter);
+    auto* cancelHint = new QLabel("cancel", this);
+    cancelHint->setObjectName("editorCheck");
+    footer->addWidget(cancelHint, 0, Qt::AlignVCenter);
     footer->addStretch();
+    footer->addSpacing(8);
     footer->addWidget(cancel);
     footer->addWidget(saveButton_);
+    auto* note = new QLabel("Demo vault: changes are kept until VAULT closes; saving to disk arrives in M14.", this);
+    note->setObjectName("editorFootnote");
+    note->setWordWrap(true);
+    note->setContentsMargins(18, 0, 18, 12);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 16, 16, 0);
@@ -194,6 +331,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     layout->addWidget(header);
     layout->addWidget(scroll_, 1);
     layout->addLayout(footer);
+    layout->addWidget(note);
 
     // --- Behaviour ---
     for (QLineEdit* edit : {title_, subtitle_, url_, username_, password_}) {
@@ -201,15 +339,30 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
         connect(edit, &QLineEdit::returnPressed, this, &EntryEditor::saveRequested);  // Enter saves
     }
     connect(title_, &QLineEdit::textEdited, this, [this] { checkLength(title_, titleMessage_, core::kMaxTitleLength); });
+    connect(title_, &QLineEdit::textChanged, this, &EntryEditor::updatePreview);
+    connect(subtitle_, &QLineEdit::textChanged, this, &EntryEditor::updatePreview);
+    connect(category_, qOverload<int>(&QComboBox::currentIndexChanged), this, &EntryEditor::updatePreview);
+    connect(password_, &QLineEdit::textChanged, this, &EntryEditor::updatePasswordChecks);
+    connect(url_, &QLineEdit::textEdited, urlTimer_, qOverload<>(&QTimer::start));
+    connect(urlTimer_, &QTimer::timeout, this, &EntryEditor::checkWebsite);
+    connect(notes_, &QPlainTextEdit::textChanged, this, &EntryEditor::updateNotesCounter);
+    connect(favoriteButton_, &QToolButton::clicked, this, [this] {
+        favorite_ = !favorite_;
+        updatePreview();
+        markDirty();
+    });
     connect(subtitle_, &QLineEdit::textEdited, this,
             [this] { checkLength(subtitle_, subtitleMessage_, core::kMaxSubtitleLength); });
     connect(url_, &QLineEdit::textEdited, this, [this] {
-        setFieldMessage(urlMessage_, {});
+        setUrlState(QString(), {});  // checked again once typing pauses
         setInvalid(url_, false);
     });
     connect(category_, qOverload<int>(&QComboBox::activated), this, &EntryEditor::markDirty);
     connect(notes_, &QPlainTextEdit::textChanged, this, &EntryEditor::markDirty);
-    connect(password_, &QLineEdit::textEdited, passwordNote_, &QLabel::clear);  // typed over: no longer generated
+    connect(password_, &QLineEdit::textEdited, this, [this] {
+        generated_ = false;  // typed over: no longer the generator's
+        updatePasswordNote();
+    });
     connect(tags_, &TagInput::changed, this, &EntryEditor::markDirty);
     connect(tags_, &TagInput::problem, this, [this](const QString& message, bool shakeIt) {
         setFieldMessage(tagsMessage_, message);
@@ -227,10 +380,20 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
 }
 
 void EntryEditor::start(Mode mode, const QString& heading, const core::EntryDraft& draft,
-                        const std::vector<core::Category>& categories, const std::vector<std::string>& knownTags) {
+                        const std::vector<core::Category>& categories, const std::vector<std::string>& knownTags,
+                        const std::vector<std::string>& knownUsernames) {
     filling_ = true;
     mode_ = mode;
     heading_->setText(heading);
+    core::wipe_secret(originalPassword_);
+    originalPassword_ = mode == Mode::Edit ? draft.password : std::string();
+    generated_ = false;
+    favorite_ = draft.favorite;
+    QStringList names;
+    for (const std::string& name : knownUsernames) {
+        names << QString::fromStdString(name);
+    }
+    usernameModel_->setStringList(names);
     title_->setText(QString::fromStdString(draft.title));
     subtitle_->setText(QString::fromStdString(draft.subtitle));
     url_->setText(QString::fromStdString(draft.url));
@@ -250,10 +413,21 @@ void EntryEditor::start(Mode mode, const QString& heading, const core::EntryDraf
     for (QLabel* message : {titleMessage_, subtitleMessage_, urlMessage_, tagsMessage_}) {
         setFieldMessage(message, {});
     }
-    for (QWidget* field : {static_cast<QWidget*>(title_), static_cast<QWidget*>(subtitle_), static_cast<QWidget*>(url_)}) {
+    for (QWidget* field : {static_cast<QWidget*>(title_), static_cast<QWidget*>(subtitle_), static_cast<QWidget*>(url_),
+                           static_cast<QWidget*>(notes_)}) {
         setInvalid(field, false);
     }
+    urlTimer_->stop();
+    setUrlState(QString(), {});
+    if (!draft.url.empty()) {
+        checkWebsite();  // an existing website shows its tick straight away
+    }
     dirty_ = false;
+    unsavedDot_->hide();
+    updatePreview();
+    updatePasswordChecks();
+    updatePasswordNote();
+    updateNotesCounter();
     filling_ = false;
 }
 
@@ -284,6 +458,7 @@ core::EntryDraft EntryEditor::draft() const {
         draft.category_id = category;
     }
     draft.tags = tags_->tags();
+    draft.favorite = favorite_;
     return draft;
 }
 
@@ -324,11 +499,18 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
         shake(subtitle_);
         return;
     case core::EntryProblem::BadWebsite:
-        setFieldMessage(urlMessage_, "Use a full web address, e.g. github.com or https://github.com.");
+        setUrlState("error", "Use a full web address, e.g. github.com or https://github.com.");
         setInvalid(url_, true);
         scroll_->ensureWidgetVisible(url_);
         url_->setFocus();
         shake(url_);
+        return;
+    case core::EntryProblem::NotesTooLong:
+        setInvalid(notes_, true);
+        updateNotesCounter();
+        scroll_->ensureWidgetVisible(notes_);
+        notes_->setFocus();
+        shake(notes_);
         return;
     case core::EntryProblem::TooManyTags:
         setFieldMessage(tagsMessage_, QString("A credential can have up to %1 tags.").arg(core::kMaxTags));
@@ -354,6 +536,13 @@ void EntryEditor::clearAll() {
     notes_->clear();
     tags_->clearAll();
     category_->clear();
+    core::wipe_secret(originalPassword_);  // the saved password, kept only to notice a change
+    generated_ = false;
+    favorite_ = false;
+    usernameModel_->setStringList({});
+    urlTimer_->stop();
+    setUrlState(QString(), {});
+    unsavedDot_->hide();
     for (QLabel* message : {titleMessage_, subtitleMessage_, urlMessage_, tagsMessage_}) {
         setFieldMessage(message, {});
     }
@@ -365,8 +554,138 @@ void EntryEditor::clearAll() {
 }
 
 void EntryEditor::markDirty() {
-    if (!filling_) {
-        dirty_ = true;
+    if (filling_) {
+        return;
+    }
+    if (!dirty_) {
+        // The first change: the dot beside the heading fades in.
+        unsavedDot_->show();
+        if (motion::enabled()) {
+            auto* effect = new QGraphicsOpacityEffect(unsavedDot_);
+            unsavedDot_->setGraphicsEffect(effect);
+            auto* fade = new QPropertyAnimation(effect, "opacity", unsavedDot_);
+            fade->setDuration(motion::kFast);
+            fade->setEasingCurve(motion::easing());
+            fade->setStartValue(0.0);
+            fade->setEndValue(1.0);
+            connect(fade, &QPropertyAnimation::finished, unsavedDot_, [this] { unsavedDot_->setGraphicsEffect(nullptr); });
+            fade->start(QAbstractAnimation::DeleteWhenStopped);
+        }
+    }
+    dirty_ = true;
+}
+
+void EntryEditor::updatePreview() {
+    const QString title = title_->text().trimmed();
+    const QString shownTitle = title.isEmpty() ? QString("Untitled") : title;
+    const QString letter = monogramLetter(shownTitle);
+    const QString category = category_->currentText();
+    // The monogram and the category pill cross-fade when they change; the text just updates.
+    if (!filling_ && isVisible() && (letter != previewLetter_ || category != previewCategory_)) {
+        crossFade(previewIcon_);
+        crossFade(previewChip_);
+    }
+    previewLetter_ = letter;
+    previewCategory_ = category;
+    previewIcon_->setPixmap(monogramPixmap(title.isEmpty() ? QString("?") : title, 44, devicePixelRatioF()));
+    previewTitle_->setText(shownTitle);
+    previewTitle_->setProperty("placeholder", title.isEmpty());
+    previewTitle_->style()->unpolish(previewTitle_);
+    previewTitle_->style()->polish(previewTitle_);
+    const QString subtitle = subtitle_->text().trimmed();
+    previewSubtitle_->setText(subtitle);
+    previewSubtitle_->setVisible(!subtitle.isEmpty());
+    previewChipIcon_->setPixmap(category_->itemIcon(category_->currentIndex()).pixmap(QSize(14, 14)));
+    previewChipText_->setText(category.isEmpty() ? QString("Uncategorized") : category);
+    favoriteButton_->setIcon(QIcon(starPixmap(favorite_, favorite_ ? QColor(palette::kFavorite) : QColor(palette::kTextSecondary),
+                                              20, devicePixelRatioF())));
+    favoriteButton_->setToolTip(favorite_ ? "Remove from Favorites" : "Add to Favorites");
+}
+
+void EntryEditor::updatePasswordChecks() {
+    std::string text = password_->text().toStdString();
+    const core::PasswordBasics basics = core::password_basics(text);
+    core::wipe_secret(text);
+    const bool met[] = {basics.length >= 12, basics.uppercase, basics.lowercase, basics.digits && basics.symbols};
+    for (int i = 0; i < 4; ++i) {
+        const int state = basics.length == 0 ? 0 : (met[i] ? 2 : 1);  // empty, not yet, met
+        if (checkStates_[i] == state) {
+            continue;
+        }
+        if (checkStates_[i] >= 0 && !filling_) {
+            crossFade(checkIcons_[i]);  // the tick fades in or out
+        }
+        checkStates_[i] = state;
+        checkIcons_[i]->setPixmap(state == 2 ? iconPixmap("circle-check", QColor(palette::kSuccess), 16)
+                                             : iconPixmap("circle", QColor(palette::kTextMuted), 16));
+        checkTexts_[i]->setProperty("met", state == 2);
+        checkTexts_[i]->style()->unpolish(checkTexts_[i]);
+        checkTexts_[i]->style()->polish(checkTexts_[i]);
+    }
+    updatePasswordNote();
+}
+
+void EntryEditor::updatePasswordNote() {
+    // Editing a saved password: remind to change it on the website too. The comparison is done
+    // here and nothing more is kept.
+    bool changed = false;
+    if (mode_ == Mode::Edit) {
+        std::string now = password_->text().toStdString();
+        changed = now != originalPassword_;
+        core::wipe_secret(now);
+    }
+    QString note;
+    bool warning = false;
+    if (changed) {
+        note = generated_ ? "New password from the generator. Change it on the website too, then save."
+                          : "You're changing this password. Update it on the website too.";
+        warning = true;
+    } else if (generated_) {
+        note = "New password from the generator. Save to keep it.";
+    }
+    passwordNote_->setText(note);
+    passwordNote_->setProperty("warning", warning);
+    passwordNote_->style()->unpolish(passwordNote_);
+    passwordNote_->style()->polish(passwordNote_);
+}
+
+void EntryEditor::checkWebsite() {
+    const std::string typed = url_->text().toStdString();
+    if (core::trim(typed).empty()) {
+        setUrlState(QString(), {});
+        return;
+    }
+    const std::string url = core::normalize_website(typed);
+    if (core::is_openable_web_url(url) && core::has_real_host(url)) {
+        setUrlState(QString(), {});  // a good address needs no message
+    } else {
+        setUrlState("hint", "Add the ending, e.g. .com or .org, or use https://");
+    }
+}
+
+void EntryEditor::setUrlState(const QString& state, const QString& message) {
+    if (urlMessage_->property("state").toString() != state && !state.isEmpty() && !filling_) {
+        crossFade(urlMessage_);
+    }
+    urlMessage_->setProperty("state", state);
+    urlMessage_->style()->unpolish(urlMessage_);
+    urlMessage_->style()->polish(urlMessage_);
+    urlMessage_->setText(urlMessage_->fontMetrics().elidedText(message, Qt::ElideRight, std::max(80, urlMessage_->width())));
+}
+
+void EntryEditor::updateNotesCounter() {
+    const std::size_t length = core::utf8_length(notes_->toPlainText().toStdString());
+    const std::size_t limit = core::kMaxNotesLength;
+    const bool near = length + 200 > limit;
+    notesCounter_->setVisible(near);
+    notesCounter_->setText(QString("%1 / %2").arg(QLocale().toString(static_cast<qulonglong>(length)),
+                                                  QLocale().toString(static_cast<qulonglong>(limit))));
+    const bool over = length > limit;
+    notesCounter_->setProperty("over", over);
+    notesCounter_->style()->unpolish(notesCounter_);
+    notesCounter_->style()->polish(notesCounter_);
+    if (!over) {
+        setInvalid(notes_, false);
     }
 }
 
@@ -430,9 +749,10 @@ void EntryEditor::keyPressEvent(QKeyEvent* event) {
 }
 
 void EntryEditor::setGeneratedPassword(const QString& password) {
-    password_->setText(password);
+    generated_ = true;
+    password_->setText(password);  // updates the checks and the note
     setPasswordVisible(false);
-    passwordNote_->setText("New password from the generator. Save to keep it.");
+    updatePasswordNote();
     markDirty();
 }
 

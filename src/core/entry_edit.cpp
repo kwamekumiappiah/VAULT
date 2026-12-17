@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 #include "core/text_rules.h"
 #include "core/url.h"
@@ -32,6 +33,7 @@ void apply(Entry& entry, const EntryDraft& draft) {
     entry.notes = draft.notes;
     entry.category_id = draft.category_id;
     entry.tags = clean_tags(draft.tags);
+    entry.favorite = draft.favorite;
 }
 
 std::int64_t next_id(const std::vector<Entry>& entries) {
@@ -45,8 +47,8 @@ std::int64_t next_id(const std::vector<Entry>& entries) {
 }  // namespace
 
 EntryDraft draft_from(const Entry& entry) {
-    return EntryDraft{entry.title, entry.subtitle, entry.username, entry.password,
-                      entry.url,   entry.notes,    entry.category_id, entry.tags};
+    return EntryDraft{entry.title, entry.subtitle,    entry.username, entry.password, entry.url,
+                      entry.notes, entry.category_id, entry.tags,     entry.favorite};
 }
 
 std::string normalize_website(const std::string& url) {
@@ -83,6 +85,9 @@ EntryProblem validate_entry(const EntryDraft& draft) {
     }
     if (utf8_length(trim(draft.subtitle)) > kMaxSubtitleLength) {
         return EntryProblem::SubtitleTooLong;
+    }
+    if (utf8_length(draft.notes) > kMaxNotesLength) {
+        return EntryProblem::NotesTooLong;
     }
     const std::string url = normalize_website(draft.url);
     if (!url.empty() && (!is_openable_web_url(url) || !has_real_host(url))) {
@@ -141,6 +146,8 @@ bool update_entry(std::vector<Entry>& entries, std::int64_t id, const EntryDraft
     if (!same) {
         changed.updated_at = now;
         *it = std::move(changed);
+    } else {
+        it->favorite = changed.favorite;  // the star alone isn't an edit
     }
     return true;
 }
@@ -205,6 +212,36 @@ std::int64_t restore_entry(std::vector<Entry>& entries, RemovedEntry removed) {
     const std::size_t position = std::min(removed.position, entries.size());
     entries.insert(entries.begin() + static_cast<std::ptrdiff_t>(position), std::move(removed.entry));
     return restoredId;
+}
+
+std::vector<std::string> usernames_in_use(const std::vector<Entry>& entries) {
+    std::vector<std::pair<std::string, int>> found;  // first spelling, how many use it
+    std::vector<std::string> keys;                   // lower case, same order
+    for (const Entry& entry : entries) {
+        if (trim(entry.username).empty()) {
+            continue;
+        }
+        const std::string key = ascii_lower(entry.username);
+        const auto at = std::find(keys.begin(), keys.end(), key);
+        if (at == keys.end()) {
+            keys.push_back(key);
+            found.emplace_back(entry.username, 1);
+        } else {
+            ++found[static_cast<std::size_t>(at - keys.begin())].second;
+        }
+    }
+    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+        if (a.second != b.second) {
+            return a.second > b.second;  // the most used first
+        }
+        return ascii_lower(a.first) < ascii_lower(b.first);
+    });
+    std::vector<std::string> names;
+    names.reserve(found.size());
+    for (auto& [name, uses] : found) {
+        names.push_back(std::move(name));
+    }
+    return names;
 }
 
 }  // namespace vault::core

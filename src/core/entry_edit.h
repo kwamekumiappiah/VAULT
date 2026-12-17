@@ -18,6 +18,7 @@ inline constexpr std::size_t kMaxTitleLength = 64;  // characters
 inline constexpr std::size_t kMaxSubtitleLength = 45;  // the description: it must fit beside the row's buttons
 inline constexpr std::size_t kMaxTagLength = 24;    // characters
 inline constexpr std::size_t kMaxTags = 10;         // per item
+inline constexpr std::size_t kMaxNotesLength = 2000;  // characters
 
 // The fields the editor can change.
 struct EntryDraft {
@@ -29,6 +30,7 @@ struct EntryDraft {
     std::string notes;
     std::optional<std::int64_t> category_id;
     std::vector<std::string> tags;
+    bool favorite = false;  // changing only this doesn't count as an edit (see update_entry)
 };
 
 // Why a draft can't be saved (None = it can). Checked in this order.
@@ -38,6 +40,7 @@ enum class EntryProblem {
     TitleTooLong,    // more than kMaxTitleLength characters
     TitleNoLetters,  // only symbols or emoji
     SubtitleTooLong, // the description is longer than kMaxSubtitleLength characters
+    NotesTooLong,    // the notes are longer than kMaxNotesLength characters
     BadWebsite,      // not empty, and not an http(s) address with a real host (see has_real_host)
     TooManyTags,     // more than kMaxTags
 };
@@ -69,13 +72,19 @@ enum class TagProblem {
 std::int64_t add_entry(std::vector<Entry>& entries, const EntryDraft& draft, std::int64_t now);
 
 // Applies a (valid) draft to item `id`. "Updated" becomes `now` only if something actually
-// changed. Favourite, dates created and last used are kept. Returns false if no item has `id`.
+// changed; the favourite is applied but, like the list's star, doesn't count as a change.
+// Dates created and last used are kept. Returns false if no item has `id`.
 bool update_entry(std::vector<Entry>& entries, std::int64_t id, const EntryDraft& draft, std::int64_t now);
 
 // Every tag the items use now, once each (ignoring upper/lower case; the first spelling
 // found is kept), in alphabetical order. This is the "tag history" the editor suggests from:
 // it is worked out from the items, so a tag no item has any more is simply gone.
 [[nodiscard]] std::vector<std::string> tags_in_use(const std::vector<Entry>& entries);
+
+// Every username the items use, once each (ignoring upper/lower case; the first spelling found
+// is kept), the most used first and then A-Z. Empty usernames are skipped. The editor
+// suggests from it.
+[[nodiscard]] std::vector<std::string> usernames_in_use(const std::vector<Entry>& entries);
 
 // The tags from `known` worth suggesting while `typed` is being typed: those containing it
 // (ignoring case and spaces at the ends), the ones starting with it first, minus any in
