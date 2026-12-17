@@ -21,6 +21,7 @@ class QToolButton;
 namespace vault::ui {
 
 class GeneratorPopover;
+class StrengthBar;
 
 class TagInput;
 
@@ -79,7 +80,7 @@ private:
     void shake(QWidget* widget);
     void setPasswordVisible(bool visible);
     void updatePreview();         // the card at the top: monogram, title, description, category, star
-    void updatePasswordChecks();  // the four basic checks under the password
+    void updatePasswordChecks();  // the strength bar and the four basic checks under the password
     void updatePasswordNote();    // "from the generator" / "you're changing this password"
     void checkWebsite();          // once typing pauses: a tick, or a hint
     void setUrlState(const QString& state, const QString& message);  // "", "ok", "hint" or "error"
@@ -103,6 +104,8 @@ private:
     bool favorite_ = false;
     bool generated_ = false;          // the password came from the 🎲 and wasn't typed over
     std::string originalPassword_;    // Edit: the saved one, to notice a change (wiped on close)
+    StrengthBar* strengthBar_ = nullptr;   // live strength estimate of the password
+    QLabel* strengthLabel_ = nullptr;      // "Strong · ~85 bits"
     QLabel* checkIcons_[4] = {};
     QLabel* checkTexts_[4] = {};
     int checkStates_[4] = {-1, -1, -1, -1};

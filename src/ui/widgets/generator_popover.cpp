@@ -412,11 +412,18 @@ void GeneratorPopover::keyPressEvent(QKeyEvent* event) {
     }
 }
 
+void GeneratorPopover::mousePressEvent(QMouseEvent* event) {
+    // A click on an empty part of the panel stays here: without this Qt hands it on to the window
+    // behind, which would treat it as its own click.
+    event->accept();
+}
+
 bool GeneratorPopover::eventFilter(QObject* watched, QEvent* event) {
     if (event->type() == QEvent::MouseButtonPress && watched->isWidgetType()) {
         auto* widget = static_cast<QWidget*>(watched);
-        if (widget != this && !isAncestorOf(widget)) {
-            const QPoint at = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+        const QPoint at = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+        const bool insidePanel = rect().contains(mapFromGlobal(at));  // also a click passed on to the window behind
+        if (widget != this && !isAncestorOf(widget) && !insidePanel) {
             const bool onToggle = toggle_ && toggle_->rect().contains(toggle_->mapFromGlobal(at));
             dismiss();
             return onToggle;  // a click on the 🎲 that opened it only closes it (no reopening)

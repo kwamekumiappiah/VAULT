@@ -42,6 +42,7 @@ signals:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;  // keeps clicks on its empty parts to itself
 
 private:
     enum class Mode { Password, Passphrase, Pin };

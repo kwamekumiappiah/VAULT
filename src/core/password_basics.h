@@ -19,4 +19,9 @@ struct PasswordBasics {
 
 [[nodiscard]] PasswordBasics password_basics(const std::string& password);
 
+// A rough strength for a typed password, in bits: length x log2(size of the character pool its
+// kinds of character come from: 26 uppercase, 26 lowercase, 10 digits, 33 symbols). It treats every
+// character as random, so it is too kind to "Password123"; M10 adds pattern checks on top.
+[[nodiscard]] double estimated_entropy_bits(const PasswordBasics& basics);
+
 }  // namespace vault::core

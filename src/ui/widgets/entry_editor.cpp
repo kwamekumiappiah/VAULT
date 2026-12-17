@@ -30,6 +30,7 @@
 #include "core/text_rules.h"
 #include "core/url.h"
 #include "ui/icons.h"
+#include "ui/generator_support.h"
 #include "ui/widgets/generator_popover.h"
 #include "ui/motion.h"
 #include "ui/painting.h"
@@ -196,7 +197,23 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     passwordRow->addWidget(generate);
     setPasswordVisible(false);
 
-    // The four basic checks under the password (no score: that's M10).
+    // Live strength: the generator's six-segment bar, from length and kinds of character.
+    strengthBar_ = new StrengthBar(form);
+    strengthLabel_ = new QLabel(form);
+    strengthLabel_->setObjectName("generatorVerdict");
+    strengthLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    strengthLabel_->setMinimumWidth(150);
+    auto* strengthRow = new QHBoxLayout;
+    strengthRow->setContentsMargins(0, 0, 0, 0);
+    strengthRow->setSpacing(12);
+    strengthRow->addWidget(strengthBar_, 1);
+    strengthRow->addWidget(strengthLabel_);
+    const QString strengthTip = "An estimate from the length and kinds of characters. It treats every character as "
+                                "random, so it can't yet spot words or patterns like \"Password123\" (that comes in M10).";
+    strengthBar_->setToolTip(strengthTip);
+    strengthLabel_->setToolTip(strengthTip);
+
+    // The four basic checks under the strength bar.
     auto* checks = new FlowBox(form, 14);
     const char* checkNames[] = {"12+ characters", "Uppercase", "Lowercase", "Numbers & symbols"};
     for (int i = 0; i < 4; ++i) {
@@ -212,7 +229,6 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
         itemLayout->addWidget(checkTexts_[i]);
         checks->add(item);
     }
-    checks->setToolTip("Basic checks only. A full strength score for passwords you type arrives in M10.");
     passwordNote_ = new QLabel(form);
     passwordNote_->setObjectName("fieldNote");
     passwordNote_->setWordWrap(true);
@@ -258,6 +274,8 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addSpacing(kMessageHeight);
     formLayout->addWidget(makeCaption("Password", form));
     formLayout->addLayout(passwordRow);
+    formLayout->addSpacing(4);
+    formLayout->addLayout(strengthRow);
     formLayout->addSpacing(2);
     formLayout->addWidget(checks);
     formLayout->addWidget(passwordNote_);
@@ -606,6 +624,20 @@ void EntryEditor::updatePasswordChecks() {
     std::string text = password_->text().toStdString();
     const core::PasswordBasics basics = core::password_basics(text);
     core::wipe_secret(text);
+
+    // The strength bar and its label: only a level and a number, nothing of the password.
+    const double bits = core::estimated_entropy_bits(basics);
+    const core::Strength strength = core::strength_for(bits);
+    const QColor colour = strengthColor(strength);
+    strengthBar_->setLevel(basics.length == 0 ? 0 : static_cast<int>(strength) + 1, colour, !filling_);
+    if (basics.length == 0) {
+        strengthLabel_->setText("No password yet");
+        strengthLabel_->setStyleSheet(QString("color: %1;").arg(QColor(palette::kTextMuted).name()));
+    } else {
+        strengthLabel_->setText(QString("%1 · ~%2 bits").arg(strengthName(strength)).arg(static_cast<int>(bits)));
+        strengthLabel_->setStyleSheet(QString("color: %1;").arg(colour.name()));
+    }
+
     const bool met[] = {basics.length >= 12, basics.uppercase, basics.lowercase, basics.digits && basics.symbols};
     for (int i = 0; i < 4; ++i) {
         const int state = basics.length == 0 ? 0 : (met[i] ? 2 : 1);  // empty, not yet, met
