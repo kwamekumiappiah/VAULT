@@ -27,6 +27,7 @@
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QResizeEvent>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -92,12 +93,53 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (watched == widget() && event->type() == QEvent::LayoutRequest) {
             updateGeometry();  // what it holds changed size: the card follows
+            QTimer::singleShot(0, this, [this] { snapToWholeLines(); });
         }
         return QScrollArea::eventFilter(watched, event);
     }
+    void resizeEvent(QResizeEvent* event) override {
+        QScrollArea::resizeEvent(event);
+        QTimer::singleShot(0, this, [this] { snapToWholeLines(); });
+    }
 
 private:
+    // When not everything fits, the visible part ends after the last line that fits completely:
+    // a line that would show only its top half waits below (scroll to see it) instead.
+    void snapToWholeLines() {
+        QWidget* content = widget();
+        QLayout* layout = content != nullptr ? content->layout() : nullptr;
+        if (layout == nullptr) {
+            return;
+        }
+        layout->activate();
+        const int room = height();  // the whole area, before any snapping
+        std::vector<QRect> whole;  // the lines that fit completely, top to bottom
+        bool cut = false;
+        for (int i = 0; i < layout->count(); ++i) {
+            QLayoutItem* item = layout->itemAt(i);
+            if (item->spacerItem() != nullptr || item->isEmpty()) {
+                continue;
+            }
+            const QRect box = item->geometry();
+            if (box.bottom() + 1 <= room) {
+                whole.push_back(box);
+            } else if (box.top() < room) {
+                cut = true;  // this line would be cut through
+            }
+        }
+        while (cut && !whole.empty() && whole.back().height() <= 2) {
+            whole.pop_back();  // a divider with nothing under it goes too
+        }
+        const int lastBottom = whole.empty() ? 0 : whole.back().bottom() + 1;
+        const int margin = cut && lastBottom > 0 ? room - lastBottom : 0;
+        if (margin != snapMargin_) {
+            snapMargin_ = margin;
+            setViewportMargins(0, 0, 0, margin);
+        }
+    }
+
     int minimum_;
+    int snapMargin_ = 0;
 };
 
 // The part of a card that scrolls when the window is short: returns its layout. The card's
