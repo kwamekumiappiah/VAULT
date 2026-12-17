@@ -233,6 +233,25 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
             generator_ = new GeneratorPopover(window());
             connect(generator_, &GeneratorPopover::used, this, &EntryEditor::setGeneratedPassword);
             connect(generator_, &GeneratorPopover::moreRequested, this, &EntryEditor::fullGeneratorRequested);
+            generator_->recentSource = [this]() -> const std::vector<core::GenerationHistory::Item>& {
+                static const std::vector<core::GenerationHistory::Item> none;
+                return recentSource ? recentSource() : none;
+            };
+            generator_->onCopyRecent = [this](std::uint64_t id) {
+                if (copyRecent) {
+                    copyRecent(id);
+                }
+            };
+            generator_->onUseRecent = [this](std::uint64_t id) {
+                if (recentUsed) {
+                    recentUsed(id, currentTitle());
+                }
+            };
+            generator_->onUseMade = [this](const std::string& password, const QString& shape, core::Strength strength) {
+                if (madeUsed) {
+                    madeUsed(password, shape, strength, currentTitle());
+                }
+            };
         }
         if (savedRulesSource) {
             generator_->setSavedRules(savedRulesSource());
@@ -713,6 +732,12 @@ void EntryEditor::updatePreview() {
     favoriteButton_->setIcon(QIcon(starPixmap(favorite_, favorite_ ? QColor(palette::kFavorite) : QColor(palette::kTextSecondary),
                                               20, devicePixelRatioF())));
     favoriteButton_->setToolTip(favorite_ ? "Remove from Favorites" : "Add to Favorites");
+}
+
+void EntryEditor::recentChanged() {
+    if (generator_ != nullptr && generator_->isVisible()) {
+        generator_->refreshRecent();
+    }
 }
 
 QString EntryEditor::currentTitle() const {

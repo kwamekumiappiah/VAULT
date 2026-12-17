@@ -1,12 +1,14 @@
 #pragma once
 
 #include <QWidget>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 
 #include "core/entry.h"
 #include "core/entry_edit.h"
+#include "core/password_generator.h"  // GenerationHistory, Strength
 
 class QComboBox;
 class QFrame;
@@ -69,6 +71,12 @@ public:
     QString currentTitle() const;  // what the Title box holds now (for "Making a password for …")
     // Gives the 🎲 popover the saved rules from the Generator page each time it opens.
     std::function<std::vector<SavedRules>()> savedRulesSource;
+    // The 🎲's "Recent" choice and its hand-overs, wired to the Generator page (see GeneratorPopover).
+    std::function<const std::vector<core::GenerationHistory::Item>&()> recentSource;
+    std::function<void(std::uint64_t)> copyRecent;
+    std::function<void(std::uint64_t, const QString& title)> recentUsed;
+    std::function<void(const std::string&, const QString& shape, core::Strength, const QString& title)> madeUsed;
+    void recentChanged();  // Recent Generations changed: an open 🎲 showing Recent follows
 
 signals:
     void saveRequested();

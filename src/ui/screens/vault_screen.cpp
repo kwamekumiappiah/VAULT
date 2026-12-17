@@ -493,6 +493,20 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(editor_, &EntryEditor::cancelRequested, this, &VaultScreen::cancelEditor);
     connect(editor_, &EntryEditor::fullGeneratorRequested, this, &VaultScreen::openGeneratorForEditor);
     editor_->savedRulesSource = [this] { return generator_->savedRules(); };
+    editor_->recentSource = [this]() -> const std::vector<core::GenerationHistory::Item>& {
+        return generator_->recentItems();
+    };
+    editor_->copyRecent = [this](std::uint64_t id) { generator_->copyFromHistory(id); };
+    editor_->recentUsed = [this](std::uint64_t id, const QString& title) {
+        generator_->handOverFromHistory(id, title);
+        handOver_ = true;  // Recent Generations hears whether it gets saved
+    };
+    editor_->madeUsed = [this](const std::string& password, const QString& shape, core::Strength strength,
+                               const QString& title) {
+        generator_->handOverMade(password, shape, strength, title);
+        handOver_ = true;
+    };
+    connect(generator_, &GeneratorPage::historyChanged, editor_, &EntryEditor::recentChanged);
     // Double-click a row (not its star or "...") to edit it.
     connect(list_, &QListView::doubleClicked, this, [this](const QModelIndex& index) {
         const QPoint at = list_->viewport()->mapFromGlobal(QCursor::pos());

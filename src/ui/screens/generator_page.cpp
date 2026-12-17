@@ -2002,6 +2002,54 @@ QString GeneratorPage::actionOfCurrent() const {
     return {};
 }
 
+const std::vector<core::GenerationHistory::Item>& GeneratorPage::recentItems() {
+    history_.expire(QDateTime::currentSecsSinceEpoch());
+    return history_.items();
+}
+
+void GeneratorPage::copyFromHistory(std::uint64_t id) {
+    for (const auto& entry : history_.items()) {
+        if (entry.id == id) {
+            copiedCount_ = std::min(copiedCount_ + 1, kMaxSessionCount + 1);  // stops just past the cap
+            updateSummary();
+            emit copyRequested(QString::fromStdString(entry.password));
+        }
+    }
+}
+
+namespace {
+QString inCredential(const QString& title) {
+    return title.isEmpty() ? QString("In a new credential, not saved yet")
+                           : QString::fromUtf8("In \u201c%1\u201d, not saved yet").arg(title);
+}
+}  // namespace
+
+void GeneratorPage::handOverFromHistory(std::uint64_t id, const QString& title) {
+    // An earlier hand-over that wasn't saved goes back to what it said before.
+    if (handOverId_ != 0 && handOverId_ != id) {
+        history_.set_action(handOverId_, (handOverBefore_.isEmpty() ? QString("Not saved") : handOverBefore_).toStdString());
+    }
+    handOverBefore_.clear();
+    for (const auto& entry : history_.items()) {
+        if (entry.id == id) {
+            handOverBefore_ = QString::fromStdString(entry.action);
+        }
+    }
+    handOverId_ = history_.set_action(id, inCredential(title).toStdString()) ? id : 0;
+    refreshHistory();
+}
+
+void GeneratorPage::handOverMade(const std::string& password, const QString& shape, core::Strength strength,
+                                 const QString& title) {
+    if (handOverId_ != 0) {
+        history_.set_action(handOverId_, (handOverBefore_.isEmpty() ? QString("Not saved") : handOverBefore_).toStdString());
+    }
+    handOverBefore_.clear();
+    handOverId_ = history_.add(password, QDateTime::currentSecsSinceEpoch(), inCredential(title).toStdString(),
+                               shape.toStdString(), strength);
+    refreshHistory();
+}
+
 void GeneratorPage::refreshHistory() {
     // The rows are rebuilt: if one of their buttons (e.g. the eye just clicked) has the focus,
     // keep the focus on this page instead of letting Qt hand it to some other control.
@@ -2143,6 +2191,7 @@ void GeneratorPage::refreshHistory() {
     if (!revealedFound) {
         revealedId_ = 0;  // it expired or was cleared
     }
+    emit historyChanged();
     historyEmpty_->setVisible(items.empty());
     historyScroll_->setVisible(!items.empty());
     clearHistory_->setEnabled(!items.empty());
