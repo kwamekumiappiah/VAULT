@@ -20,6 +20,7 @@ class QVariantAnimation;
 namespace vault::ui {
 
 class CountdownBar;
+class DetailWelcome;
 
 // The selected entry, like docs/design/reference/vault-main.png:
 // - a header card: monogram, title (cut with "…" and a tooltip if too long), description and
@@ -42,6 +43,7 @@ public:
     void clear();  // empties every field, hides a revealed password, shows "select an item"
 
     std::int64_t shownId() const { return shownId_; }  // 0 = none
+    DetailWelcome* welcome() const { return welcome_; }  // shown while no item is chosen
 
     void revealPassword(const QString& password);  // shows it for 30 s, then hides it again
     void hidePassword();
@@ -69,7 +71,7 @@ private:
 
     std::int64_t shownId_ = 0;
     QStackedWidget* stack_ = nullptr;   // "select an item" or the entry
-    QLabel* emptyLabel_ = nullptr;
+    DetailWelcome* welcome_ = nullptr;
     QWidget* content_ = nullptr;
 
     // Header

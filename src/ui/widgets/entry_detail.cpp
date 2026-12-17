@@ -25,6 +25,7 @@
 #include "ui/painting.h"
 #include "ui/palette.h"
 #include "ui/widgets/countdown_bar.h"
+#include "ui/widgets/detail_welcome.h"
 
 namespace vault::ui {
 
@@ -119,9 +120,7 @@ QPixmap starIcon(bool filled, qreal scale, qreal ratio) {
 EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     stack_ = new QStackedWidget(this);
 
-    emptyLabel_ = new QLabel("Select an item to see its details.", stack_);
-    emptyLabel_->setObjectName("hint");
-    emptyLabel_->setAlignment(Qt::AlignCenter);
+    welcome_ = new DetailWelcome(stack_);
 
     content_ = new QWidget(stack_);
 
@@ -356,7 +355,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     contentLayout->addWidget(pages_, 1);
     contentLayout->addWidget(footer);
 
-    stack_->addWidget(emptyLabel_);
+    stack_->addWidget(welcome_);
     stack_->addWidget(content_);
 
     auto* outer = new QVBoxLayout(this);
@@ -572,7 +571,7 @@ void EntryDetail::clear() {
     notes_->clear();
     footer_->clear();
     setFavorite(false, false);
-    stack_->setCurrentWidget(emptyLabel_);
+    stack_->setCurrentWidget(welcome_);
 }
 
 void EntryDetail::flashCopied(QToolButton* button) {

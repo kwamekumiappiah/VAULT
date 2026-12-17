@@ -269,6 +269,30 @@ QToolButton#addTag           { background: transparent; border: 1px dashed @bord
                                padding: 2px 10px; color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
 QToolButton#addTag:hover     { border-color: @color-sky; background-color: @glass-hover; }
 
+/* Detail card with nothing chosen: the welcome panel */
+QLabel#welcomeTitle          { color: @text-primary; font-size: @size-card; font-weight: @weight-card; }
+QLabel#welcomeText           { color: @text-secondary; font-size: @size-body; font-weight: @weight-secondary; }
+QFrame#statTile              { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
+QFrame#statTile QLabel       { background: transparent; }
+QLabel#statNumber            { color: @text-primary; font-size: @size-section; font-weight: @weight-section; }
+QLabel#statCaption           { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QFrame#welcomeSection        { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
+QFrame#welcomeSection QLabel { background: transparent; }
+QLabel#welcomeSectionTitle   { color: @text-secondary; font-size: @size-label; font-weight: @weight-label; }
+QLabel#welcomeEmpty          { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QPushButton#welcomeRow, QPushButton#attentionRow {
+                               background: transparent; border: none; border-radius: 8px; padding: 0; text-align: left; }
+QPushButton#welcomeRow:hover, QPushButton#attentionRow:hover { background-color: @bg-elevated; }
+QPushButton#welcomeRow:pressed, QPushButton#attentionRow:pressed { background-color: @bg-card; }
+QPushButton#welcomeRow:focus, QPushButton#attentionRow:focus { outline: none; }
+QLabel#welcomeRowTitle       { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#welcomeRowDetail      { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#attentionText         { color: @text-primary; font-size: @size-secondary; font-weight: @weight-body; }
+QPushButton#attentionRow[fine="true"] QLabel#attentionText { color: @text-muted; }
+QPushButton#welcomeTag       { background-color: @bg-elevated; color: @color-sky; border: 1px solid @border-default;
+                               border-radius: 13px; padding: 0 12px; font-size: @size-label; font-weight: @weight-label; }
+QPushButton#welcomeTag:hover { background-color: @bg-card; border-color: @color-sky; }
+
 /* Entry editor (M8): the form shown in the detail card while adding or editing an item */
 QLabel#editorCaption         { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
 QLineEdit#passwordEdit       { font-family: @font-mono; }

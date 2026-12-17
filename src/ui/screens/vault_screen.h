@@ -143,6 +143,10 @@ private:
     // Makes sure the entry is in the list (switching to All Items if the view hides it), selects
     // it and, if `inserted`, lets it fade in with a blue glow while the rows below slide down.
     void showSavedEntry(std::int64_t id, bool inserted);
+    void updateWelcome();  // the panel shown while no item is chosen
+    // Shows everything (All Items, no search) narrowed down only by these: used by the welcome
+    // panel's tags and "Needs attention" rows.
+    void showOnly(std::vector<std::string> tags, bool withoutPassword, bool withoutWebsite, bool withoutCategory);
 
     // Copy / reveal / open for the entry with this id; each one counts as "using" it.
     void copyField(std::int64_t id, const char* field);
@@ -212,6 +216,8 @@ private:
     core::EntryFilter sidebarFilter_;   // from the sidebar (category, Favorites, Uncategorized) and search
     std::vector<std::string> tagFilter_;  // from the filter menu: any of these tags
     bool withoutCategory_ = false;        // from the filter menu
+    bool withoutPassword_ = false;        // from the filter menu or "Needs attention"
+    bool withoutWebsite_ = false;         // from the filter menu or "Needs attention"
     core::ListTab tab_ = core::ListTab::All;
     core::SortOrder sort_ = core::SortOrder::Custom;  // "My order"
 };

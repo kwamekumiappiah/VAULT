@@ -78,5 +78,23 @@ int main() {
     CHECK(!matches(tagged, byTag));
     CHECK(!matches(make_entry(), byTag));  // no tags at all
 
+    // Without a password / without a website.
+    EntryFilter missing;
+    missing.without_password = true;
+    CHECK(!matches(make_entry(), missing));
+    Entry noPassword = make_entry();
+    noPassword.password.clear();
+    CHECK(matches(noPassword, missing));
+    missing.without_password = false;
+    missing.without_website = true;
+    CHECK(!matches(make_entry(), missing));
+    Entry noWebsite = make_entry();
+    noWebsite.url.clear();
+    CHECK(matches(noWebsite, missing));
+    missing.without_password = true;  // both: only an entry missing both
+    CHECK(!matches(noWebsite, missing));
+    noWebsite.password.clear();
+    CHECK(matches(noWebsite, missing));
+
     return vault::test::result();
 }

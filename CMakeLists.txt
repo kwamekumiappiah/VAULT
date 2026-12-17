@@ -103,6 +103,8 @@ add_executable(vault
   src/ui/entry_list_model.cpp
   src/ui/widgets/entry_detail.h
   src/ui/widgets/entry_detail.cpp
+  src/ui/widgets/detail_welcome.h
+  src/ui/widgets/detail_welcome.cpp
   src/ui/widgets/entry_editor.h
   src/ui/widgets/entry_editor.cpp
   src/ui/widgets/tag_input.h

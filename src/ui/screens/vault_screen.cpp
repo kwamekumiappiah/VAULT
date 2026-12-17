@@ -57,6 +57,7 @@
 #include "ui/palette.h"
 #include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
+#include "ui/widgets/detail_welcome.h"
 #include "ui/widgets/entry_editor.h"
 #include "ui/widgets/entry_row_delegate.h"
 #include "ui/widgets/overlay_scroll_bar.h"
@@ -420,6 +421,24 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(detail_, &EntryDetail::favoriteToggleRequested, this, [this] { toggleFavorite(detail_->shownId()); });
     connect(detail_, &EntryDetail::editRequested, this, [this] { editEntry(detail_->shownId()); });
     connect(detail_, &EntryDetail::addTagRequested, this, [this] { editEntry(detail_->shownId(), true); });
+    connect(detail_->welcome(), &DetailWelcome::newItemRequested, this, &VaultScreen::startNewItem);
+    connect(detail_->welcome(), &DetailWelcome::searchRequested, this, [this] {
+        search_->setFocus();
+        search_->selectAll();
+    });
+    connect(detail_->welcome(), &DetailWelcome::refreshWanted, this, &VaultScreen::updateWelcome);
+    connect(detail_->welcome(), &DetailWelcome::itemRequested, this, [this](qint64 id) {
+        if (vault_ != nullptr) {
+            showSavedEntry(id, false);  // shows everything first if the list hides it
+        }
+    });
+    connect(detail_->welcome(), &DetailWelcome::tagRequested, this, [this](const QString& tag) {
+        showOnly({tag.toStdString()}, false, false, false);
+    });
+    connect(detail_->welcome(), &DetailWelcome::attentionRequested, this, [this](Attention what) {
+        showOnly({}, what == Attention::WithoutPassword, what == Attention::WithoutWebsite,
+                 what == Attention::Uncategorized);
+    });
     connect(editor_, &EntryEditor::saveRequested, this, &VaultScreen::saveEditor);
     connect(editor_, &EntryEditor::cancelRequested, this, &VaultScreen::cancelEditor);
     // Double-click a row (not its star or "...") to edit it.
@@ -456,6 +475,8 @@ void VaultScreen::loadVault(core::VaultData* vault) {
     sidebarFilter_ = core::EntryFilter{};
     tagFilter_.clear();
     withoutCategory_ = false;
+    withoutPassword_ = false;
+    withoutWebsite_ = false;
     refreshVault();
 }
 
@@ -468,12 +489,15 @@ void VaultScreen::clearSensitiveData() {
     detailStack_->setCurrentWidget(detail_);
     model_->clear();
     detail_->clear();
+    detail_->welcome()->clear();  // no numbers left behind
     search_->clear();
     sidebar_->clear();
     vault_ = nullptr;
     sidebarFilter_ = core::EntryFilter{};
     tagFilter_.clear();
     withoutCategory_ = false;
+    withoutPassword_ = false;
+    withoutWebsite_ = false;
     emptyLabel_->clear();
     footer_->clear();
     for (const ListTabParts& parts : listTabParts_) {
@@ -649,6 +673,8 @@ core::EntryFilter VaultScreen::currentFilter() const {
     core::EntryFilter filter = sidebarFilter_;
     filter.tags = tagFilter_;
     filter.uncategorized_only = filter.uncategorized_only || withoutCategory_;
+    filter.without_password = withoutPassword_;
+    filter.without_website = withoutWebsite_;
     return filter;
 }
 
@@ -667,6 +693,7 @@ void VaultScreen::applyFilter(bool fade) {
 }
 
 void VaultScreen::updateListChrome() {
+    updateWelcome();  // the welcome panel's numbers follow every change
     const std::size_t total = vault_ != nullptr ? vault_->entries.size() : 0;
     const core::TabCounts counts =
         vault_ != nullptr ? core::count_tabs(vault_->entries, currentFilter()) : core::TabCounts{};
@@ -678,7 +705,7 @@ void VaultScreen::updateListChrome() {
     }
     fitListTabs();
 
-    const bool filtering = !tagFilter_.empty() || withoutCategory_;
+    const bool filtering = !tagFilter_.empty() || withoutCategory_ || withoutPassword_ || withoutWebsite_;
     filterButton_->setProperty("active", filtering);
 
     filterButton_->style()->unpolish(filterButton_);
@@ -736,12 +763,28 @@ void VaultScreen::rebuildFilterMenu() {
         withoutCategory_ = on;
         applyFilter();
     });
+    QAction* noPassword = filterMenu_->addAction("Only items without a password");
+    noPassword->setCheckable(true);
+    noPassword->setChecked(withoutPassword_);
+    connect(noPassword, &QAction::toggled, this, [this](bool on) {
+        withoutPassword_ = on;
+        applyFilter();
+    });
+    QAction* noWebsite = filterMenu_->addAction("Only items without a website");
+    noWebsite->setCheckable(true);
+    noWebsite->setChecked(withoutWebsite_);
+    connect(noWebsite, &QAction::toggled, this, [this](bool on) {
+        withoutWebsite_ = on;
+        applyFilter();
+    });
     filterMenu_->addSeparator();
     QAction* clearAll = filterMenu_->addAction("Clear filters");
-    clearAll->setEnabled(!tagFilter_.empty() || withoutCategory_);
+    clearAll->setEnabled(!tagFilter_.empty() || withoutCategory_ || withoutPassword_ || withoutWebsite_);
     connect(clearAll, &QAction::triggered, this, [this] {
         tagFilter_.clear();
         withoutCategory_ = false;
+        withoutPassword_ = false;
+        withoutWebsite_ = false;
         applyFilter();
     });
 }
@@ -1352,6 +1395,8 @@ void VaultScreen::showSavedEntry(std::int64_t id, bool inserted) {
         search_->clear();
         tagFilter_.clear();
         withoutCategory_ = false;
+        withoutPassword_ = false;
+        withoutWebsite_ = false;
         rebuildFilterMenu();
         if (tab_ != core::ListTab::All) {
             listTabs_->button(0)->click();
@@ -1471,6 +1516,66 @@ QString VaultScreen::categoryName(std::optional<std::int64_t> id) const {
 QString VaultScreen::categoryIcon(std::optional<std::int64_t> id) const {
     const core::Category* category = id ? findCategory(*id) : nullptr;
     return category != nullptr ? QString::fromStdString(category->icon) : QString();
+}
+
+void VaultScreen::updateWelcome() {
+    if (vault_ == nullptr) {
+        detail_->welcome()->clear();
+        return;
+    }
+    const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+    const core::VaultCounts counts = core::count_entries(vault_->entries);
+    const core::VaultOverview overview = core::overview(vault_->entries);
+    const auto entryById = [this](std::int64_t id) -> const core::Entry* {
+        for (const core::Entry& entry : vault_->entries) {
+            if (entry.id == id) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    };
+    WelcomeData data;
+    data.items = counts.all;
+    data.favorites = counts.favorites;
+    data.categories = vault_->categories.size();
+    for (const std::int64_t id : overview.recently_used) {
+        if (const core::Entry* entry = entryById(id)) {
+            data.recentlyUsed.push_back({id, QString::fromStdString(entry->title),
+                                         "Used " + QString::fromStdString(core::time_ago(entry->last_used_at, now))});
+        }
+    }
+    for (const std::int64_t id : overview.recently_changed) {
+        if (const core::Entry* entry = entryById(id)) {
+            const QString verb = entry->created_at == entry->updated_at ? "Added " : "Edited ";
+            data.recentlyChanged.push_back({id, QString::fromStdString(entry->title),
+                                            verb + QString::fromStdString(core::time_ago(entry->updated_at, now))});
+        }
+    }
+    for (const core::TagCount& tag : overview.top_tags) {
+        data.topTags.push_back({QString::fromStdString(tag.tag), tag.count});
+    }
+    data.withoutPassword = overview.without_password;
+    data.withoutWebsite = overview.without_website;
+    data.uncategorized = overview.uncategorized;
+    detail_->welcome()->setData(data);
+}
+
+void VaultScreen::showOnly(std::vector<std::string> tags, bool withoutPassword, bool withoutWebsite,
+                           bool withoutCategory) {
+    if (vault_ == nullptr) {
+        return;
+    }
+    search_->clear();
+    tagFilter_ = std::move(tags);
+    withoutCategory_ = withoutCategory;
+    withoutPassword_ = withoutPassword;
+    withoutWebsite_ = withoutWebsite;
+    rebuildFilterMenu();
+    if (tab_ != core::ListTab::All) {
+        listTabs_->button(0)->click();
+    }
+    sidebar_->selectAllItems();
+    applyFilter();
 }
 
 }  // namespace vault::ui

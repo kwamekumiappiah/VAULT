@@ -26,6 +26,12 @@ bool matches(const Entry& entry, const EntryFilter& filter) {
     if (filter.uncategorized_only && entry.category_id) {
         return false;
     }
+    if (filter.without_password && !entry.password.empty()) {
+        return false;
+    }
+    if (filter.without_website && !entry.url.empty()) {
+        return false;
+    }
     if (filter.category_id && entry.category_id != filter.category_id) {
         return false;
     }
