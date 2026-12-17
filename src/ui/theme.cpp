@@ -66,6 +66,8 @@ QPushButton#navItem:disabled { background: transparent; }
 QPushButton#navItem:focus:!checked, QPushButton#navHeader:focus { border: 1px solid @border-default; }
 QPushButton#navPage          { background-color: @color-primary; border: none; border-radius: 12px; padding: 0; }
 QPushButton#navPage:hover    { background-color: @color-blue; }
+QPushButton#navPage[current="false"]       { background-color: transparent; }
+QPushButton#navPage[current="false"]:hover { background-color: @glass-hover; }
 QWidget#dropLine             { background-color: @color-primary; border-radius: 1px; }  /* where a dragged category lands */
 QLabel#navText               { color: @text-primary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#navText[active="true"] { color: @text-primary; }
@@ -110,6 +112,8 @@ QMenu::icon            { padding-left: 6px; }
 QDialog#vaultDialog    { background-color: @bg-panel; }
 QLabel#dialogTitle     { font-size: @size-card; font-weight: @weight-card; }
 QLabel#fieldError      { color: @danger; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#fieldNote       { color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#fieldNote[warning="true"] { color: @warning; }
 /* Delete category (C3): two choice cards, a red warning with a typed check, a draining bar */
 QFrame#choiceCard      { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 12px; }
 QFrame#choiceCard:hover { border-color: @border-default; }
@@ -351,6 +355,55 @@ QLabel#dropTick[round="true"] { border-radius: 9px; }
 QLabel#dropText              { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QLabel#dropCount             { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#dropEmpty             { color: @text-muted; font-size: @size-body; }
+/* Password Generator page (generator_page.cpp) */
+QFrame#generatorCard QLabel  { background: transparent; }
+QFrame#generatorCard QLabel#keycap { background-color: @bg-elevated; }  /* key caps keep their face */
+QLabel#generatorLabel        { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#generatorCaption      { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#generatorStepValue    { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 8px;
+                               color: @text-primary; font-size: @size-body; font-weight: @weight-label; }
+QToolButton#generatorStepButton { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 8px; }
+QToolButton#generatorStepButton:hover { background-color: @bg-card; border-color: @color-sky; }
+QToolButton#generatorStepButton:disabled { background-color: @bg-secondary; }
+QSlider#generatorSlider       { min-height: 26px; }  /* the 22 px handle fits without being cut */
+QSlider#generatorSlider::groove:horizontal { height: 8px; border-radius: 4px; background: @bg-elevated; }
+QSlider#generatorSlider::sub-page:horizontal { border-radius: 4px; background: @color-primary; }
+QSlider#generatorSlider::handle:horizontal { width: 22px; height: 22px; margin: -7px 0; border-radius: 11px;
+                               background: @text-primary; border: 3px solid @color-primary; }
+QFrame#generatedField        { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 12px; }
+QLabel#generatedPassword     { font-family: @font-mono; font-size: @size-section; color: @text-primary; }
+QToolButton#generatorFieldButton { background: transparent; border: none; border-radius: 8px; }
+QToolButton#generatorFieldButton:hover { background-color: @bg-elevated; }
+QLabel#generatorVerdict      { font-size: @size-body; font-weight: @weight-label; }
+QLabel#generatorRule         { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QPushButton[large="true"]    { font-size: @size-body; border-radius: 10px; padding: 0 18px; }
+QPushButton[large="true"] QLabel#buttonText { font-size: @size-body; color: @text-primary; background: transparent; }
+QPushButton#presetTile       { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 12px; padding: 0; }
+QPushButton#presetTile:hover { background-color: @bg-elevated; }
+QPushButton#presetTile:checked { background-color: @bg-elevated; border: 2px solid @color-cyan; }
+QLabel#presetName            { color: @text-primary; font-size: @size-body; font-weight: @weight-label; }
+QLabel#presetLine            { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#analysisName          { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#analysisValue         { color: @warning; font-size: @size-body; font-weight: @weight-label; }
+QLabel#analysisValue[good="true"] { color: @success; }
+QFrame#historyRow            { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
+QLabel#historyPassword       { font-family: @font-mono; font-size: @size-body; color: @text-primary; }
+QPushButton#clearHistory     { background: transparent; border: none; padding: 6px 4px; color: @text-primary;
+                               font-size: @size-body; text-align: left; }
+QPushButton#clearHistory:hover { color: @color-sky; }
+QPushButton#clearHistory:disabled { color: @text-disabled; }
+QLineEdit#generatorSymbols   { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 8px;
+                               padding: 6px 10px; font-family: @font-mono; color: @text-primary; }
+QLineEdit#generatorSymbols:focus { border-color: @color-cyan; }
+QLineEdit#generatorSymbols:disabled { color: @text-disabled; }
+QLineEdit#generatorStepEdit  { background-color: @bg-elevated; border: 1px solid @border-default; border-radius: 8px;
+                               color: @text-primary; padding: 0; }
+QLineEdit#generatorStepEdit:focus { border-color: @color-cyan; }
+QLineEdit#generatorStepEdit:disabled { color: @text-disabled; background-color: @bg-secondary; }
+QLabel#shapePreview          { font-family: @font-mono; font-size: @size-secondary; color: @color-sky;
+                               background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 8px;
+                               padding: 8px 10px; }
+QLabel#popoverPassword       { font-family: @font-mono; font-size: @size-body; color: @text-primary; }
 /* Search options (the sliders button in the list's search box), drawn like the command palette. */
 QFrame#searchOptions         { background-color: @bg-panel; border: 1px solid @border-default; border-radius: 14px; }
 QFrame#searchOptions QLabel  { background: transparent; }

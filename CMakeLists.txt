@@ -51,6 +51,8 @@ add_library(vault_core STATIC
   src/core/entry_list.cpp
   src/core/search.h
   src/core/search.cpp
+  src/core/password_generator.h
+  src/core/password_generator.cpp
   src/core/text_rules.h
   src/core/text_rules.cpp
   src/core/entry_edit.h
@@ -139,6 +141,14 @@ add_executable(vault
   src/ui/screens/unlock_screen.cpp
   src/ui/screens/vault_screen.h
   src/ui/screens/vault_screen.cpp
+  src/ui/screens/generator_page.h
+  src/ui/screens/generator_page.cpp
+  src/ui/dialogs/item_picker.h
+  src/ui/dialogs/item_picker.cpp
+  src/ui/generator_support.h
+  src/ui/generator_support.cpp
+  src/ui/widgets/generator_popover.h
+  src/ui/widgets/generator_popover.cpp
 )
 target_include_directories(vault PRIVATE src)
 target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})

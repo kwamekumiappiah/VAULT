@@ -81,7 +81,7 @@ VAULT's panels are see-through glass over a lit background, as in the reference.
   - a thin inner edge, `glass-thickness`, so the glass looks thick.
 - **Inside a panel**: rows, field cards and the header use `glass-inner`; search boxes (the top one, over the banner, is
   the more solid `glass-solid`), the list's sort and filter buttons and the action bar `glass-raised` with a `glass-line` outline; hover `glass-hover`.
-- **Chosen pill** (the list's All Items / Favorites / Recent tab): blue-tinted glass,
+- **Chosen pill** (the list's All Credentials / Favorites / Recent tab): blue-tinted glass,
   `glass-accent-top` to `glass-accent-bottom`, with a `glass-accent-line` outline and a soft blue halo.
 - **Pictures of see-through things** (drag ghosts, sliding rows, cross-fades) need a solid backing or
   an on-screen snapshot, never `grab()`'s default light background.

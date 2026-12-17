@@ -1,0 +1,431 @@
+#include "ui/widgets/generator_popover.h"
+
+#include <QAbstractButton>
+#include <QApplication>
+#include <QButtonGroup>
+#include <QGraphicsOpacityEffect>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QRandomGenerator>
+#include <QSlider>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QVariantAnimation>
+#include <algorithm>
+#include <cmath>
+
+#include "ui/generator_support.h"
+#include "ui/icons.h"
+#include "ui/motion.h"
+#include "ui/palette.h"
+
+namespace vault::ui {
+
+namespace {
+
+constexpr int kWidth = 380;
+constexpr int kDrop = 8;  // px: it drops this far into place while fading in
+constexpr int kGap = 6;   // px between the field and the popover
+
+}  // namespace
+
+GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
+    setObjectName("filterDropdown");  // the same panel look as the filter dropdowns
+    setFocusPolicy(Qt::StrongFocus);
+    setFixedWidth(kWidth);
+    hide();
+
+    auto* heading = new QLabel("GENERATE A PASSWORD", this);
+    heading->setObjectName("dropHeading");
+
+    // Strong | Memorable | PIN
+    modes_ = new QButtonGroup(this);
+    auto* modeRow = new QHBoxLayout;
+    modeRow->setSpacing(8);
+    for (const auto& [name, mode] : {std::pair{"Strong", Mode::Password}, std::pair{"Memorable", Mode::Passphrase},
+                                     std::pair{"PIN", Mode::Pin}}) {
+        auto* pill = new QPushButton(name, this);
+        pill->setObjectName("optionPill");
+        pill->setCheckable(true);
+        pill->setFixedHeight(28);
+        pill->setCursor(Qt::PointingHandCursor);
+        pill->setFocusPolicy(Qt::NoFocus);
+        modes_->addButton(pill, static_cast<int>(mode));
+        modeRow->addWidget(pill);
+    }
+    modeRow->addStretch();
+    connect(modes_, &QButtonGroup::idClicked, this, [this](int id) { chooseMode(static_cast<Mode>(id)); });
+
+    // Length
+    lengthName_ = new QLabel(this);
+    lengthName_->setObjectName("generatorRule");
+    lengthBox_ = new NumberBox(this);
+    lengthBox_->setFixedSize(40, 28);
+    lengthBox_->onValue = [this](int value) { setLength(value); };
+    lengthValue_ = new QLabel(this);
+    lengthValue_->setObjectName("generatorRule");
+    auto* lengthRow = new QHBoxLayout;
+    lengthRow->setSpacing(8);
+    lengthRow->addWidget(lengthName_);
+    lengthRow->addStretch();
+    lengthRow->addWidget(lengthBox_);
+    lengthRow->addWidget(lengthValue_);
+    slider_ = new QSlider(Qt::Horizontal, this);
+    slider_->setObjectName("generatorSlider");
+    slider_->setCursor(Qt::PointingHandCursor);
+    slider_->setFocusPolicy(Qt::NoFocus);
+    connect(slider_, &QSlider::valueChanged, this, [this](int value) {
+        if (!syncing_) {
+            setLength(value);
+        }
+    });
+
+    // The kinds of characters (Strong only). The last one on can't be switched off.
+    kinds_ = new QWidget(this);
+    kindButtons_ = new QButtonGroup(this);
+    kindButtons_->setExclusive(false);
+    auto* kindRow = new QHBoxLayout(kinds_);
+    kindRow->setContentsMargins(0, 0, 0, 0);
+    kindRow->setSpacing(8);
+    const char* kindNames[] = {"A–Z", "a–z", "0–9", "!@#"};
+    for (int i = 0; i < 4; ++i) {
+        auto* pill = new QPushButton(QString::fromUtf8(kindNames[i]), kinds_);
+        pill->setObjectName("optionPill");
+        pill->setCheckable(true);
+        pill->setFixedHeight(28);
+        pill->setCursor(Qt::PointingHandCursor);
+        pill->setFocusPolicy(Qt::NoFocus);
+        kindButtons_->addButton(pill, i);
+        kindRow->addWidget(pill);
+    }
+    kindRow->addStretch();
+    connect(kindButtons_, &QButtonGroup::idToggled, this, [this](int id, bool on) {
+        if (syncing_) {
+            return;
+        }
+        bool* kinds[] = {&options_.uppercase, &options_.lowercase, &options_.digits, &options_.symbols};
+        *kinds[id] = on;
+        syncControls();
+        optionsTouched();
+    });
+
+    // The password with ⟳, then its strength
+    auto* field = new QFrame(this);
+    field->setObjectName("generatedField");
+    password_ = new QLabel(field);
+    password_->setObjectName("popoverPassword");
+    password_->setTextFormat(Qt::RichText);
+    password_->setWordWrap(true);
+    password_->setMinimumHeight(40);
+    auto* again = new QToolButton(field);
+    again->setObjectName("generatorFieldButton");
+    again->setIcon(icon("refresh-cw", QColor(palette::kTextSecondary), 18));
+    again->setIconSize(QSize(18, 18));
+    again->setFixedSize(34, 34);
+    again->setToolTip("Generate another");
+    again->setCursor(Qt::PointingHandCursor);
+    again->setFocusPolicy(Qt::NoFocus);
+    connect(again, &QToolButton::clicked, this, [this] { generate(); });
+    auto* fieldLayout = new QHBoxLayout(field);
+    fieldLayout->setContentsMargins(14, 6, 6, 6);
+    fieldLayout->addWidget(password_, 1);
+    fieldLayout->addWidget(again, 0, Qt::AlignVCenter);
+
+    staleNote_ = new QLabel(this);
+    staleNote_->setObjectName("fieldNote");
+    staleNote_->setWordWrap(true);
+    staleNote_->hide();
+
+    bar_ = new StrengthBar(this);
+    bar_->setFixedHeight(8);
+    verdict_ = new QLabel(this);
+    verdict_->setObjectName("generatorRule");
+    auto* strengthRow = new QHBoxLayout;
+    strengthRow->setSpacing(10);
+    strengthRow->addWidget(bar_, 1);
+    strengthRow->addWidget(verdict_);
+
+    // Cancel | Use password
+    auto* cancel = new QPushButton("Cancel", this);
+    cancel->setAutoDefault(false);
+    cancel->setCursor(Qt::PointingHandCursor);
+    connect(cancel, &QPushButton::clicked, this, &GeneratorPopover::dismiss);
+    useButton_ = new QPushButton("Use password", this);
+    useButton_->setObjectName("primaryButton");
+    useButton_->setCursor(Qt::PointingHandCursor);
+    connect(useButton_, &QPushButton::clicked, this, [this] {
+        if (current_.empty()) {
+            return;
+        }
+        const QString password = QString::fromStdString(current_);
+        dismiss();
+        emit used(password);
+    });
+    auto* buttons = new QHBoxLayout;
+    buttons->addStretch();
+    buttons->addWidget(cancel);
+    buttons->addWidget(useButton_);
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(10);
+    layout->addWidget(heading);
+    layout->addLayout(modeRow);
+    layout->addSpacing(2);
+    layout->addLayout(lengthRow);
+    layout->addWidget(slider_);
+    layout->addWidget(kinds_);
+    layout->addWidget(field);
+    layout->addWidget(staleNote_);
+    layout->addLayout(strengthRow);
+    layout->addSpacing(2);
+    layout->addLayout(buttons);
+
+    // Fades in while dropping into place (kFast), like the filter dropdowns.
+    auto* fade = new QGraphicsOpacityEffect(this);
+    fade->setOpacity(1.0);
+    setGraphicsEffect(fade);
+    opening_ = new QVariantAnimation(this);
+    opening_->setDuration(motion::kFast);
+    opening_->setEasingCurve(motion::easing());
+    opening_->setStartValue(0.0);
+    opening_->setEndValue(1.0);
+    connect(opening_, &QVariantAnimation::valueChanged, this, [this, fade](const QVariant& value) {
+        const qreal t = value.toReal();
+        fade->setOpacity(t);
+        move(x(), targetY_ - static_cast<int>(kDrop * (1.0 - t)));
+    });
+
+    // A new password scrambles into place (kShowpiece), as on the Generator page. The random
+    // characters are decoration only, never the password.
+    scramble_ = new QVariantAnimation(this);
+    scramble_->setDuration(motion::kShowpiece);
+    scramble_->setStartValue(0.0);
+    scramble_->setEndValue(1.0);
+    connect(scramble_, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        if (current_.empty()) {
+            return;
+        }
+        const QString real = QString::fromStdString(current_);
+        const int settled = static_cast<int>(std::floor(value.toReal() * real.size()));
+        static const QString noise = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789#$%&*@!";
+        QString shown = real.left(settled);
+        for (int i = settled; i < real.size(); ++i) {
+            const QChar c = real[i];
+            shown += c.isSpace() || c == '-' ? c : noise[QRandomGenerator::global()->bounded(noise.size())];
+        }
+        password_->setText(colouredHtml(shown, mode_ != Mode::Passphrase));
+    });
+    connect(scramble_, &QVariantAnimation::finished, this, &GeneratorPopover::showPassword);
+
+    chooseMode(Mode::Password);
+}
+
+GeneratorPopover::~GeneratorPopover() {
+    wipe();
+}
+
+void GeneratorPopover::open(QWidget* anchor, QWidget* toggle) {
+    anchor_ = anchor;
+    toggle_ = toggle;
+    raise();
+    show();
+    place();
+    qApp->installEventFilter(this);  // a click anywhere else closes it
+    setFocus();
+    generate();
+
+    auto* fade = static_cast<QGraphicsOpacityEffect*>(graphicsEffect());
+    opening_->stop();
+    if (motion::enabled()) {
+        fade->setOpacity(0.0);
+        move(x(), targetY_ - kDrop);
+        opening_->start();
+    } else {
+        fade->setOpacity(1.0);
+    }
+}
+
+void GeneratorPopover::dismiss() {
+    if (!isVisible()) {
+        wipe();
+        return;
+    }
+    qApp->removeEventFilter(this);
+    opening_->stop();
+    scramble_->stop();
+    hide();
+    wipe();
+    if (anchor_ && anchor_->isVisible() && anchor_->window()->isActiveWindow()) {
+        anchor_->setFocus();
+    }
+}
+
+void GeneratorPopover::wipe() {
+    core::wipe_secret(current_);
+    if (password_ != nullptr) {
+        password_->clear();
+    }
+}
+
+void GeneratorPopover::chooseMode(Mode mode) {
+    mode_ = mode;
+    syncControls();
+    optionsTouched();
+}
+
+void GeneratorPopover::setLength(int value) {
+    int& target = mode_ == Mode::Passphrase ? passphrase_.words : mode_ == Mode::Pin ? pinLength_ : options_.length;
+    if (target == value) {
+        return;
+    }
+    target = value;
+    syncControls();
+    optionsTouched();
+}
+
+void GeneratorPopover::optionsTouched() {
+    if (current_.empty()) {
+        staleNote_->hide();
+        return;
+    }
+    staleNote_->setText("Options changed. Use the refresh button to make a password with them.");
+    staleNote_->show();
+    if (isVisible()) {
+        place();
+    }
+}
+
+void GeneratorPopover::syncControls() {
+    syncing_ = true;
+    modes_->button(static_cast<int>(mode_))->setChecked(true);
+    const bool kinds[] = {options_.uppercase, options_.lowercase, options_.digits, options_.symbols};
+    const int on = int{kinds[0]} + int{kinds[1]} + int{kinds[2]} + int{kinds[3]};
+    for (int i = 0; i < 4; ++i) {
+        QAbstractButton* pill = kindButtons_->button(i);
+        pill->setChecked(kinds[i]);
+        const bool last = on == 1 && kinds[i];
+        pill->setEnabled(!last);
+        pill->setToolTip(last ? "At least one kind of character must stay on" : QString());
+    }
+    kinds_->setVisible(mode_ == Mode::Password);
+
+    int low = core::kMinPasswordLength;
+    int high = core::kMaxPasswordLength;
+    int value = options_.length;
+    QString name = "Length";
+    QString unit = "characters";
+    if (mode_ == Mode::Passphrase) {
+        low = core::kMinWords;
+        high = core::kMaxWords;
+        value = passphrase_.words;
+        name = "Words";
+        unit = "words";
+    } else if (mode_ == Mode::Pin) {
+        low = core::kMinPinLength;
+        high = core::kMaxPinLength;
+        value = pinLength_;
+        name = "Digits";
+        unit = "digits";
+    }
+    slider_->setRange(low, high);
+    slider_->setValue(value);
+    lengthName_->setText(name);
+    lengthValue_->setText(unit);
+    lengthBox_->setRange(low, high);
+    lengthBox_->setValue(value);
+    syncing_ = false;
+    if (isVisible()) {
+        place();  // the kinds row may have appeared or gone
+    }
+}
+
+void GeneratorPopover::generate(bool animate) {
+    staleNote_->hide();
+    core::GeneratedPassword result;
+    if (mode_ == Mode::Password) {
+        result = core::generate_password(options_);
+    } else if (mode_ == Mode::Pin) {
+        result = core::generate_pin(pinLength_);
+    } else {
+        result = core::generate_passphrase(passphrase_, effWordList());
+    }
+    wipe();
+    if (result.error != core::GeneratorError::None) {
+        password_->setText("Couldn't make a password with these options.");
+        useButton_->setEnabled(false);
+        bar_->setLevel(0, QColor(palette::kTextMuted), false);
+        verdict_->clear();
+        return;
+    }
+    current_ = std::move(result.password);
+    entropy_ = result.entropy_bits;
+    useButton_->setEnabled(true);
+    scramble_->stop();
+    if (animate && motion::enabled() && isVisible()) {
+        scramble_->start();
+    } else {
+        showPassword();
+    }
+    const core::Strength strength = core::strength_for(entropy_);
+    bar_->setLevel(static_cast<int>(strength) + 1, strengthColor(strength), isVisible());
+    verdict_->setText(strengthName(strength));
+    verdict_->setStyleSheet(QString("color: %1;").arg(strengthColor(strength).name()));
+}
+
+void GeneratorPopover::showPassword() {
+    password_->setText(current_.empty() ? QString()
+                                        : colouredHtml(QString::fromStdString(current_), mode_ != Mode::Passphrase));
+}
+
+void GeneratorPopover::place() {
+    QWidget* host = parentWidget();
+    if (host == nullptr || !anchor_) {
+        return;
+    }
+    layout()->activate();
+    const int height = sizeHint().height();
+    // Right edges lined up with the field; above it if there is no room below.
+    const QPoint fieldTop = anchor_->mapTo(host, QPoint(anchor_->width(), 0));
+    const int below = fieldTop.y() + anchor_->height() + kGap;
+    const int above = fieldTop.y() - kGap - height;
+    const int y = below + height <= host->height() - 8 || above < 8 ? below : above;
+    const int x = std::clamp(fieldTop.x() - kWidth, 8, std::max(8, host->width() - kWidth - 8));
+    targetY_ = y;
+    setGeometry(x, opening_->state() == QAbstractAnimation::Running ? this->y() : y, kWidth, height);
+}
+
+void GeneratorPopover::keyPressEvent(QKeyEvent* event) {
+    switch (event->key()) {
+    case Qt::Key_Escape:
+        dismiss();
+        return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        useButton_->click();
+        return;
+    default:
+        QFrame::keyPressEvent(event);
+    }
+}
+
+bool GeneratorPopover::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::MouseButtonPress && watched->isWidgetType()) {
+        auto* widget = static_cast<QWidget*>(watched);
+        if (widget != this && !isAncestorOf(widget)) {
+            const QPoint at = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+            const bool onToggle = toggle_ && toggle_->rect().contains(toggle_->mapFromGlobal(at));
+            dismiss();
+            return onToggle;  // a click on the 🎲 that opened it only closes it (no reopening)
+        }
+    }
+    if ((event->type() == QEvent::Resize || event->type() == QEvent::Move) && watched == window()) {
+        dismiss();  // the field moved away from under it
+    }
+    return QFrame::eventFilter(watched, event);
+}
+
+}  // namespace vault::ui

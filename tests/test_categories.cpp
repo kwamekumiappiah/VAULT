@@ -56,6 +56,7 @@ int main() {
     CHECK(validate_category_name("Work", categories) == NameProblem::Duplicate);
     CHECK(validate_category_name("  wORK ", categories) == NameProblem::Duplicate);  // case and spaces
     CHECK(validate_category_name("All Items", categories) == NameProblem::Reserved);
+    CHECK(validate_category_name("all credentials", categories) == NameProblem::Reserved);
     CHECK(validate_category_name("favorites", categories) == NameProblem::Reserved);
 
     // A name needs at least one letter or number; symbols next to letters are fine.

@@ -26,6 +26,7 @@
 #include "ui/glass.h"
 #include "ui/layout_metrics.h"
 #include "ui/screens/vault_screen.h"
+#include "ui/screens/generator_page.h"
 #include "ui/services/clipboard_guard.h"
 #include "ui/widgets/ambient_background.h"
 #include "ui/widgets/sidebar.h"
@@ -156,6 +157,13 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(clipboard_, &ClipboardGuard::cleared, this, [this] { toast_->showMessage("Clipboard cleared."); });
     connect(clipboard_, &ClipboardGuard::cancelled, toast_, &Toast::dismiss);
+    // The generator's "This Session" card shows the same countdown, with a Clear now button.
+    GeneratorPage* generator = vaultScreen_->generatorPage();
+    connect(clipboard_, &ClipboardGuard::countdownStarted, generator, &GeneratorPage::clipboardStarted);
+    connect(clipboard_, &ClipboardGuard::countdownTick, generator, &GeneratorPage::clipboardTick);
+    connect(clipboard_, &ClipboardGuard::cleared, generator, &GeneratorPage::clipboardIdle);
+    connect(clipboard_, &ClipboardGuard::cancelled, generator, &GeneratorPage::clipboardIdle);
+    connect(generator, &GeneratorPage::clearClipboardRequested, clipboard_, &ClipboardGuard::clearNow);
     connect(qApp, &QCoreApplication::aboutToQuit, clipboard_, &ClipboardGuard::clearNow);
 
     // Switching to another app or minimizing VAULT hides a revealed password at once.
@@ -210,7 +218,7 @@ void AppWindow::updatePalette() {
     const int width = std::max(480, box->width());
     const QPoint below = box->mapTo(palette_->parentWidget(), QPoint(box->width() / 2, box->height() + 8));
     palette_->place(QPoint(below.x() - width / 2, below.y()), width);
-    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), "No items or actions match.");
+    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), "No credentials or actions match.");
 }
 
 bool AppWindow::eventFilter(QObject* watched, QEvent* event) {

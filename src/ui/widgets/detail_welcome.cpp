@@ -94,7 +94,7 @@ QFrame* makeTile(QLabel*& number, QLabel*& caption, const QString& captionText, 
     return tile;
 }
 
-// "[Ctrl+N] new item": a key-cap and what it does.
+// "[Ctrl+N] new credential": a key-cap and what it does.
 QWidget* makeTip(const QString& keys, const QString& what, QWidget* parent) {
     auto* tip = new QWidget(parent);
     auto* cap = new QLabel(keys, tip);
@@ -149,12 +149,12 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
     statsRow->setContentsMargins(0, 0, 0, 0);
     statsRow->setSpacing(10);
     statsRow->addStretch();
-    statsRow->addWidget(makeTile(items_, itemsCaption_, "items", stats_));
+    statsRow->addWidget(makeTile(items_, itemsCaption_, "credentials", stats_));
     statsRow->addWidget(makeTile(favorites_, favoritesCaption_, "favorites", stats_));
     statsRow->addWidget(makeTile(categories_, categoriesCaption_, "categories", stats_));
     statsRow->addStretch();
 
-    auto* newItem = new QPushButton("New item", content_);
+    auto* newItem = new QPushButton("New credential", content_);
     newItem->setObjectName("primaryButton");
     newItem->setIcon(icon("plus", QColor(palette::kTextPrimary), 16));
     newItem->setCursor(Qt::PointingHandCursor);
@@ -177,7 +177,7 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
     // The keyboard tips wrap onto more lines in a narrow panel (a fixed row held it too wide).
     auto* tipsBox = new FlowBox(content_, 14, true);
     tips_ = tipsBox;
-    tipsBox->add(makeTip("Ctrl+N", "new item", tipsBox));
+    tipsBox->add(makeTip("Ctrl+N", "new credential", tipsBox));
     tipsBox->add(makeTip("Ctrl+F", "search", tipsBox));
     tipsBox->add(makeTip("Ctrl+E", "edit", tipsBox));
     tipsBox->add(makeTip("↑ ↓", "move", tipsBox));
@@ -213,15 +213,15 @@ void DetailWelcome::setData(const WelcomeData& data) {
     data_ = data;
     const bool empty = data.items == 0;
     heading_->setText(empty ? "Nothing here yet" : "Your vault at a glance");
-    text_->setText(empty ? "Add your first item to start filling your vault."
-                         : "Pick an item on the left to see its details.");
+    text_->setText(empty ? "Add your first credential to start filling your vault."
+                         : "Pick a credential on the left to see its details.");
     stats_->setVisible(!empty);
     search_->setVisible(!empty);
     sectionsHost_->setVisible(!empty);
     items_->setText(QString::number(data.items));
     favorites_->setText(QString::number(data.favorites));
     categories_->setText(QString::number(data.categories));
-    itemsCaption_->setText(data.items == 1 ? "item" : "items");
+    itemsCaption_->setText(data.items == 1 ? "credential" : "credentials");
     favoritesCaption_->setText(data.favorites == 1 ? "favorite" : "favorites");
     categoriesCaption_->setText(data.categories == 1 ? "category" : "categories");
     rebuildSections();
@@ -245,7 +245,7 @@ void DetailWelcome::rebuildSections() {
         return;
     }
     sections_.push_back(makeSection("clock", "Recently used",
-                                    makeItemList(data_.recentlyUsed, "Items you copy, reveal or open appear here.")));
+                                    makeItemList(data_.recentlyUsed, "Credentials you copy, reveal or open appear here.")));
     sections_.push_back(makeSection("pencil", "Recently changed",
                                     makeItemList(data_.recentlyChanged, "Nothing added or edited yet.")));
     sections_.push_back(makeSection("tag", "Popular tags", makeTagCloud()));
@@ -343,7 +343,7 @@ QWidget* DetailWelcome::makeItemList(const QVector<WelcomeItem>& items, const QS
 
 QWidget* DetailWelcome::makeTagCloud() {
     if (data_.topTags.isEmpty()) {
-        auto* empty = new QLabel("Add tags to items to group them in new ways.");
+        auto* empty = new QLabel("Add tags to credentials to group them in new ways.");
         empty->setObjectName("welcomeEmpty");
         empty->setWordWrap(true);
         empty->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -358,7 +358,7 @@ QWidget* DetailWelcome::makeTagCloud() {
         pill->setCursor(Qt::PointingHandCursor);
         pill->setToolTip(QString("Show the %1 %2 tagged \"%3\"")
                              .arg(tag.count)
-                             .arg(tag.count == 1 ? "item" : "items")
+                             .arg(tag.count == 1 ? "credential" : "credentials")
                              .arg(tag.tag));
         const QString full = tag.tag;
         connect(pill, &QPushButton::clicked, this, [this, full] { emit tagRequested(full); });
@@ -419,7 +419,7 @@ QWidget* DetailWelcome::makeAttention() {
             chevron->setAttribute(Qt::WA_TransparentForMouseEvents);
             rowLayout->addWidget(chevron);
             row->setCursor(Qt::PointingHandCursor);
-            row->setToolTip(QString("Show the %1 %2 %3").arg(line.count).arg(line.count == 1 ? "item" : "items").arg(line.many));
+            row->setToolTip(QString("Show the %1 %2 %3").arg(line.count).arg(line.count == 1 ? "credential" : "credentials").arg(line.many));
             const Attention what = line.what;
             connect(row, &QPushButton::clicked, this, [this, what] { emit attentionRequested(what); });
         }

@@ -42,11 +42,20 @@ opened); they never decorate or slow a task down.
 | Entry list: scrollbar | The floating scrollbar fades in when you point at or scroll the list, and fades out about 1.2 s after | `kFast` in, `kNormal` out |
 | Delete category: countdown | Delete doesn't act at once: a red bar drains (5 s, or 10 s when the items are deleted too) while the text counts down; Cancel or Esc stops it and nothing is deleted. A wrong typed code shakes the field | Linear, 5000 / 10000 ms (a safety delay, so it stays on even with Reduce motion); shake `kEmphasis` |
 | Entry editor | The details cross-fade into the editor form, and back when it closes (Save, Cancel, Esc) | `kFast` |
-| Entry list: new item | A new or duplicated row fades in with a cyan wash and glow that fade out; the rows below slide down from where they were to make room | `kShowpiece` (glow) / `kNormal` (slide) |
+| Entry list: new credential | A new or duplicated row fades in with a cyan wash and glow that fade out; the rows below slide down from where they were to make room | `kShowpiece` (glow) / `kNormal` (slide) |
 | Entry editor: problems | Save with a problem (no title, a non-web address, a bad tag) shows the message under the field and shakes it | `kEmphasis` |
 | Deleting an item | The deleted row's picture fades out where it was while the rows below slide up to close the gap; Undo brings it back with the new-row glow | `kEmphasis` (fade), `kNormal` (slide) |
 | Delete countdown | Item deletion uses the same draining red bar as categories (5 s, linear, Cancel stops it); the Undo toast's bar drains over 8 s | linear |
 | Favorite star | Pops (grows to 135-140%, settles back) when starred or unstarred, in the list and the detail header | `kEmphasis` |
+| Generator: new password | A new password "scrambles" into place: random characters settle left to right (decoration only, never the password). Dragging the length slider or typing allowed symbols skips it | `kShowpiece` |
+| Generator: strength bar | The five segments fill or empty smoothly to the new strength | `kNormal` |
+| Generator: preset tile | The chosen tile lights up cyan, then settles back to its cyan border | `kEmphasis` (fade out) |
+| Generator: Recent Generations row | Showing or hiding a row's password grows or shrinks the row to fit the whole password | `kNormal` |
+| Generator: Recent Generations time bar | Each row's thin bar drains over its 5 minutes, amber in the last minute | linear, the time left |
+| Generator: This Session clipboard bar | Drains with the clipboard countdown, like the toast's bar | linear, the time left |
+| Generator: saved preset | A newly saved preset fades in; a deleted one fades out before the row closes up | `kEmphasis` (in), `kNormal` (out) |
+| Editor: 🎲 popover | The compact generator fades in and drops into place under (or above) the Password field; its password scrambles in like on the page | `kFast` (open), `kShowpiece` (scramble) |
+| Update an existing credential | The picker opens like every dialog (dim, rise, fade); its list is the Ctrl+K palette's | dialog motion, `kFast` |
 
 ## Ideas for later (suggest these when working on the area)
 - **Toast:** slides up and fades in; fades out when done.
@@ -58,4 +67,3 @@ opened); they never decorate or slow a task down.
 - **Status card:** the slim/full switch on short windows animates its height.
 - **Dashboard (R4):** Vault Health gauge fills up to its score; the column slides in when the window
   gets wide enough.
-- **Generator (M11):** the new password "scrambles" into place; the strength meter fills smoothly.

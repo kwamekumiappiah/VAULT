@@ -38,9 +38,9 @@ QString messageFor(core::TagProblem problem) {
     case core::TagProblem::NoLetters:
         return QString("A tag needs at least one letter or number.");
     case core::TagProblem::Duplicate:
-        return QString("This item already has that tag.");
+        return QString("This credential already has that tag.");
     case core::TagProblem::TooMany:
-        return QString("An item can have up to %1 tags.").arg(core::kMaxTags);
+        return QString("A credential can have up to %1 tags.").arg(core::kMaxTags);
     }
     return {};
 }

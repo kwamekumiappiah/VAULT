@@ -1,0 +1,161 @@
+#include "ui/generator_support.h"
+
+#include <QFile>
+#include <QRegularExpressionValidator>
+#include <QPainter>
+#include <QVariantAnimation>
+#include <algorithm>
+
+#include "ui/motion.h"
+#include "ui/palette.h"
+
+namespace vault::ui {
+
+QString strengthName(core::Strength strength) {
+    switch (strength) {
+    case core::Strength::Weak: return "Weak";
+    case core::Strength::Fair: return "Fair";
+    case core::Strength::Good: return "Good";
+    case core::Strength::Strong: return "Strong";
+    case core::Strength::VeryStrong: return "Very Strong";
+    case core::Strength::Excellent: return "Excellent";
+    }
+    return {};
+}
+
+QColor strengthColor(core::Strength strength) {
+    switch (strength) {
+    case core::Strength::Weak: return QColor(palette::kDanger);
+    case core::Strength::Fair: return QColor(palette::kWarning);
+    case core::Strength::Good: return QColor(palette::kInfo);
+    case core::Strength::Strong:
+    case core::Strength::VeryStrong: return QColor(palette::kSuccess);
+    case core::Strength::Excellent: return QColor(palette::kColorCyan);
+    }
+    return QColor(palette::kTextMuted);
+}
+
+QString colouredHtml(const QString& text, bool breakAnywhere) {
+    QString html;
+    for (const QChar c : text) {
+        QString escaped = QString(c).toHtmlEscaped();
+        if (c.isDigit()) {
+            html += QString("<span style=\"color:%1\">%2</span>").arg(palette::kColorSky, escaped);
+        } else if (!c.isLetter() && c != QChar(0x2022)) {
+            html += QString("<span style=\"color:%1\">%2</span>").arg(palette::kColorCyan, escaped);
+        } else {
+            html += escaped;
+        }
+        if (breakAnywhere || !c.isLetterOrNumber()) {
+            html += QChar(0x200B);
+        }
+    }
+    return html;
+}
+
+namespace {
+
+std::vector<std::string> readWordList(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QByteArray text = file.readAll();
+    return core::parse_word_list(std::string_view(text.constData(), static_cast<std::size_t>(text.size())));
+}
+
+}  // namespace
+
+const std::vector<std::string>& effWordList() {
+    static const std::vector<std::string> words = readWordList(":/wordlists/eff_large_wordlist.txt");
+    return words;
+}
+
+const std::vector<std::string>& effShortWordList() {
+    static const std::vector<std::string> words = readWordList(":/wordlists/eff_short_wordlist_1.txt");
+    return words;
+}
+
+NumberBox::NumberBox(QWidget* parent) : QLineEdit(parent) {
+    setObjectName("generatorStepEdit");
+    setAlignment(Qt::AlignCenter);
+    setMaxLength(2);
+    setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9]*"), this));  // digits only
+    connect(this, &QLineEdit::textEdited, this, [this](const QString& text) {
+        if (text.isEmpty()) {
+            return;  // still typing
+        }
+        int value = text.toInt();
+        if (value > high_) {
+            value = high_;
+            setText(QString::number(value));
+        }
+        if (value >= low_ && onValue) {
+            onValue(value);
+        }
+    });
+    connect(this, &QLineEdit::editingFinished, this, [this] { setText(QString::number(value_)); });
+}
+
+void NumberBox::setRange(int low, int high) {
+    low_ = low;
+    high_ = high;
+    setToolTip(QString("Type a number from %1 to %2").arg(low).arg(high));
+}
+
+void NumberBox::setValue(int value) {
+    value_ = value;
+    const QString shown = QString::number(value);
+    const bool halfTyped = hasFocus() && (text().isEmpty() || text().toInt() < low_);
+    if (text() != shown && !halfTyped) {
+        setText(shown);
+    }
+}
+
+StrengthBar::StrengthBar(QWidget* parent) : QWidget(parent) {
+    setFixedHeight(12);
+    animation_ = new QVariantAnimation(this);
+    animation_->setDuration(motion::kNormal);
+    animation_->setEasingCurve(motion::easing());
+    connect(animation_, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        filled_ = value.toReal();
+        update();
+    });
+}
+
+void StrengthBar::setLevel(int segments, const QColor& colour, bool animate) {
+    colour_ = colour;
+    animation_->stop();
+    if (animate && motion::enabled()) {
+        animation_->setStartValue(filled_);
+        animation_->setEndValue(qreal(segments));
+        animation_->start();
+    } else {
+        filled_ = segments;
+        update();
+    }
+}
+
+void StrengthBar::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    constexpr int kSegments = 6;  // one per strength level
+    constexpr qreal kGap = 4;
+    const qreal w = (width() - kGap * (kSegments - 1)) / kSegments;
+    for (int i = 0; i < kSegments; ++i) {
+        const QRectF segment(i * (w + kGap), 0, w, height());
+        p.setBrush(QColor(palette::kBgElevated));
+        p.drawRoundedRect(segment, height() / 2.0, height() / 2.0);
+        const qreal part = std::clamp(filled_ - i, 0.0, 1.0);  // this segment's share of the fill
+        if (part > 0) {
+            p.save();
+            p.setClipRect(QRectF(segment.left(), 0, segment.width() * part, height()));
+            p.setBrush(colour_);
+            p.drawRoundedRect(segment, height() / 2.0, height() / 2.0);
+            p.restore();
+        }
+    }
+}
+
+}  // namespace vault::ui

@@ -102,11 +102,20 @@ void AmbientBackground::setBannerRect(const QRect& rect) {
 
 void AmbientBackground::addGlowPanel(QWidget* panel) {
     glowPanels_.push_back(panel);
-    panel->installEventFilter(this);
-    invalidate();
+    // The panel, and the widgets it sits in: a scroll area moves those, not the panel.
+    for (QWidget* widget = panel; widget != nullptr && widget != this; widget = widget->parentWidget()) {
+        widget->installEventFilter(this);
+    }
+    invalidateGlows();
 }
 
 void AmbientBackground::invalidate() {
+    base_ = QPixmap();
+    cache_ = QPixmap();
+    update();
+}
+
+void AmbientBackground::invalidateGlows() {
     cache_ = QPixmap();
     update();
 }
@@ -122,7 +131,7 @@ bool AmbientBackground::eventFilter(QObject* watched, QEvent* event) {
     case QEvent::Resize:
     case QEvent::Show:
     case QEvent::Hide:
-        invalidate();  // a glowing panel moved, resized, appeared or went
+        invalidateGlows();  // a glowing panel (or what holds it) moved, resized, appeared or went
         break;
     default:
         break;
@@ -141,6 +150,38 @@ void AmbientBackground::paintEvent(QPaintEvent* event) {
 }
 
 QPixmap AmbientBackground::render() {
+    if (base_.size() != size() * devicePixelRatioF()) {
+        base_ = renderBase();
+        frosted_ = frost(base_);  // what the glass shows: light and banner, frosted
+    }
+    QPixmap picture = base_;
+    QPainter painter(&picture);
+    painter.setRenderHint(QPainter::Antialiasing);
+
+    // A soft blue glow around the visible part of each panel: layers of faint outlines, wider
+    // and fainter as they go out. (A panel scrolled partly out of view glows only around what
+    // shows; a glow around its hidden part would frame an empty, darker shape.)
+    painter.setBrush(Qt::NoBrush);
+    for (const QPointer<QWidget>& panel : glowPanels_) {
+        if (panel.isNull() || !panel->isVisible() || !isAncestorOf(panel)) {
+            continue;
+        }
+        const QRect shown = panel->visibleRegion().boundingRect();
+        if (shown.isEmpty()) {
+            continue;
+        }
+        const QRectF box(panel->mapTo(this, shown.topLeft()), shown.size());
+        for (int step = 1; step <= kGlowSize; step += 2) {
+            const qreal fade = 1.0 - qreal(step) / kGlowSize;
+            painter.setPen(QPen(glass::tint(palette::kGlowBlue, 0.05 * fade * fade), 2.0));
+            const QRectF ring = box.adjusted(-step, -step, step, step);
+            painter.drawRoundedRect(ring, kPanelRadius + step, kPanelRadius + step);
+        }
+    }
+    return picture;
+}
+
+QPixmap AmbientBackground::renderBase() {
     const qreal ratio = devicePixelRatioF();
     QPixmap picture(size() * ratio);
     picture.setDevicePixelRatio(ratio);
@@ -171,27 +212,6 @@ QPixmap AmbientBackground::render() {
         painter.drawPixmap(bannerRect_.topLeft(), bannerCache_);
     }
 
-    // What the glass shows: this picture so far (light and banner, not the glows), frosted.
-    painter.end();
-    frosted_ = frost(picture);
-    painter.begin(&picture);
-    painter.setRenderHint(QPainter::Antialiasing);
-
-    // A soft blue glow around each visible panel: layers of faint outlines, wider and fainter
-    // as they go out.
-    painter.setBrush(Qt::NoBrush);
-    for (const QPointer<QWidget>& panel : glowPanels_) {
-        if (panel.isNull() || !panel->isVisible() || !isAncestorOf(panel)) {
-            continue;
-        }
-        const QRectF box(panel->mapTo(this, QPoint(0, 0)), panel->size());
-        for (int step = 1; step <= kGlowSize; step += 2) {
-            const qreal fade = 1.0 - qreal(step) / kGlowSize;
-            painter.setPen(QPen(glass::tint(palette::kGlowBlue, 0.05 * fade * fade), 2.0));
-            const QRectF ring = box.adjusted(-step, -step, step, step);
-            painter.drawRoundedRect(ring, kPanelRadius + step, kPanelRadius + step);
-        }
-    }
     return picture;
 }
 

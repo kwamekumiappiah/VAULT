@@ -493,7 +493,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     createdAt_->setText(formatTime(entry.created_at));
     updatedAt_->setText(formatTime(entry.updated_at));
     usedAt_->setText(formatTime(entry.last_used_at));
-    notes_->setText(entry.notes.empty() ? QString("No notes for this item.") : QString::fromStdString(entry.notes));
+    notes_->setText(entry.notes.empty() ? QString("No notes for this credential.") : QString::fromStdString(entry.notes));
     notes_->setProperty("empty", entry.notes.empty());
     notes_->style()->unpolish(notes_);
     notes_->style()->polish(notes_);

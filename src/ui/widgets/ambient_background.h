@@ -24,7 +24,8 @@ public:
     // Where the banner goes, in this widget's coordinates; an empty rect hides it.
     void setBannerRect(const QRect& rect);
 
-    // A panel to glow around (only while it is visible). Its moves and resizes are followed.
+    // A panel to glow around (only its visible part, while it is visible). Its moves and resizes
+    // are followed, and so is scrolling: the widgets it sits in moving.
     void addGlowPanel(QWidget* panel);
 
     // Liquid glass: paints the frosted (blurred, slightly brightened) background that lies
@@ -38,14 +39,17 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void invalidate();          // redraw the kept picture on the next paint
-    QPixmap render();            // light, banner and glows at the current size (and frosted_)
+    void invalidate();          // redraw everything on the next paint (size or banner changed)
+    void invalidateGlows();     // redraw only the glows (a panel moved or scrolled)
+    QPixmap render();
+    QPixmap renderBase();        // light and banner at the current size            // the glows on top of base_ (redrawn first if needed, with frosted_)
     QPixmap bannerPicture(const QSize& size) const;  // the banner cropped to fill `size`, edges faded
 
     QImage banner_;
     QRect bannerRect_;
     QList<QPointer<QWidget>> glowPanels_;
     QPixmap cache_;
+    QPixmap base_;               // light and banner, without the glows
     QPixmap frosted_;            // the background blurred, for the glass to show
     mutable QPixmap bannerCache_;
     static AmbientBackground* instance_;

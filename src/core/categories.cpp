@@ -34,7 +34,8 @@ NameProblem validate_category_name(const std::string& name, const std::vector<Ca
         return NameProblem::NoLetters;
     }
     const std::string key = ascii_lower(cleaned);
-    if (key == "all items" || key == "favorites" || key == "uncategorized") {
+    // "All Credentials" is the sidebar's name; "All Items" was, and stays reserved too.
+    if (key == "all credentials" || key == "all items" || key == "favorites" || key == "uncategorized") {
         return NameProblem::Reserved;
     }
     for (const Category& category : categories) {

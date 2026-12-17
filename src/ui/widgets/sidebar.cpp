@@ -355,8 +355,12 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     nav->setContentsMargins(0, 0, kGutter, 0);  // the scrollbar lane stays free, scrolling or not
     nav->setSpacing(2);
 
-    // "Vault": the page you are on. The only page until M11/M12, so always highlighted.
+    // "Vault": highlighted while you are in the vault (any filter); clicking it shows All Items.
     auto* vaultPage = new QPushButton(content);
+    vaultPage_ = vaultPage;
+    vaultPage->setProperty("current", true);
+    vaultPage->setCursor(Qt::PointingHandCursor);
+    connect(vaultPage, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::AllItems, 0}); });
     vaultPage->setObjectName("navPage");
     vaultPage->setFixedHeight(44);
     vaultPage->setFocusPolicy(Qt::NoFocus);
@@ -370,7 +374,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     filters_ = new QButtonGroup(this);
     filters_->setExclusive(true);
 
-    allItems_ = new NavItem("list", "All Items", 0, content);
+    allItems_ = new NavItem("list", "All Credentials", 0, content);
     favorites_ = new NavItem("star", "Favorites", 0, content);
     filters_->addButton(allItems_);
     filters_->addButton(favorites_);
@@ -478,14 +482,19 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     nav->addWidget(divider);
     nav->addSpacing(10);
 
+    // The Password Generator page: chosen like a filter (one row is chosen at a time).
+    generator_ = new NavItem("zap", "Password Generator", 0, content);
+    filters_->addButton(generator_);
+    connect(generator_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Generator, 0}); });
+    nav->addWidget(generator_);
+
     // Pages that arrive later: visible, but disabled until their milestone.
     struct LaterPage {
         const char* icon;
         const char* text;
         const char* tooltip;
     };
-    for (const LaterPage& page : {LaterPage{"zap", "Password Generator", "Coming in M11"},
-                                  LaterPage{"shield", "Security", "Coming later (after M10)"},
+    for (const LaterPage& page : {LaterPage{"shield", "Security", "Coming later (after M10)"},
                                   LaterPage{"settings", "Settings", "Coming in M12"}}) {
         auto* item = new NavItem(page.icon, page.text, 0, content);
         item->setCheckable(false);
@@ -855,6 +864,9 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
     if (selection.kind == Kind::Favorites) {
         row = favorites_;
         selection_ = selection;
+    } else if (selection.kind == Kind::Generator) {
+        row = generator_;
+        selection_ = selection;
     } else if (selection.kind == Kind::Uncategorized && !uncategorized_->isHidden()) {
         row = uncategorized_;
         selection_ = selection;
@@ -867,6 +879,12 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
         }
     }
     row->setChecked(true);  // setChecked() doesn't emit clicked(), so no extra signal
+    const bool inVault = selection_.kind != Kind::Generator;
+    if (vaultPage_->property("current").toBool() != inVault) {
+        vaultPage_->setProperty("current", inVault);
+        vaultPage_->style()->unpolish(vaultPage_);
+        vaultPage_->style()->polish(vaultPage_);
+    }
 }
 
 void Sidebar::setCategoriesExpanded(bool expanded, bool animate) {

@@ -90,7 +90,7 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
     words_->setPlaceholderText("e.g. bank login");
     fields->addWidget(labelled("Has the words", words_, body_));
     without_ = new QLineEdit;
-    without_->setPlaceholderText("Leave out items with these words");
+    without_->setPlaceholderText("Leave out credentials with these words");
     fields->addWidget(labelled("Doesn't have", without_, body_));
 
     auto* pair = new QHBoxLayout;

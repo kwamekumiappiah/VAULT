@@ -46,7 +46,7 @@ QString quoted(const QString& text) {
 }
 
 QString itemsWord(int count) {
-    return count == 1 ? QStringLiteral("item") : QStringLiteral("items");
+    return count == 1 ? QStringLiteral("credential") : QStringLiteral("credentials");
 }
 
 // "A, B, C and 2 more" (at most three titles, so the warning stays short).
@@ -98,13 +98,13 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     onlyChoice_->setObjectName("deleteChoice");
     onlyChoice_->setChecked(true);
     const QString onlyText =
-        itemCount_ == 0 ? QString("It has no items.")
+        itemCount_ == 0 ? QString("It has no credentials.")
                         : QString("Its %1 %2 stay in your vault, under Uncategorized.").arg(itemCount_).arg(itemsWord(itemCount_));
     onlyCard_ = makeChoiceCard(onlyChoice_, onlyText, this);
 
     withItemsChoice_ = new QRadioButton(QString("Delete this category and its %1 %2").arg(itemCount_).arg(itemsWord(itemCount_)), this);
     withItemsChoice_->setObjectName("deleteChoice");
-    withItemsCard_ = makeChoiceCard(withItemsChoice_, "The items are deleted for good. This can't be undone.", this);
+    withItemsCard_ = makeChoiceCard(withItemsChoice_, "The credentials are deleted for good. This can't be undone.", this);
     withItemsCard_->setVisible(itemCount_ > 0);  // nothing to delete with it
 
     auto* group = new QButtonGroup(this);  // only one choice at a time

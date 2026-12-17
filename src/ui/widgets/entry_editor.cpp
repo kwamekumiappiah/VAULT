@@ -19,6 +19,7 @@
 
 #include "core/text_rules.h"
 #include "ui/icons.h"
+#include "ui/widgets/generator_popover.h"
 #include "ui/motion.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
@@ -98,12 +99,21 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     showPassword_->setCursor(Qt::PointingHandCursor);
     showPassword_->setFocusPolicy(Qt::NoFocus);
     auto* generate = new QToolButton(form);
+    generateButton_ = generate;
     generate->setObjectName("fieldButton");
     generate->setIcon(icon("dices", QColor(palette::kTextSecondary), 16));
     generate->setIconSize(QSize(16, 16));
     generate->setFixedSize(kFieldHeight, kFieldHeight);
-    generate->setToolTip("Generate a password (available after M11)");
-    generate->setEnabled(false);
+    generate->setToolTip("Generate a password");
+    generate->setCursor(Qt::PointingHandCursor);
+    generate->setFocusPolicy(Qt::NoFocus);
+    connect(generate, &QToolButton::clicked, this, [this] {
+        if (generator_ == nullptr) {
+            generator_ = new GeneratorPopover(window());
+            connect(generator_, &GeneratorPopover::used, this, &EntryEditor::setGeneratedPassword);
+        }
+        generator_->open(password_, generateButton_);
+    });
     auto* passwordRow = new QHBoxLayout;
     passwordRow->setSpacing(6);
     passwordRow->addWidget(password_, 1);
@@ -142,7 +152,10 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addSpacing(kMessageHeight);
     formLayout->addWidget(makeCaption("Password", form));
     formLayout->addLayout(passwordRow);
-    formLayout->addSpacing(kMessageHeight);
+    passwordNote_ = new QLabel(form);
+    passwordNote_->setObjectName("fieldNote");
+    passwordNote_->setFixedHeight(kMessageHeight);
+    formLayout->addWidget(passwordNote_);
     formLayout->addWidget(makeCaption("Category", form));
     formLayout->addWidget(category_);
     formLayout->addSpacing(kMessageHeight);
@@ -196,6 +209,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     });
     connect(category_, qOverload<int>(&QComboBox::activated), this, &EntryEditor::markDirty);
     connect(notes_, &QPlainTextEdit::textChanged, this, &EntryEditor::markDirty);
+    connect(password_, &QLineEdit::textEdited, passwordNote_, &QLabel::clear);  // typed over: no longer generated
     connect(tags_, &TagInput::changed, this, &EntryEditor::markDirty);
     connect(tags_, &TagInput::problem, this, [this](const QString& message, bool shakeIt) {
         setFieldMessage(tagsMessage_, message);
@@ -223,6 +237,7 @@ void EntryEditor::start(Mode mode, const QString& heading, const core::EntryDraf
     username_->setText(QString::fromStdString(draft.username));
     password_->setText(QString::fromStdString(draft.password));
     setPasswordVisible(false);
+    passwordNote_->clear();
     notes_->setPlainText(QString::fromStdString(draft.notes));
     tags_->setTags(draft.tags);
     tags_->setKnownTags(knownTags);
@@ -291,7 +306,7 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
     case core::EntryProblem::None:
         return;
     case core::EntryProblem::NoTitle:
-        setFieldMessage(titleMessage_, "Give the item a title.");
+        setFieldMessage(titleMessage_, "Give the credential a title.");
         setInvalid(title_, true);
         break;
     case core::EntryProblem::TitleTooLong:
@@ -316,7 +331,7 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
         shake(url_);
         return;
     case core::EntryProblem::TooManyTags:
-        setFieldMessage(tagsMessage_, QString("An item can have up to %1 tags.").arg(core::kMaxTags));
+        setFieldMessage(tagsMessage_, QString("A credential can have up to %1 tags.").arg(core::kMaxTags));
         scroll_->ensureWidgetVisible(tags_);
         shake(tags_);
         return;
@@ -332,6 +347,10 @@ void EntryEditor::clearAll() {
         edit->clear();
     }
     setPasswordVisible(false);
+    passwordNote_->clear();
+    if (generator_ != nullptr) {
+        generator_->dismiss();  // and its password is wiped
+    }
     notes_->clear();
     tags_->clearAll();
     category_->clear();
@@ -408,6 +427,13 @@ void EntryEditor::keyPressEvent(QKeyEvent* event) {
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void EntryEditor::setGeneratedPassword(const QString& password) {
+    password_->setText(password);
+    setPasswordVisible(false);
+    passwordNote_->setText("New password from the generator. Save to keep it.");
+    markDirty();
 }
 
 }  // namespace vault::ui

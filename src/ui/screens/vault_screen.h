@@ -33,6 +33,7 @@ class QToolButton;
 namespace vault::ui {
 
 class EntryDetail;
+class GeneratorPage;
 class FilterDropdown;
 class SearchOptions;
 class EntryEditor;
@@ -159,6 +160,10 @@ private:
     // The editor replaces the item's details in the detail card. While it has unsaved changes,
     // anything that would close it (another row, New item, Esc) asks first.
     void startNewItem();
+    void startNewItemWith(const QString& password);  // "Save to Vault" on the generator page
+    // "Update an existing item": choose an item, then edit it with this password filled in.
+    void updateItemWith(const QString& password);
+    void showGenerator(bool show);  // the generator page in place of the vault's columns
     void editEntry(std::int64_t id, bool atTags = false);
     // Asks first (a 5 s countdown that can be cancelled), then deletes and offers Undo.
     void deleteEntry(std::int64_t id);
@@ -208,7 +213,6 @@ private:
     std::vector<ListTabParts> listTabParts_;
     QWidget* listTabBar_ = nullptr;
     QLabel* searchIcon_ = nullptr;
-    QLabel* searchKeycap_ = nullptr;
     QAction* optionsAction_ = nullptr;          // the sliders button at the search box's end
     SearchOptions* searchOptions_ = nullptr;    // Gmail-style "Search options" (made on first use)
     QWidget* listHolder_ = nullptr;  // holds the list; the list's height snaps to whole rows
@@ -237,6 +241,7 @@ private:
     EntryDetail* detail_ = nullptr;
     QStackedWidget* detailStack_ = nullptr;  // the details, or the editor
     EntryEditor* editor_ = nullptr;
+    bool handOver_ = false;  // the editor holds a password from the generator (Save to Vault)
     bool editorOpen_ = false;
     std::int64_t editingId_ = 0;        // the item being edited; 0 = a new item
     std::int64_t editorAnchorId_ = 0;   // the row chosen when the editor opened (reselecting it is fine)
@@ -246,6 +251,16 @@ private:
     bool toolsInSearchRow_ = false;
     EntryListModel* model_ = nullptr;
     QWidget* dashboard_ = nullptr;
+    QStackedWidget* pages_ = nullptr;   // the vault's columns | the generator page
+    QWidget* vaultPage_ = nullptr;
+    GeneratorPage* generator_ = nullptr;
+
+public:
+    GeneratorPage* generatorPage() const { return generator_; }  // for the clipboard status
+
+private:
+    QLabel* pageTitle_ = nullptr;
+    QLabel* pageSubtitle_ = nullptr;
     QWidget* clock_ = nullptr;         // date and time above the dashboard column
     QLabel* clockDate_ = nullptr;
     QLabel* clockTime_ = nullptr;

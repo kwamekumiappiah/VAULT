@@ -47,15 +47,18 @@
 
 #include "core/categories.h"
 #include "core/entry_edit.h"
+#include "core/password_generator.h"
 #include "core/search.h"
 #include "core/url.h"
 #include "core/vault_stats.h"
 #include "ui/dialogs/category_dialog.h"
 #include "ui/widgets/filter_dropdown.h"
 #include "ui/widgets/search_options.h"
+#include "ui/screens/generator_page.h"
 #include "ui/dialogs/confirm_dialog.h"
 #include "ui/dialogs/delete_category_dialog.h"
 #include "ui/dialogs/delete_item_dialog.h"
+#include "ui/dialogs/item_picker.h"
 #include "ui/entry_list_model.h"
 #include "ui/icons.h"
 #include "ui/layout_metrics.h"
@@ -120,6 +123,8 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     pageTitle->setObjectName("pageTitle");
     auto* pageSubtitle = new QLabel("Welcome back.", header);
     pageSubtitle->setObjectName("pageSubtitle");
+    pageTitle_ = pageTitle;
+    pageSubtitle_ = pageSubtitle;
 
     auto* titles = new QVBoxLayout;
     titles->setSpacing(2);
@@ -177,7 +182,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     tabRow->setSpacing(6);
     listTabs_ = new QButtonGroup(this);
     struct TabSpec { const char* text; const char* icon; bool counted; };
-    const TabSpec tabSpecs[] = {{"All Items", "list", true}, {"Favorites", "star", true}, {"Recent", "clock", false}};
+    const TabSpec tabSpecs[] = {{"All Credentials", "list", true}, {"Favorites", "star", true}, {"Recent", "clock", false}};
     for (int i = 0; i < 3; ++i) {
         // A pill: [icon] Name [count]. The labels let clicks through to the button.
         ListTabParts parts;
@@ -264,14 +269,14 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     newButton_->setIconSize(QSize(20, 20));
     newButton_->setFixedSize(44, 44);
     newButton_->setCursor(Qt::PointingHandCursor);
-    newButton_->setToolTip("New item (Ctrl+N)");
-    newButton_->setAccessibleName("New item");
+    newButton_->setToolTip("New credential (Ctrl+N)");
+    newButton_->setAccessibleName("New credential");
     connect(newButton_, &QToolButton::clicked, this, &VaultScreen::startNewItem);
     tabRow->addWidget(newButton_);
 
     search_ = new QLineEdit(listCard);
     search_->setObjectName("listSearch");
-    search_->setPlaceholderText("Search credentials...");
+    search_->setPlaceholderText("Search credentials...   (Ctrl+F)");  // like the top box's (Ctrl+K)
     search_->setToolTip("Searches titles, descriptions, websites, usernames, tags, categories and notes "
                         "(never passwords).\nFilters (the chips below write them for you): tag:work,home  "
                         "cat:finance  site:example  is:fav  no:password  no:website  no:category  "
@@ -287,10 +292,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     searchIcon_ = new QLabel(search_);  // a 20 px icon (a QLineEdit action would shrink it to 16)
     searchIcon_->setPixmap(iconPixmap("search", QColor(palette::kTextSecondary), 20));
     searchIcon_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    searchKeycap_ = new QLabel("Ctrl + F", search_);
-    searchKeycap_->setObjectName("keycap");
-    searchKeycap_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    search_->installEventFilter(this);  // keeps the icon and key-cap in place on resize
+    search_->installEventFilter(this);  // keeps the icon in place on resize
     connect(search_, &QLineEdit::textChanged, this, [this] { placeSearchExtras(); });
 
     auto* searchRow = new QHBoxLayout;
@@ -411,17 +413,31 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
 
     // --- Assemble: the "My Vault" strip across the top, then list | detail | dashboard, all
     // with the same top and bottom (the sidebar is placed beside this screen by AppWindow) ---
-    auto* columns = new QHBoxLayout;
+    pages_ = new QStackedWidget(this);
+    vaultPage_ = new QWidget(pages_);
+    auto* columns = new QHBoxLayout(vaultPage_);
+    columns->setContentsMargins(0, 0, 0, 0);
     columns->setSpacing(layout::kGap);
+    listCard->setParent(vaultPage_);
+    detailCard->setParent(vaultPage_);
+    dashboard_->setParent(vaultPage_);
     columns->addWidget(listCard, 5);
     columns->addWidget(detailCard, 6);
     columns->addWidget(dashboard_);
+    pages_->addWidget(vaultPage_);
+    // The Password Generator page: the same three columns, in place of these.
+    generator_ = new GeneratorPage(pages_);
+    pages_->addWidget(generator_);
+    connect(generator_, &GeneratorPage::copyRequested, this,
+            [this](const QString& password) { emit copyRequested(password, true, "Password"); });
+    connect(generator_, &GeneratorPage::saveRequested, this, &VaultScreen::startNewItemWith);
+    connect(generator_, &GeneratorPage::updateRequested, this, &VaultScreen::updateItemWith);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(layout::kEdge, 0, layout::kEdge, layout::kEdge);
     layout->setSpacing(0);
     layout->addWidget(header);
-    layout->addLayout(columns, 1);
+    layout->addWidget(pages_, 1);
 
     // The banner follows the cards as the window changes size.
     listCard->installEventFilter(this);
@@ -515,6 +531,7 @@ void VaultScreen::loadVault(core::VaultData* vault) {
 
 void VaultScreen::clearSensitiveData() {
     const QSignalBlocker blockSearch(search_);
+    generator_->clearSecrets();  // the shown password and Recent Generations
     editor_->clearAll();  // also a password typed but not saved
     editorOpen_ = false;
     editingId_ = 0;
@@ -615,9 +632,10 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
             lines.push_back(std::move(line));
         }
     };
-    add("New item", "plus", "Ctrl+N", [this] { startNewItem(); });
+    add("New credential", "plus", "Ctrl+N", [this] { startNewItem(); });
+    add("Password generator", "zap", {}, [this] { sidebar_->select({SidebarSelection::Kind::Generator, 0}); });
     add("Lock vault", "lock", "Ctrl+L", [this] { emit lockRequested(); });
-    add("Go to All items", "layout-grid", {}, [this] {
+    add("Go to All Credentials", "layout-grid", {}, [this] {
         sidebar_->selectAllItems();
         listTabs_->button(0)->click();
     });
@@ -651,21 +669,24 @@ void VaultScreen::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     const bool wide = event->size().width() >= kShowDashboardFrom;
     dashboard_->setVisible(wide);
+    generator_->setRightColumnVisible(wide);
     clock_->setVisible(wide);
 }
 
 QList<QWidget*> VaultScreen::glassPanels() const {
     QList<QWidget*> panels{listCard_, detailCard_};
     panels.append(dashboardCards_);
+    panels.append(generator_->glassPanels());
     return panels;
 }
 
 QRect VaultScreen::bannerArea() const {
     // Across the list and detail cards, fading out before the date and the dashboard column
     // (so they sit on the dark sky, as in the design).
-    const int bottom = listCard_->y() + 40;  // a little way behind the cards' tops, fading out
-    const int right = detailCard_->geometry().right() + 60;
-    return QRect(QPoint(listCard_->x() - 40, 0), QPoint(std::min(right, width() - 1), bottom));
+    const QPoint list = listCard_->mapTo(this, QPoint(0, 0));  // the cards sit inside the pages
+    const int bottom = list.y() + 40;  // a little way behind the cards' tops, fading out
+    const int right = detailCard_->mapTo(this, QPoint(detailCard_->width(), 0)).x() + 60;
+    return QRect(QPoint(list.x() - 40, 0), QPoint(std::min(right, width() - 1), bottom));
 }
 
 void VaultScreen::updateClock() {
@@ -682,6 +703,11 @@ void VaultScreen::updateClock() {
 
 void VaultScreen::applySelection(const SidebarSelection& selection) {
     using Kind = SidebarSelection::Kind;
+    if (selection.kind == Kind::Generator) {
+        showGenerator(true);
+        return;
+    }
+    showGenerator(false);
     sidebarFilter_.favorites_only = selection.kind == Kind::Favorites;
     sidebarFilter_.uncategorized_only = selection.kind == Kind::Uncategorized;
     if (selection.kind == Kind::Category) {
@@ -743,7 +769,7 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
         return;  // cancelled, before or during the countdown: nothing was deleted
     }
     const QString quotedName = QString::fromUtf8("\u201c") + name + QString::fromUtf8("\u201d");
-    const QString itemsText = QString("%1 %2").arg(titles.size()).arg(titles.size() == 1 ? "item" : "items");
+    const QString itemsText = QString("%1 %2").arg(titles.size()).arg(titles.size() == 1 ? "credential" : "credentials");
     if (dialog.choice() == DeleteCategoryDialog::Choice::WithItems) {
         core::delete_category_and_entries(vault_->categories, vault_->entries, categoryId);
         emit notify(QString("Deleted %1 and %2.").arg(quotedName, itemsText));
@@ -958,7 +984,7 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
                                QString::fromStdString(category.icon),
                                static_cast<int>(counts.in_category(category.id)), listed(chosen, category.name)});
         }
-        heading = "Show items in any of these categories";
+        heading = "Show credentials in any of these categories";
         empty = "No categories yet";
         searchable = vault_->categories.size() > 6;
         break;
@@ -970,8 +996,8 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
             options.push_back({QString::fromStdString(tag.tag), QString::fromStdString(tag.tag), {},
                                static_cast<int>(tag.count), listed(chosen, tag.tag)});
         }
-        heading = "Show items with any of these tags";
-        empty = "No tags yet. Add tags to an item in its editor.";
+        heading = "Show credentials with any of these tags";
+        empty = "No tags yet. Add tags to a credential in its editor.";
         searchable = true;
         break;
     }
@@ -983,7 +1009,7 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
                            query.without_website});
         options.push_back({"category", "No category", "inbox", static_cast<int>(overview.uncategorized),
                            query.without_category});
-        heading = "Show items that are missing";
+        heading = "Show credentials that are missing";
         break;
     }
     case FilterBar::Updated: {
@@ -998,7 +1024,7 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
                                              });
             options.push_back({value, label, {}, static_cast<int>(count), std::string(value) == updatedValue(query.updated)});
         }
-        heading = "Show items last changed";
+        heading = "Show credentials last changed";
         openChip_ = which;
         filterDropdown_->open(filterBar_->chip(which), heading, std::move(options), false, {}, true);
         return;
@@ -1212,18 +1238,18 @@ void VaultScreen::updateListChrome() {
     const bool filtering = !query.empty() && !searching;
 
     const int shown = model_->rowCount();
-    footer_->setText(QString("Showing %1 of %2 %3").arg(shown).arg(total).arg(total == 1 ? "item" : "items"));
+    footer_->setText(QString("Showing %1 of %2 %3").arg(shown).arg(total).arg(total == 1 ? "credential" : "credentials"));
 
     if (shown == 0) {
-        QString message = "No items in this category yet.";
+        QString message = "No credentials in this category yet.";
         if (searching) {
-            message = "No items match your search.";
+            message = "No credentials match your search.";
         } else if (filtering) {
-            message = "No items match the filters.";
+            message = "No credentials match the filters.";
         } else if (tab_ == core::ListTab::Recent) {
             message = "Nothing used yet.\nItems you copy, reveal or open show up here.";
         } else if (tab_ == core::ListTab::Favorites || sidebarFilter_.favorites_only) {
-            message = "No favorites yet.\nClick the star on an item to add it.";
+            message = "No favorites yet.\nClick the star on a credential to add it.";
         }
         emptyLabel_->setText(message);
         listStack_->setCurrentWidget(emptyLabel_);
@@ -1545,7 +1571,7 @@ void VaultScreen::fitListTabs() {
             parts.badge->setVisible(counted && level < 2);
             parts.text->setVisible(!iconOnly);
             parts.button->setToolTip(iconOnly || level >= 2 ? QString(parts.text->text())
-                                     : i == 2 ? QString("Items you copied, revealed or opened, most recent first")
+                                     : i == 2 ? QString("Credentials you copied, revealed or opened, most recent first")
                                               : QString());
             parts.button->layout()->invalidate();
             const int width = parts.button->layout()->sizeHint().width();
@@ -1563,20 +1589,6 @@ void VaultScreen::fitListTabs() {
 void VaultScreen::placeSearchExtras() {
     const int h = search_->height();
     searchIcon_->setGeometry(14, (h - 20) / 2, 20, 20);
-    // The key-cap sits just before the sliders button; while there is text, the clear button
-    // takes its place.
-    const bool showKeycap = search_->text().isEmpty();
-    searchKeycap_->setVisible(showKeycap);
-    searchKeycap_->adjustSize();
-    const QSize cap = searchKeycap_->sizeHint();
-    int end = search_->width() - 9;
-    for (QObject* object : optionsAction_->associatedObjects()) {
-        if (auto* button = qobject_cast<QWidget*>(object); button != nullptr && button != search_) {
-            end = button->x() - 4;  // the sliders button Qt placed inside the box
-        }
-    }
-    searchKeycap_->setGeometry(end - cap.width(), (h - cap.height()) / 2, cap.width(), cap.height());
-    search_->setTextMargins(0, 0, showKeycap ? cap.width() + 8 : 0, 0);
 }
 
 void VaultScreen::focusList() {
@@ -1778,6 +1790,107 @@ QString quoted(const std::string& text) {
 
 }  // namespace
 
+void VaultScreen::showGenerator(bool show) {
+    if (show == (pages_->currentWidget() == generator_)) {
+        return;
+    }
+    if (show && !confirmLeaveEditor()) {
+        sidebar_->select(sidebar_->selection().kind == SidebarSelection::Kind::Generator ? SidebarSelection{}
+                                                                                         : sidebar_->selection());
+        return;
+    }
+    pages_->setCurrentWidget(show ? static_cast<QWidget*>(generator_) : vaultPage_);
+    pageTitle_->setText(show ? "Password Generator" : "My Vault");
+    pageSubtitle_->setText(show ? "Create strong, secure passwords for your accounts." : "Welcome back.");
+    crossFade(pages_);
+    emit bannerAreaChanged();
+}
+
+void VaultScreen::startNewItemWith(const QString& password) {
+    sidebar_->selectAllItems();  // back to the vault (signals applySelection)
+    showGenerator(false);
+    if (vault_ == nullptr || !confirmLeaveEditor()) {
+        generator_->noteHandOver("Not saved");
+        return;
+    }
+    core::EntryDraft draft;
+    draft.password = password.toStdString();
+    editingId_ = 0;
+    editorAnchorId_ = detail_->shownId();
+    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries));
+    core::wipe_secret(draft.password);
+    openEditor();
+    handOver_ = true;  // Recent Generations hears whether it gets saved
+    editor_->focusTitle();
+}
+
+void VaultScreen::updateItemWith(const QString& password) {
+    if (vault_ == nullptr || vault_->entries.empty()) {
+        generator_->noteHandOver("Not saved");
+        return;
+    }
+    // The picker's rows: the best matches for what is typed, or the first items in list order.
+    auto source = [this](const QString& typed) {
+        std::vector<PickerItem> items;
+        if (vault_ == nullptr) {
+            return items;
+        }
+        constexpr std::size_t kMaxItems = 6;
+        const core::SearchQuery query = core::parse_search(typed.trimmed().toStdString());
+        auto add = [&items](const core::Entry& entry, const QString& note) {
+            PickerItem item;
+            item.line.kind = PaletteEntry::Kind::Item;
+            item.line.title = QString::fromStdString(entry.title);
+            item.line.detail = EntryListModel::secondLineOf(entry);
+            item.line.note = note;
+            item.id = entry.id;
+            items.push_back(std::move(item));
+        };
+        if (query.empty()) {
+            for (std::size_t i = 0; i < vault_->entries.size() && i < kMaxItems; ++i) {
+                add(vault_->entries[i], {});
+            }
+        } else {
+            const auto ranked = core::search_entries(vault_->entries, vault_->categories, query);
+            for (std::size_t i = 0; i < ranked.size() && i < kMaxItems; ++i) {
+                const core::Entry& entry = vault_->entries[ranked[i].index];
+                add(entry, EntryListModel::foundInOf(entry, ranked[i].result));
+                for (const auto& range : core::highlight(entry.title, query)) {
+                    const int first = static_cast<int>(
+                        QString::fromUtf8(entry.title.data(), static_cast<qsizetype>(range.first)).size());
+                    const int last = static_cast<int>(
+                        QString::fromUtf8(entry.title.data(), static_cast<qsizetype>(range.second)).size());
+                    items.back().line.marks.append(QPoint(first, last - first));
+                }
+            }
+        }
+        return items;
+    };
+    ItemPicker picker("Update an existing credential",
+                      "Choose the credential that gets this password. It opens in the editor: nothing changes "
+                      "until you press Save.",
+                      source, this);
+    if (picker.exec() != QDialog::Accepted || !picker.chosenId() || findEntry(*picker.chosenId()) == nullptr) {
+        generator_->noteHandOver("Not saved");
+        return;
+    }
+    const std::int64_t id = *picker.chosenId();
+    sidebar_->selectAllItems();  // back to the vault (signals applySelection)
+    showGenerator(false);
+    if (pages_->currentWidget() == generator_) {
+        generator_->noteHandOver("Not saved");
+        return;  // stayed (unsaved changes kept)
+    }
+    editEntry(id, false);
+    if (editorOpen_ && editingId_ == id) {
+        editor_->setGeneratedPassword(password);
+        generator_->noteHandOver(QString("In %1, not saved yet").arg(quoted(findEntry(id)->title)));
+        handOver_ = true;
+    } else {
+        generator_->noteHandOver("Not saved");
+    }
+}
+
 void VaultScreen::startNewItem() {
     if (vault_ == nullptr || !confirmLeaveEditor()) {
         return;
@@ -1786,7 +1899,7 @@ void VaultScreen::startNewItem() {
     draft.category_id = sidebarFilter_.category_id;  // adding while a category is chosen: it goes there
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
-    editor_->start(EntryEditor::Mode::New, "New item", draft, vault_->categories, core::tags_in_use(vault_->entries));
+    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries));
     openEditor();
     editor_->focusTitle();
 }
@@ -1833,6 +1946,10 @@ void VaultScreen::saveEditor() {
     }
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     const bool changed = editor_->isDirty();
+    if (handOver_) {  // the generator's password is in this credential now
+        generator_->noteHandOver(QString("Saved to %1").arg(quoted(draft.title)));
+        handOver_ = false;
+    }
     if (editingId_ == 0) {
         const std::int64_t id = core::add_entry(vault_->entries, draft, now);
         closeEditor();
@@ -1870,7 +1987,7 @@ bool VaultScreen::confirmLeaveEditor() {
         const core::Entry* entry = editingId_ != 0 ? findEntry(editingId_) : nullptr;
         const QString message = entry != nullptr
             ? QString("Discard your changes to %1? They haven't been saved.").arg(quoted(entry->title))
-            : QString("Discard the new item? It hasn't been saved.");
+            : QString("Discard the new credential? It hasn't been saved.");
         ConfirmDialog dialog("Discard changes?", message, "Discard", this, "Keep editing");
         if (dialog.exec() != QDialog::Accepted) {
             return false;  // keep editing (the focus goes back to where it was)
@@ -1888,6 +2005,10 @@ void VaultScreen::openEditor() {
 }
 
 void VaultScreen::closeEditor() {
+    if (handOver_) {  // closed without saving the generator's password
+        generator_->noteHandOver("Not saved");
+        handOver_ = false;
+    }
     crossFade(detailStack_);  // the form fades back into the details
     editor_->clearAll();      // nothing typed stays behind in the hidden form
     editorOpen_ = false;

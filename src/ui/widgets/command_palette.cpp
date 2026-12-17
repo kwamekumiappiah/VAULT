@@ -109,7 +109,7 @@ void CommandPalette::showEntries(std::vector<PaletteEntry> entries, const QStrin
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const PaletteEntry& entry = entries_[i];
         if (first || entry.kind != section) {  // a heading over each group
-            auto* heading = new QLabel(entry.kind == PaletteEntry::Kind::Item ? "Items" : "Actions", rowsHost_);
+            auto* heading = new QLabel(entry.kind == PaletteEntry::Kind::Item ? "Credentials" : "Actions", rowsHost_);
             heading->setObjectName("paletteHeading");
             rows_->addWidget(heading);
             heading->show();  // added to a showing palette: not shown by itself

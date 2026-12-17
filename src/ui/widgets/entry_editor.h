@@ -16,6 +16,8 @@ class QToolButton;
 
 namespace vault::ui {
 
+class GeneratorPopover;
+
 class TagInput;
 
 // The form for adding or editing an item, shown in the detail card in place of the item's
@@ -51,6 +53,10 @@ public:
 
     void clearAll();  // empties every field (also the password) and any message
 
+    // A password from the generator replaces the one in the field (marked as a change, with a note
+    // under the field). Nothing is kept: Save keeps it, Cancel drops it.
+    void setGeneratedPassword(const QString& password);
+
 signals:
     void saveRequested();
     void cancelRequested(bool byEscape);  // Esc may ask first if there are changes; Cancel doesn't
@@ -79,6 +85,9 @@ private:
     QLineEdit* username_ = nullptr;
     QLineEdit* password_ = nullptr;
     QToolButton* showPassword_ = nullptr;
+    QToolButton* generateButton_ = nullptr;
+    GeneratorPopover* generator_ = nullptr;  // the 🎲's popover (made on first use)
+    QLabel* passwordNote_ = nullptr;  // "New password from the generator. Save to keep it."
     QComboBox* category_ = nullptr;
     TagInput* tags_ = nullptr;
     QPlainTextEdit* notes_ = nullptr;

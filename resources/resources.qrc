@@ -129,6 +129,7 @@
     <file>icons/chart-bar.svg</file>
     <file>icons/chart-bell-curve.svg</file>
     <file>icons/chart-candlestick.svg</file>
+    <file>icons/chart-column-big.svg</file>
     <file>icons/chart-column.svg</file>
     <file>icons/chart-gantt.svg</file>
     <file>icons/chart-line.svg</file>
@@ -301,6 +302,7 @@
     <file>icons/grape.svg</file>
     <file>icons/graph-hub.svg</file>
     <file>icons/graph-star.svg</file>
+    <file>icons/grip.svg</file>
     <file>icons/groceries.svg</file>
     <file>icons/guitar.svg</file>
     <file>icons/half-note.svg</file>
@@ -479,6 +481,7 @@
     <file>icons/receipt-text.svg</file>
     <file>icons/rectangle-goggles.svg</file>
     <file>icons/rectangle-horizontal-play.svg</file>
+    <file>icons/refresh-cw.svg</file>
     <file>icons/refrigerator.svg</file>
     <file>icons/repeat.svg</file>
     <file>icons/rewind.svg</file>
@@ -663,5 +666,7 @@
     <file>fonts/jetbrains-mono/JetBrainsMono-Regular.ttf</file>
     <file>fonts/jetbrains-mono/JetBrainsMono-Medium.ttf</file>
     <file>fonts/jetbrains-mono/OFL.txt</file>
+    <file>wordlists/eff_large_wordlist.txt</file>
+    <file>wordlists/eff_short_wordlist_1.txt</file>
   </qresource>
 </RCC>

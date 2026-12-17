@@ -8,6 +8,7 @@
 #include "core/vault_stats.h"
 
 class QButtonGroup;
+class QPushButton;
 class QLabel;
 class QTime;
 class QScrollArea;
@@ -22,7 +23,7 @@ class StatusCard;
 
 // Which filter row is selected in the sidebar.
 struct SidebarSelection {
-    enum class Kind { AllItems, Favorites, Category, Uncategorized };
+    enum class Kind { AllItems, Favorites, Category, Uncategorized, Generator };
     Kind kind = Kind::AllItems;
     qlonglong categoryId = 0;  // only used when kind == Category
 };
@@ -101,6 +102,8 @@ private:
     NavItem* allItems_ = nullptr;
     NavItem* favorites_ = nullptr;
     NavItem* uncategorized_ = nullptr;
+    NavItem* generator_ = nullptr;  // the Password Generator page
+    QPushButton* vaultPage_ = nullptr;  // "Vault": highlighted while a vault filter is chosen
     QWidget* categoryHeader_ = nullptr;
     QWidget* newCategory_ = nullptr;  // the "Create new category" row
     QLabel* chevron_ = nullptr;
