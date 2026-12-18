@@ -488,12 +488,11 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(generator_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Generator, 0}); });
     nav->addWidget(generator_);
 
-    // The Security page arrives later: visible, but disabled until then.
-    auto* security = new NavItem("shield", "Security", 0, content);
-    security->setCheckable(false);
-    security->setEnabled(false);
-    security->setToolTip("Coming later (with the Vault Health dashboard)");
-    nav->addWidget(security);
+    // The Security page (R4): weak, reused, old passwords. Chosen like the generator.
+    security_ = new NavItem("shield", "Security", 0, content);
+    filters_->addButton(security_);
+    connect(security_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Security, 0}); });
+    nav->addWidget(security_);
 
     // The Settings page: chosen like the generator.
     settings_ = new NavItem("settings", "Settings", 0, content);
@@ -872,6 +871,9 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
     } else if (selection.kind == Kind::Settings) {
         row = settings_;
         selection_ = selection;
+    } else if (selection.kind == Kind::Security) {
+        row = security_;
+        selection_ = selection;
     } else if (selection.kind == Kind::Uncategorized && !uncategorized_->isHidden()) {
         row = uncategorized_;
         selection_ = selection;
@@ -884,7 +886,8 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
         }
     }
     row->setChecked(true);  // setChecked() doesn't emit clicked(), so no extra signal
-    const bool inVault = selection_.kind != Kind::Generator && selection_.kind != Kind::Settings;
+    const bool inVault = selection_.kind != Kind::Generator && selection_.kind != Kind::Settings
+                         && selection_.kind != Kind::Security;
     if (vaultPage_->property("current").toBool() != inVault) {
         vaultPage_->setProperty("current", inVault);
         vaultPage_->style()->unpolish(vaultPage_);

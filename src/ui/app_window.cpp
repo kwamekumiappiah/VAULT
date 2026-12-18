@@ -29,6 +29,7 @@
 #include "ui/native_window.h"
 #include "ui/screens/setup_screen.h"
 #include "ui/screens/unlock_screen.h"
+#include "ui/generator_support.h"
 #include "ui/glass.h"
 #include "ui/layout_metrics.h"
 #include "ui/screens/settings_page.h"
@@ -319,6 +320,7 @@ void AppWindow::startUnlock() {
     if (password.empty()) {
         return;
     }
+    pendingMasterStrength_ = passwordScorer().score(password).strength;  // only the level is kept
     unlockScreen_->setBusy(true);
     working_ = true;
     worker_ = std::thread([this, password = std::move(password)]() mutable {
@@ -337,6 +339,7 @@ void AppWindow::startCreate() {
     if (password.empty()) {
         return;
     }
+    pendingMasterStrength_ = passwordScorer().score(password).strength;  // only the level is kept
     setupScreen_->setBusy(true);
     working_ = true;
     worker_ = std::thread([this, password = std::move(password)]() mutable {
@@ -354,6 +357,8 @@ void AppWindow::finishOpen(core::session::Status status, bool created) {
     if (status.ok()) {
         failedAttempts_ = 0;
         applySettings(session_.settings());
+        vaultScreen_->setMasterStrength(pendingMasterStrength_);
+        pendingMasterStrength_.reset();
         showVault();
         if (created) {
             toast_->showMessage("Your vault is ready. Everything you add is encrypted on this PC.", 6000);
@@ -362,6 +367,7 @@ void AppWindow::finishOpen(core::session::Status status, bool created) {
     }
     const QString path = QDir::toNativeSeparators(QString::fromStdWString(vaultPath_.wstring()));
     QString problem;
+    pendingMasterStrength_.reset();
     switch (status.code()) {
     case ErrorCode::WrongPasswordOrDamaged:
         ++failedAttempts_;
@@ -410,7 +416,12 @@ void AppWindow::changeMasterPassword() {
             if (!session_.is_unlocked()) {
                 return core::session::Status(core::session::ErrorCode::NotUnlocked, "The vault is locked");
             }
-            return session_.change_master_password(current, next, core::crypto::default_kdf_cost());
+            const core::session::Status status =
+                session_.change_master_password(current, next, core::crypto::default_kdf_cost());
+            if (status.ok()) {
+                vaultScreen_->setMasterStrength(passwordScorer().score(next).strength);
+            }
+            return status;
         },
         this);
     openDialog_ = &dialog;

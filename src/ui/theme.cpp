@@ -274,6 +274,24 @@ QToolButton#addTag           { background: transparent; border: 1px dashed @bord
                                padding: 2px 10px; color: @color-sky; font-size: @size-caption; font-weight: @weight-caption; }
 QToolButton#addTag:hover     { border-color: @color-sky; background-color: @glass-hover; }
 
+/* Dashboard (R4): Vault Health, Quick Actions, Insights; and the Security page */
+QLabel#healthCheck           { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-body; background: transparent; }
+QPushButton#quickAction      { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px;
+                               color: @text-primary; font-size: @size-label; font-weight: @weight-label; padding: 8px 6px; }
+QPushButton#quickAction:hover   { background-color: @glass-hover; border-color: @color-sky; }
+QPushButton#quickAction:pressed { background-color: @bg-card; }
+QPushButton#quickAction:focus   { outline: none; }
+QPushButton#cardArrow        { background: transparent; border: none; border-radius: 8px; padding: 4px; }
+QPushButton#cardArrow:hover  { background-color: @bg-elevated; }
+QFrame#insightsFine          { background-color: @glass-inner; border: 1px solid @color-primary; border-radius: 12px; }
+QFrame#insightsFine QLabel   { background: transparent; }
+QLabel#insightsFineTitle     { color: @text-primary; font-size: @size-body; font-weight: @weight-label; }
+QLabel#insightsFineText      { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
+QFrame#securityRow           { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
+QFrame#securityRow QLabel    { background: transparent; }
+QPushButton#smallButton[accent="true"]       { background-color: @color-primary; border: none; color: @text-primary; }
+QPushButton#smallButton[accent="true"]:hover { background-color: @color-blue; }
+
 /* Detail card with nothing chosen: the welcome panel */
 QLabel#welcomeTitle          { color: @text-primary; font-size: @size-card; font-weight: @weight-card; }
 QLabel#welcomeText           { color: @text-secondary; font-size: @size-body; font-weight: @weight-secondary; }

@@ -138,6 +138,7 @@ std::int64_t add_entry(std::vector<Entry>& entries, const EntryDraft& draft, std
     apply(entry, draft);
     entry.created_at = now;
     entry.updated_at = now;
+    entry.password_changed_at = entry.has_password ? now : 0;
     entries.insert(entries.begin(), entry);  // new items start at the top of "My order"
     return entry.id;
 }
@@ -151,6 +152,8 @@ bool update_entry(std::vector<Entry>& entries, std::int64_t id, const EntryDraft
     apply(changed, draft);
     if (!draft.password_edited) {
         changed.has_password = it->has_password;  // the password wasn't touched: it is still there (or not)
+    } else {
+        changed.password_changed_at = changed.has_password ? now : 0;  // a new password starts a new age
     }
     const bool same = changed.title == it->title && changed.subtitle == it->subtitle
                       && changed.username == it->username && !draft.password_edited

@@ -70,6 +70,8 @@
 #include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
 #include "ui/widgets/selection_panel.h"
+#include "ui/screens/security_page.h"
+#include "ui/generator_support.h"
 #include "ui/widgets/detail_welcome.h"
 #include "ui/widgets/entry_editor.h"
 #include "ui/widgets/entry_row_delegate.h"
@@ -90,23 +92,6 @@ constexpr int kShowDashboardFrom = 1110;  // narrower than this: the dashboard c
 QFrame* makeCard(QWidget* parent) {
     auto* card = new QFrame(parent);
     card->setObjectName("card");
-    return card;
-}
-
-// An empty dashboard card with its title. The contents arrive in R4.
-QFrame* makePlaceholderCard(const QString& title, QWidget* parent) {
-    QFrame* card = makeCard(parent);
-    auto* heading = new QLabel(title, card);
-    heading->setObjectName("cardTitle");
-    auto* note = new QLabel("Coming in R4", card);
-    note->setObjectName("hint");
-
-    auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(18, 16, 18, 16);
-    layout->setSpacing(6);
-    layout->addWidget(heading);
-    layout->addWidget(note);
-    layout->addStretch();
     return card;
 }
 
@@ -409,18 +394,36 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     detailLayout->setContentsMargins(0, 0, 0, 0);
     detailLayout->addWidget(detailStack_);
 
-    // --- Dashboard column (filled in R4) ---
+    // --- Dashboard column (R4): Vault Health, Quick Actions, Insights ---
     dashboard_ = new QWidget(this);
     dashboard_->setFixedWidth(kDashboardWidth);
     auto* dashboardLayout = new QVBoxLayout(dashboard_);
     dashboardLayout->setContentsMargins(0, 0, 0, 0);
     dashboardLayout->setSpacing(16);
-    for (const auto& [title, stretch] : {std::pair<const char*, int>{"Vault Health", 3}, {"Quick Actions", 2}, {"Insights", 2}}) {
-        QFrame* card = makePlaceholderCard(title, dashboard_);
+    healthCard_ = new VaultHealthCard;
+    quickCard_ = new QuickActionsCard;
+    insightsCard_ = new InsightsCard;
+    for (const auto& [content, stretch] : {std::pair<QWidget*, int>{healthCard_, 5}, {quickCard_, 3}, {insightsCard_, 3}}) {
+        QFrame* card = makeCard(dashboard_);
         makeGlass(card);
+        auto* cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(0, 0, 0, 0);
+        content->setParent(card);
+        cardLayout->addWidget(content);
         dashboardCards_.push_back(card);
         dashboardLayout->addWidget(card, stretch);
     }
+    connect(healthCard_, &VaultHealthCard::issuesRequested, this, [this] { openSecurity(); });
+    connect(quickCard_, &QuickActionsCard::addRequested, this, &VaultScreen::startNewItem);
+    connect(quickCard_, &QuickActionsCard::generateRequested, this,
+            [this] { sidebar_->select(SidebarSelection{SidebarSelection::Kind::Generator, 0}); });
+    connect(quickCard_, &QuickActionsCard::securityRequested, this, [this] { openSecurity(); });
+    connect(quickCard_, &QuickActionsCard::lockRequested, this, &VaultScreen::lockRequested);
+    connect(insightsCard_, &InsightsCard::sectionRequested, this, [this](SecuritySection s) { openSecurity(s); });
+    connect(insightsCard_, &InsightsCard::securityRequested, this, [this] { openSecurity(); });
+    auditTimer_ = new QTimer(this);
+    auditTimer_->setInterval(10);
+    connect(auditTimer_, &QTimer::timeout, this, &VaultScreen::auditStep);
 
     // --- Assemble: the "My Vault" strip across the top, then list | detail | dashboard, all
     // with the same top and bottom (the sidebar is placed beside this screen by AppWindow) ---
@@ -442,6 +445,18 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     // The Settings page: the same three columns again.
     settings_ = new SettingsPage(pages_);
     pages_->addWidget(settings_);
+    // The Security page (R4).
+    security_ = new SecurityPage(pages_);
+    pages_->addWidget(security_);
+    connect(security_, &SecurityPage::openRequested, this, [this](qlonglong id) {
+        sidebar_->select(SidebarSelection{});  // All Credentials, so it is surely in the list
+        selectEntry(id);
+    });
+    connect(security_, &SecurityPage::changeRequested, this, [this](qlonglong id) {
+        sidebar_->select(SidebarSelection{});
+        selectEntry(id);
+        editEntry(id);
+    });
     connect(generator_, &GeneratorPage::copyRequested, this,
             [this](const QString& password) { emit copyRequested(password, true, "Password"); });
     connect(generator_, &GeneratorPage::saveRequested, this, &VaultScreen::startNewItemWith);
@@ -552,6 +567,7 @@ void VaultScreen::loadVault(core::VaultData* vault, core::VaultSession* session)
     }
     sidebarFilter_ = core::EntryFilter{};
     refreshVault();
+    startAudit();
 }
 
 void VaultScreen::clearSensitiveData() {
@@ -567,6 +583,16 @@ void VaultScreen::clearSensitiveData() {
     detail_->clear();
     detail_->welcome()->clear();  // no numbers left behind
     selectionPanel_->clear();     // no titles left behind either
+    auditTimer_->stop();           // vault health: the key, the fingerprints and the results go
+    auditKey_.wipe();
+    checks_.clear();
+    checkedDate_.clear();
+    auditQueue_.clear();
+    report_ = core::AuditReport{};
+    masterStrength_.reset();
+    healthCard_->clear();
+    insightsCard_->clear();
+    security_->clear();
     forgetUndo();                  // a deleted item is not kept past a lock
     recentSearches_.clear();       // searches can hold sensitive words
     if (searchOptions_ != nullptr) {
@@ -739,6 +765,10 @@ void VaultScreen::applySelection(const SidebarSelection& selection) {
     }
     if (selection.kind == Kind::Settings) {
         showPage(Page::Settings);
+        return;
+    }
+    if (selection.kind == Kind::Security) {
+        showPage(Page::Security);
         return;
     }
     showPage(Page::Vault);
@@ -1141,7 +1171,18 @@ void VaultScreen::onSearchTextChanged(const QString& text) {
     }
 }
 
+void VaultScreen::setMasterStrength(std::optional<core::Strength> strength) {
+    masterStrength_ = strength;
+    if (vault_ != nullptr) {
+        updateHealth();
+    }
+}
+
 void VaultScreen::applySettings(const core::Settings& settings) {
+    autoLockMinutes_ = settings.auto_lock_minutes;
+    if (vault_ != nullptr) {
+        updateHealth();
+    }
     defaultCategory_ = settings.default_category;
     detail_->setRevealSeconds(settings.reveal_hide_seconds);
     rememberSearches_ = settings.remember_searches;
@@ -1513,6 +1554,7 @@ void VaultScreen::refreshVault() {
         editor_->setCategories(vault_->categories);  // a category made or changed while editing is there at once
     }
     applySelection(sidebar_->selection());  // re-filters (and falls back to All Items if needed)
+    updateHealth();
 }
 
 bool VaultScreen::handleListKey(QKeyEvent* event) {
@@ -1912,6 +1954,7 @@ QString quoted(const std::string& text) {
 void VaultScreen::showPage(Page page) {
     QWidget* target = page == Page::Generator  ? static_cast<QWidget*>(generator_)
                       : page == Page::Settings ? static_cast<QWidget*>(settings_)
+                      : page == Page::Security ? static_cast<QWidget*>(security_)
                                                : vaultPage_;
     if (pages_->currentWidget() == target) {
         return;
@@ -1921,8 +1964,9 @@ void VaultScreen::showPage(Page page) {
     }
     if (page == Page::Generator && !generator_->picking() && !confirmLeaveEditor()) {
         // Stayed: the sidebar goes back to the page still showing.
-        sidebar_->select(pages_->currentWidget() == settings_ ? SidebarSelection{SidebarSelection::Kind::Settings, 0}
-                                                              : SidebarSelection{});
+        sidebar_->select(pages_->currentWidget() == settings_   ? SidebarSelection{SidebarSelection::Kind::Settings, 0}
+                         : pages_->currentWidget() == security_ ? SidebarSelection{SidebarSelection::Kind::Security, 0}
+                                                                : SidebarSelection{});
         return;
     }
     if (page == Page::Settings && vault_ != nullptr) {
@@ -1934,6 +1978,10 @@ void VaultScreen::showPage(Page page) {
     case Page::Generator:
         pageTitle_->setText("Password Generator");
         pageSubtitle_->setText("Create strong, secure passwords for your accounts.");
+        break;
+    case Page::Security:
+        pageTitle_->setText("Security");
+        pageSubtitle_->setText("Find weak, reused and old passwords, and fix them one by one.");
         break;
     case Page::Settings:
         pageTitle_->setText("Settings");
@@ -2548,6 +2596,10 @@ bool VaultScreen::saveCredential(std::int64_t id, std::optional<std::string_view
     if (session_ == nullptr || entry == nullptr) {
         return false;
     }
+    if (password) {
+        checks_.erase(id);  // a new password: checked again (updateHealth queues it)
+        checkedDate_.erase(id);
+    }
     return saved(session_->save_credential(*entry, password, position));
 }
 
@@ -2583,6 +2635,109 @@ void VaultScreen::savePresets() {
         presets.push_back(toPreset(rules));
     }
     saved(session_->save_presets(presets));
+}
+
+// --- Vault health (R4) ---
+
+void VaultScreen::startAudit() {
+    checks_.clear();
+    checkedDate_.clear();
+    auditQueue_.clear();
+    if (!core::crypto::SecureKey::generate(auditKey_).ok()) {
+        auditKey_.wipe();  // no key: no fingerprints; the cards say nothing was checked
+    }
+    updateHealth();
+}
+
+void VaultScreen::auditStep() {
+    if (session_ == nullptr || vault_ == nullptr || auditKey_.empty()) {
+        auditTimer_->stop();
+        return;
+    }
+    constexpr int kPerStep = 4;  // scoring takes a few ms each: small steps keep the window smooth
+    for (int done = 0; done < kPerStep && !auditQueue_.empty(); ++done) {
+        const std::int64_t id = auditQueue_.back();
+        auditQueue_.pop_back();
+        const core::Entry* entry = findEntry(id);
+        if (entry == nullptr || !entry->has_password) {
+            continue;
+        }
+        core::SecretBytes bytes;
+        if (!session_->password_of(id, bytes).ok()) {
+            continue;  // gone or damaged: not counted
+        }
+        const std::string_view password(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        const std::optional<core::Fingerprint> fingerprint = core::password_fingerprint(auditKey_, password);
+        const core::StrengthReport strength =
+            passwordScorer().score(password, {entry->title, entry->username, entry->url});
+        bytes.clear();  // wiped now; only the level and the fingerprint stay
+        if (fingerprint) {
+            checks_[id] = core::PasswordCheck{strength.strength, *fingerprint};
+            checkedDate_[id] = entry->password_changed_at;
+        }
+    }
+    if (auditQueue_.empty()) {
+        auditTimer_->stop();
+    }
+    updateHealth();
+}
+
+void VaultScreen::updateHealth() {
+    if (vault_ == nullptr) {
+        return;
+    }
+    // Forget checks for credentials gone or without a password; queue new or changed passwords.
+    std::unordered_map<std::int64_t, const core::Entry*> live;
+    for (const core::Entry& entry : vault_->entries) {
+        live[entry.id] = &entry;
+    }
+    for (auto it = checks_.begin(); it != checks_.end();) {
+        const auto found = live.find(it->first);
+        const bool stale = found == live.end() || !found->second->has_password
+                           || checkedDate_[it->first] != found->second->password_changed_at;
+        if (stale) {
+            checkedDate_.erase(it->first);
+            it = checks_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!auditKey_.empty()) {
+        for (auto it = vault_->entries.rbegin(); it != vault_->entries.rend(); ++it) {  // top of the list first
+            if (it->has_password && checks_.count(it->id) == 0
+                && std::find(auditQueue_.begin(), auditQueue_.end(), it->id) == auditQueue_.end()) {
+                auditQueue_.push_back(it->id);
+            }
+        }
+        if (!auditQueue_.empty() && !auditTimer_->isActive()) {
+            auditTimer_->start();
+        }
+    }
+    const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+    report_ = core::audit_vault(vault_->entries, checks_, now);
+    const bool checking = !auditQueue_.empty();
+
+    HealthState state;
+    state.score = report_.score;
+    state.checking = checking;
+    state.issues = report_.issues();
+    state.master = masterStrength_;
+    state.autoLockMinutes = autoLockMinutes_;
+    healthCard_->setState(state);
+    insightsCard_->setReport(report_, checking);
+    if (pages_->currentWidget() == security_ || !checking) {  // while checking, the hidden page waits
+        security_->setData(vault_->entries, report_, checking, now);
+    }
+}
+
+void VaultScreen::openSecurity(std::optional<SecuritySection> section) {
+    sidebar_->select(SidebarSelection{SidebarSelection::Kind::Security, 0});
+    if (vault_ != nullptr) {
+        security_->setData(vault_->entries, report_, !auditQueue_.empty(), QDateTime::currentSecsSinceEpoch());
+    }
+    if (section) {
+        security_->showSection(*section);
+    }
 }
 
 // --- Several at once (X1) ---

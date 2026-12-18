@@ -138,10 +138,11 @@ int main() {
         CHECK(entries[0].created_at == 5000 && entries[0].updated_at == 5000);
         CHECK(!entries[0].favorite && entries[0].last_used_at == 0);
         CHECK(entries[0].has_password);                     // M16: from the draft's password
+        CHECK(entries[0].password_changed_at == 5000);      // R4: its age starts now
         EntryDraft none = valid_draft();
         none.password.clear();
         add_entry(entries, none, 5100);
-        CHECK(!entries[0].has_password);
+        CHECK(!entries[0].has_password && entries[0].password_changed_at == 0);
     }
 
     // --- Editing ---
@@ -168,10 +169,18 @@ int main() {
         d.password_edited = true;
         CHECK(update_entry(entries, 2, d, 9100));
         CHECK(entries[1].has_password);
+        CHECK(entries[1].password_changed_at == 9100);  // R4: a new password starts a new age
+        {   // an edit that leaves the password alone keeps its age
+            EntryDraft notes = draft_from(entries[1]);
+            notes.notes = "changed notes";
+            CHECK(update_entry(entries, 2, notes, 9150));
+            CHECK(entries[1].password_changed_at == 9100 && entries[1].updated_at == 9150);
+        }
         // Clearing the password clears has_password and counts as an edit.
         d.password.clear();
         CHECK(update_entry(entries, 2, d, 9200));
         CHECK(!entries[1].has_password && entries[1].updated_at == 9200);
+        CHECK(entries[1].password_changed_at == 0);  // no password, no age
         // Not edited: the password stays as it is, whatever the draft's text.
         d.password_edited = false;
         entries[1].has_password = true;

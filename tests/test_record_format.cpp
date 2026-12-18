@@ -105,7 +105,8 @@ bool same_details(const Entry& a, const Entry& b) {
     return a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.username == b.username &&
            a.url == b.url && a.notes == b.notes && a.category_id == b.category_id && a.favorite == b.favorite &&
            a.tags == b.tags && a.created_at == b.created_at && a.updated_at == b.updated_at &&
-           a.last_used_at == b.last_used_at && a.has_password == b.has_password;
+           a.last_used_at == b.last_used_at && a.has_password == b.has_password &&
+           a.password_changed_at == b.password_changed_at;
 }
 
 bool same_settings(const Settings& a, const Settings& b) {
@@ -240,6 +241,15 @@ int main() {
             Bytes two = content_of(*body);
             two.back() = 2;  // a bool must be 0 or 1
             CHECK(!decode_credential(padded(two)));
+        }
+
+        // R4: the password-changed date round-trips; left out while 0 (older vaults have none).
+        {
+            Entry dated = e;
+            dated.password_changed_at = 1700005555;
+            const auto dated_back = decode_credential(encode_credential(dated, 5).value_or(Bytes{}));
+            CHECK(dated_back.has_value() && dated_back->entry.password_changed_at == 1700005555);
+            CHECK(back->entry.password_changed_at == 0);  // `e` has none: decoded as "not known"
         }
 
         // The password's bytes appear nowhere in the details body.

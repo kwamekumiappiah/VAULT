@@ -34,6 +34,8 @@ opened); they never decorate or slow a task down.
 | Entry list | The rows cross-fade when the tab, sort, filter or sidebar choice changes (not while typing a search) | `kFast` |
 | Entry detail | Cross-fades from one entry to the next; the tab underline slides to the chosen tab | `kFast` / `kNormal` |
 | Selection panel (X1) | The details cross-fade into the "N credentials selected" panel and back | cross-fade, `kFast` |
+| Vault Health ring (R4) | The ring fills from empty to the score the first time it appears, then slides to a new score | `kShowpiece` |
+| Security page (R4) | Cross-fades in like the other pages | cross-fade, `kFast` |
 | Entry list: rearranging | Rows slide to their new places when an item is moved (drag, Alt+↑/↓, Move up/down/to top/to bottom); the moved one passes over the others, which fade as they're covered. A cancelled drag slides back | `kNormal` |
 | Entry list: tabs | The blue pill (and its glow) slides from the old tab to the chosen one | `kNormal` |
 | Filter chips | When a filter is added or removed, the chips row cross-fades into its new look (a chip turning blue with its value, or back) | cross-fade, `kFast` |

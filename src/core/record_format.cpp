@@ -87,7 +87,10 @@ constexpr std::uint8_t kPosition = 13;   // place in "My order", 0 = top
 // M16: whether the credential has a password (in the `secrets` table). Kept in the details so the
 // list, search and filters can show "no password" without decrypting any password.
 constexpr std::uint8_t kHasPassword = 14;
-constexpr std::array<Spec, 14> kSpecs = {{
+// R4: when the password was last set (Entry::password_changed_at). Optional: credentials saved
+// before R4 don't have it, and it is left out while it is 0.
+constexpr std::uint8_t kPasswordChanged = 15;
+constexpr std::array<Spec, 15> kSpecs = {{
     any_int(kId),
     text(kTitle, kMaxTitleBytes),
     text(kSubtitle, kMaxSubtitleBytes),
@@ -102,6 +105,7 @@ constexpr std::array<Spec, 14> kSpecs = {{
     any_int(kLastUsed),
     position_int(kPosition),
     boolean(kHasPassword),
+    optional_int(kPasswordChanged),
 }};
 }  // namespace credential
 
@@ -692,6 +696,9 @@ std::optional<Bytes> encode_credential(const Entry& entry, std::int64_t position
     w.integer(c::kLastUsed, entry.last_used_at);
     w.integer(c::kPosition, position);
     w.flag(c::kHasPassword, entry.has_password);
+    if (entry.password_changed_at != 0) {
+        w.integer(c::kPasswordChanged, entry.password_changed_at);
+    }
     return finish(std::move(body), w);
 }
 
@@ -831,6 +838,9 @@ std::optional<CredentialRecord> decode_credential(const Bytes& body) {
     e.last_used_at = f.integer(c::kLastUsed);
     record.position = f.integer(c::kPosition);
     e.has_password = f.flag(c::kHasPassword);
+    if (f.has(c::kPasswordChanged)) {
+        e.password_changed_at = f.integer(c::kPasswordChanged);
+    }
     return record;
 }
 

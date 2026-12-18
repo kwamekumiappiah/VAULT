@@ -79,6 +79,8 @@ add_library(vault_core STATIC
   src/core/vault_file.cpp
   src/core/vault_session.h
   src/core/vault_session.cpp
+  src/core/vault_audit.h
+  src/core/vault_audit.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -171,6 +173,10 @@ add_executable(vault
   src/ui/dialogs/change_master_dialog.cpp
   src/ui/widgets/selection_panel.h
   src/ui/widgets/selection_panel.cpp
+  src/ui/widgets/dashboard_cards.h
+  src/ui/widgets/dashboard_cards.cpp
+  src/ui/screens/security_page.h
+  src/ui/screens/security_page.cpp
   src/ui/screens/vault_screen.h
   src/ui/screens/vault_screen.cpp
   src/ui/screens/generator_page.h

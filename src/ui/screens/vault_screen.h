@@ -5,15 +5,19 @@
 #include <QWidget>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "core/entry.h"
 #include "core/entry_edit.h"
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
+#include "core/crypto.h"
 #include "core/settings.h"
+#include "core/vault_audit.h"
 #include "core/vault_session.h"
 #include "ui/widgets/command_palette.h"
+#include "ui/widgets/dashboard_cards.h"  // SecuritySection: a slot parameter
 #include "ui/widgets/filter_bar.h"  // FilterBar::Chip: a slot parameter
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
@@ -168,7 +172,7 @@ private:
     void startNewItemWith(const QString& password);  // "Save to Vault" on the generator page
     // "Update an existing item": choose an item, then edit it with this password filled in.
     void updateItemWith(const QString& password);
-    enum class Page { Vault, Generator, Settings };
+    enum class Page { Vault, Generator, Settings, Security };
     void showPage(Page page);
     std::optional<std::int64_t> defaultCategoryIfAny() const;  // Settings' default, if it still exists  // the generator or settings page in place of the vault's columns
     void showGenerator(bool show) { showPage(show ? Page::Generator : Page::Vault); }
@@ -295,6 +299,8 @@ public:
     // Settings that the vault's parts follow: the default category, how long a revealed password
     // shows, whether searches are remembered, Recent Generations and the generator's defaults.
     void applySettings(const core::Settings& settings);
+    // The master password's strength level, scored at unlock (nothing else about it is kept).
+    void setMasterStrength(std::optional<core::Strength> strength);
 
 private:
     QLabel* pageTitle_ = nullptr;
@@ -305,6 +311,26 @@ private:
     QFrame* listCard_ = nullptr;
     QFrame* detailCard_ = nullptr;
     QList<QWidget*> dashboardCards_;
+
+    // --- Vault health (R4) ---
+    // After unlock each password is decrypted once, scored and fingerprinted, then wiped; only
+    // the PasswordCheck stays (see core/vault_audit.h). A few per step, so the window never stalls.
+    void startAudit();
+    void auditStep();
+    void updateHealth();                        // queue what changed, then refresh the cards and page
+    void openSecurity(std::optional<SecuritySection> section = std::nullopt);
+    class VaultHealthCard* healthCard_ = nullptr;
+    class QuickActionsCard* quickCard_ = nullptr;
+    class InsightsCard* insightsCard_ = nullptr;
+    class SecurityPage* security_ = nullptr;
+    core::crypto::SecureKey auditKey_;          // random per unlock, wiped on lock
+    std::unordered_map<std::int64_t, core::PasswordCheck> checks_;
+    std::unordered_map<std::int64_t, std::int64_t> checkedDate_;  // password_changed_at when checked
+    std::vector<std::int64_t> auditQueue_;
+    class QTimer* auditTimer_ = nullptr;
+    core::AuditReport report_;
+    std::optional<core::Strength> masterStrength_;
+    int autoLockMinutes_ = 0;
     void updateClock();
 
     core::VaultData* vault_ = nullptr;      // not owned; nullptr while locked

@@ -6,11 +6,13 @@
 
 #include "core/auto_lock.h"
 #include "core/entry.h"
+#include "core/password_generator.h"
 #include "core/settings.h"
 #include "core/vault_session.h"
 
 #include <atomic>
 #include <filesystem>
+#include <optional>
 #include <thread>
 
 class QStackedWidget;
@@ -86,6 +88,9 @@ private:
     // session is touched by one thread at a time: never by the UI while `working_`.
     std::thread worker_;
     bool working_ = false;
+    // The master password's strength level (only the level), scored as it is typed in; handed to
+    // the Vault Health card once the vault opens.
+    std::optional<core::Strength> pendingMasterStrength_;
     int failedAttempts_ = 0;  // wrong master passwords in a row (a growing wait after each)
 
     void showStartScreen();   // Setup if there's no vault file, Unlock otherwise

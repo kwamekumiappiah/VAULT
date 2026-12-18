@@ -34,6 +34,9 @@ struct Entry {
     std::int64_t created_at = 0;              // Unix time in seconds
     std::int64_t updated_at = 0;              // Unix time in seconds
     std::int64_t last_used_at = 0;            // Unix time of the last copy/reveal/open; 0 = never
+    // R4: when the password itself was last set or changed (not any edit). 0 = not known (a
+    // credential saved before R4): use created_at instead, see password_date().
+    std::int64_t password_changed_at = 0;
 };
 
 // Everything in an unlocked vault.
