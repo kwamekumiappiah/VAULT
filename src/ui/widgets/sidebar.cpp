@@ -488,20 +488,18 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     connect(generator_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Generator, 0}); });
     nav->addWidget(generator_);
 
-    // Pages that arrive later: visible, but disabled until their milestone.
-    struct LaterPage {
-        const char* icon;
-        const char* text;
-        const char* tooltip;
-    };
-    for (const LaterPage& page : {LaterPage{"shield", "Security", "Coming later (after M10)"},
-                                  LaterPage{"settings", "Settings", "Coming in M12"}}) {
-        auto* item = new NavItem(page.icon, page.text, 0, content);
-        item->setCheckable(false);
-        item->setEnabled(false);
-        item->setToolTip(page.tooltip);
-        nav->addWidget(item);
-    }
+    // The Security page arrives later: visible, but disabled until then.
+    auto* security = new NavItem("shield", "Security", 0, content);
+    security->setCheckable(false);
+    security->setEnabled(false);
+    security->setToolTip("Coming later (with the Vault Health dashboard)");
+    nav->addWidget(security);
+
+    // The Settings page: chosen like the generator.
+    settings_ = new NavItem("settings", "Settings", 0, content);
+    filters_->addButton(settings_);
+    connect(settings_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Settings, 0}); });
+    nav->addWidget(settings_);
     nav->addStretch(0);  // spare space goes here once the category list shows every row
 
     navScroll_ = new QScrollArea(this);
@@ -755,6 +753,10 @@ void Sidebar::setUnlockedAt(const QTime& time) {
     status_->setUnlockedAt(time);
 }
 
+void Sidebar::setAutoLock(bool enabled, int secondsLeft, double fractionLeft, bool warning) {
+    status_->setAutoLock(enabled, secondsLeft, fractionLeft, warning);
+}
+
 void Sidebar::clear() {
     removeCategoryItems();
     // Counts are vault data too: replace them with nothing.
@@ -867,6 +869,9 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
     } else if (selection.kind == Kind::Generator) {
         row = generator_;
         selection_ = selection;
+    } else if (selection.kind == Kind::Settings) {
+        row = settings_;
+        selection_ = selection;
     } else if (selection.kind == Kind::Uncategorized && !uncategorized_->isHidden()) {
         row = uncategorized_;
         selection_ = selection;
@@ -879,7 +884,7 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
         }
     }
     row->setChecked(true);  // setChecked() doesn't emit clicked(), so no extra signal
-    const bool inVault = selection_.kind != Kind::Generator;
+    const bool inVault = selection_.kind != Kind::Generator && selection_.kind != Kind::Settings;
     if (vaultPage_->property("current").toBool() != inVault) {
         vaultPage_->setProperty("current", inVault);
         vaultPage_->style()->unpolish(vaultPage_);

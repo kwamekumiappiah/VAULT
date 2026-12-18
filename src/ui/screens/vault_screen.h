@@ -11,6 +11,7 @@
 #include "core/entry_edit.h"
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
+#include "core/settings.h"
 #include "ui/widgets/command_palette.h"
 #include "ui/widgets/filter_bar.h"  // FilterBar::Chip: a slot parameter
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
@@ -34,6 +35,7 @@ namespace vault::ui {
 
 class EntryDetail;
 class GeneratorPage;
+class SettingsPage;
 class FilterDropdown;
 class SearchOptions;
 class EntryEditor;
@@ -163,7 +165,10 @@ private:
     void startNewItemWith(const QString& password);  // "Save to Vault" on the generator page
     // "Update an existing item": choose an item, then edit it with this password filled in.
     void updateItemWith(const QString& password);
-    void showGenerator(bool show);  // the generator page in place of the vault's columns
+    enum class Page { Vault, Generator, Settings };
+    void showPage(Page page);
+    std::optional<std::int64_t> defaultCategoryIfAny() const;  // Settings' default, if it still exists  // the generator or settings page in place of the vault's columns
+    void showGenerator(bool show) { showPage(show ? Page::Generator : Page::Vault); }
     // 🎲 → More options… in the editor: the full generator for the credential being edited. The
     // editor stays open (hidden) with everything typed; Use Password or Back returns to it.
     void openGeneratorForEditor();
@@ -259,9 +264,17 @@ private:
     QStackedWidget* pages_ = nullptr;   // the vault's columns | the generator page
     QWidget* vaultPage_ = nullptr;
     GeneratorPage* generator_ = nullptr;
+    SettingsPage* settings_ = nullptr;
+    std::optional<std::int64_t> defaultCategory_;  // from Settings: where new credentials start
+    bool rememberSearches_ = true;                  // from Settings
+    std::optional<core::Settings> applied_;         // the last settings applied (to see what changed)
 
 public:
     GeneratorPage* generatorPage() const { return generator_; }  // for the clipboard status
+    SettingsPage* settingsPage() const { return settings_; }      // the app reads its changes
+    // Settings that the vault's parts follow: the default category, how long a revealed password
+    // shows, whether searches are remembered, Recent Generations and the generator's defaults.
+    void applySettings(const core::Settings& settings);
 
 private:
     QLabel* pageTitle_ = nullptr;

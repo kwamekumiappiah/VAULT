@@ -229,7 +229,8 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     generate->setCursor(Qt::PointingHandCursor);
     generate->setFocusPolicy(Qt::NoFocus);
     connect(generate, &QToolButton::clicked, this, [this] {
-        if (generator_ == nullptr) {
+        const bool created = generator_ == nullptr;
+        if (created) {
             generator_ = new GeneratorPopover(window());
             connect(generator_, &GeneratorPopover::used, this, &EntryEditor::setGeneratedPassword);
             connect(generator_, &GeneratorPopover::moreRequested, this, &EntryEditor::fullGeneratorRequested);
@@ -241,6 +242,9 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
         }
         if (savedRulesSource) {
             generator_->setSavedRules(savedRulesSource());
+        }
+        if (created) {
+            generator_->setDefaults(generatorPreset_, generatorLength_, generatorWords_);
         }
         generator_->open(password_, generateButton_);
     });
@@ -907,6 +911,18 @@ void EntryEditor::setGeneratedPassword(const QString& password) {
     setPasswordVisible(false);
     updatePasswordNote();
     markDirty();
+}
+
+void EntryEditor::setGeneratorDefaults(const QString& preset, int length, int words) {
+    generatorPreset_ = preset;
+    generatorLength_ = length;
+    generatorWords_ = words;
+    if (generator_ != nullptr && !generator_->isVisible()) {
+        if (savedRulesSource) {
+            generator_->setSavedRules(savedRulesSource());
+        }
+        generator_->setDefaults(preset, length, words);
+    }
 }
 
 }  // namespace vault::ui

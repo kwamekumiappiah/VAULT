@@ -20,6 +20,10 @@ public:
 
     explicit ClipboardCountdown(std::chrono::milliseconds delay);
 
+    // A new clear time (Settings). It applies from the next copy; a countdown already running
+    // keeps its deadline.
+    void set_delay(std::chrono::milliseconds delay) { delay_ = delay; }
+
     // A copy was made. Sensitive starts (or restarts) the countdown; non-sensitive
     // replaces any pending password, so it returns Cancel if one was pending.
     [[nodiscard]] Action on_copy(bool sensitive, Clock::time_point now);

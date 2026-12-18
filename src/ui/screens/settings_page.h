@@ -1,0 +1,99 @@
+#pragma once
+
+#include <QList>
+#include <QStringList>
+#include <QWidget>
+#include <vector>
+
+#include "core/entry.h"
+#include "core/settings.h"
+
+class QButtonGroup;
+class QComboBox;
+class QFrame;
+class QLabel;
+class QStackedWidget;
+class QVBoxLayout;
+
+namespace vault::ui {
+
+class ToggleSwitch;
+
+// The Settings page (docs/design/reference/settings.png), shown in place of the vault's columns
+// when "Settings" is chosen in the sidebar. Three columns, lined up with the vault's:
+// the sections (General, Security & Privacy, Auto-Lock, ...) | the chosen section |
+// Theme & Appearance and Data & Maintenance.
+//
+// Only real settings can be changed: auto-lock, the warning before it, locking with Windows,
+// the clipboard clear time and the default category. Parts that arrive in later milestones are
+// shown disabled with the milestone they come in, never as working controls. Settings hold no
+// secrets; they are kept in memory until storage (M14).
+class SettingsPage : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit SettingsPage(QWidget* parent = nullptr);
+
+    void setSettings(const core::Settings& settings);  // fills the controls (no signal)
+    void setCategories(const std::vector<core::Category>& categories);  // for "Default category"
+    void setPresetNames(const QStringList& names);  // your saved generator presets, for "Start with"
+    QList<QWidget*> glassPanels() const;
+    void setRightColumnVisible(bool visible);  // hidden on narrow windows, like the dashboard
+    void showFirstSection();                   // General, when the page opens
+
+signals:
+    void settingsChanged(const vault::core::Settings& settings);
+
+private:
+    enum class Section { General, Security, AutoLock, Generator, Backup, Appearance, Advanced, About };
+
+    QFrame* buildSectionsCard();
+    QFrame* buildContentCard();
+    QWidget* buildRightColumn();
+    QWidget* buildGeneral();
+    QWidget* buildSecurity();
+    QWidget* buildAutoLock();
+    QWidget* buildGenerator();
+    QWidget* buildAdvanced();
+    void fillPresetChoices();
+    QWidget* buildComingLater(const QString& text);
+    QWidget* buildAppearance();
+    QWidget* buildAbout();
+    void showSection(int index, bool animate);
+    void fillCategoryChoices();
+    void syncEnabled();  // e.g. no warning choice while auto-lock is "Never"
+    void changed();      // read the controls, tidy the values and tell the app
+
+    core::Settings settings_;
+    std::vector<core::Category> categories_;
+
+    QFrame* sectionsCard_ = nullptr;
+    QFrame* contentCard_ = nullptr;
+    QWidget* rightColumn_ = nullptr;
+    QList<QWidget*> rightCards_;
+    QButtonGroup* sections_ = nullptr;
+    QLabel* contentIcon_ = nullptr;
+    QLabel* contentTitle_ = nullptr;
+    QLabel* contentSubtitle_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
+
+    QComboBox* autoLock_ = nullptr;
+    QComboBox* warning_ = nullptr;
+    QComboBox* countFrom_ = nullptr;  // last use (idle) or unlock (fixed session)
+    ToggleSwitch* withWindows_ = nullptr;
+    QComboBox* clipboard_ = nullptr;
+    QComboBox* defaultCategory_ = nullptr;
+    QComboBox* revealHide_ = nullptr;
+    ToggleSwitch* lockOnMinimize_ = nullptr;
+    ToggleSwitch* rememberSearches_ = nullptr;
+    ToggleSwitch* recentGenerations_ = nullptr;
+    QComboBox* recentMinutes_ = nullptr;
+    QComboBox* generatorPreset_ = nullptr;
+    QComboBox* passwordLength_ = nullptr;
+    QComboBox* passphraseWords_ = nullptr;
+    QWidget* resetConfirm_ = nullptr;  // "Reset every setting?" with Cancel / Reset
+    QStringList presetNames_;
+    bool filling_ = false;  // setSettings is filling the controls: don't report changes
+};
+
+}  // namespace vault::ui

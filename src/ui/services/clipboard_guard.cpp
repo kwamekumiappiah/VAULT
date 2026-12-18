@@ -40,6 +40,10 @@ ClipboardGuard::ClipboardGuard(QObject* parent) : QObject(parent) {
             this, &ClipboardGuard::onClipboardChanged);
 }
 
+void ClipboardGuard::setClearAfter(int seconds) {
+    countdown_.set_delay(std::chrono::seconds(seconds));
+}
+
 void ClipboardGuard::copy(const QString& text, bool sensitive) {
     auto* mime = new QMimeData;
     mime->setText(text);

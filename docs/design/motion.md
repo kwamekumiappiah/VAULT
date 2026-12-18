@@ -55,6 +55,9 @@ opened); they never decorate or slow a task down.
 | Generator: new password | A new password "scrambles" into place: random characters settle left to right (decoration only, never the password). Dragging the length slider or typing allowed symbols skips it | `kShowpiece` |
 | Generator: strength bar | The five segments fill or empty smoothly to the new strength | `kNormal` |
 | Editor: strength hint | The advice under the bar cross-fades when it changes to another sentence | `kFast` |
+| Settings: sections | The chosen section's content cross-fades in | `kFast` |
+| Settings: toggle switch | The knob slides across and the track blends to blue | `kFast` |
+| Status card: auto-lock | The bar drains with the time left; amber in the warning seconds | (follows the clock) |
 | Generator: preset tile | The chosen tile lights up cyan, then settles back to its cyan border | `kEmphasis` (fade out) |
 | Generator: Recent Generations row | Showing or hiding a row's password grows or shrinks the row to fit the whole password | `kNormal` |
 | Generator: Recent Generations time bar | Each row's thin bar drains over its 5 minutes, amber in the last minute | linear, the time left |

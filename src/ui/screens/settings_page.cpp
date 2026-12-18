@@ -1,0 +1,926 @@
+#include "ui/screens/settings_page.h"
+
+#include <QAbstractItemView>
+#include <QButtonGroup>
+#include <QComboBox>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QStyle>
+#include <QVBoxLayout>
+#include <QtGlobal>
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+#include "core/init.h"
+#include "ui/glass.h"
+#include "ui/icons.h"
+#include "ui/painting.h"
+#include "ui/palette.h"
+#include "ui/widgets/overlay_scroll_bar.h"
+#include "ui/widgets/toggle_switch.h"
+
+#ifndef VAULT_VERSION
+#define VAULT_VERSION "development"
+#endif
+
+namespace vault::ui {
+
+namespace {
+
+constexpr int kRightColumnWidth = 320;  // the vault's dashboard column
+
+struct SectionInfo {
+    const char* icon;
+    const char* title;
+    const char* subtitle;  // in the list
+    const char* heading;   // over the section's content
+    const char* about;     // under that heading
+};
+
+// In the order of the reference image.
+const SectionInfo kSections[] = {
+    {"settings", "General", "App behavior and defaults", "General Settings", "Configure the core behavior of VAULT."},
+    {"shield", "Security & Privacy", "Clipboard, reveal and history", "Security & Privacy",
+     "How VAULT protects what you copy and reveal."},
+    {"lock", "Auto-Lock", "Automatic locking and idle rules", "Auto-Lock",
+     "Lock VAULT by itself when you step away."},
+    {"zap", "Password Generator", "What new passwords start as", "Password Generator",
+     "The preset and length the generator and the editor's dice start with."},
+    {"cloud", "Backup & Sync", "Backups, export and data", "Backup & Sync", "Keep a copy of your vault safe."},
+    {"palette", "Appearance", "Theme, colors and motion", "Appearance", "Personalize the look and feel of VAULT."},
+    {"sliders-horizontal", "Advanced", "Shortcuts and reset", "Advanced", "Keyboard shortcuts, and starting over."},
+    {"info", "About", "Versions and licences", "About VAULT", "What VAULT is built with."},
+};
+
+void setSelectedLook(QWidget* widget, bool selected) {
+    widget->setProperty("selected", selected);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+}
+
+QLabel* label(const QString& text, const char* name, QWidget* parent) {
+    auto* l = new QLabel(text, parent);
+    l->setObjectName(name);
+    return l;
+}
+
+QFrame* rowDivider(QWidget* parent) {
+    auto* line = new QFrame(parent);
+    line->setObjectName("divider");
+    line->setFixedHeight(1);
+    return line;
+}
+
+// A card's heading: a sky-blue icon, its title and a line under it.
+QHBoxLayout* heading(const QString& iconName, const QString& title, const QString& about, QWidget* card,
+                     QLabel** iconOut = nullptr, QLabel** titleOut = nullptr, QLabel** aboutOut = nullptr) {
+    auto* icon = new QLabel(card);
+    icon->setPixmap(iconPixmap(iconName, QColor(palette::kColorSky), 26));
+    icon->setFixedWidth(34);
+    icon->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
+    auto* text = label(title, "cardTitle", card);
+    auto* sub = label(about, "generatorCaption", card);
+    sub->setWordWrap(true);
+    auto* words = new QVBoxLayout;
+    words->setSpacing(2);
+    words->addWidget(text);
+    words->addWidget(sub);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(10);
+    row->addWidget(icon, 0, Qt::AlignTop);
+    row->addLayout(words, 1);
+    if (iconOut != nullptr) {
+        *iconOut = icon;
+    }
+    if (titleOut != nullptr) {
+        *titleOut = text;
+    }
+    if (aboutOut != nullptr) {
+        *aboutOut = sub;
+    }
+    return row;
+}
+
+// A rounded box holding rows separated by thin lines (the reference's "Application" box).
+class Group : public QFrame {
+public:
+    explicit Group(QWidget* parent) : QFrame(parent) {
+        setObjectName("settingsGroup");
+        layout_ = new QVBoxLayout(this);
+        layout_->setContentsMargins(0, 4, 0, 4);
+        layout_->setSpacing(0);
+    }
+    void add(QWidget* row) {
+        if (layout_->count() > 0) {
+            auto* line = rowDivider(this);
+            auto* inset = new QHBoxLayout;
+            inset->setContentsMargins(14, 0, 14, 0);
+            inset->addWidget(line);
+            layout_->addLayout(inset);
+        }
+        layout_->addWidget(row);
+    }
+
+private:
+    QVBoxLayout* layout_;
+};
+
+// One row: an icon, a title with a hint under it, and the control on the right.
+// One row: an icon, a title with a hint under it, and the control on the right. When the row is
+// too narrow for the words and the control side by side, the control moves under the words
+// (lined up with them), so the text is never squeezed into a thin column.
+class SettingRow : public QWidget {
+public:
+    SettingRow(const QString& iconName, const QString& title, const QString& hint, QWidget* control, QWidget* parent)
+        : QWidget(parent), control_(control) {
+        setObjectName("settingsRow");
+        auto* icon = new QLabel(this);
+        icon->setPixmap(iconPixmap(iconName, QColor(palette::kTextSecondary), 22));
+        icon->setFixedWidth(kIcon);
+        icon->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        auto* titleLabel = label(title, "settingsRowTitle", this);
+        titleLabel->setWordWrap(true);
+        auto* hintLabel = label(hint, "settingsRowHint", this);
+        hintLabel->setWordWrap(true);
+        hintLabel->setVisible(!hint.isEmpty());  // no empty line pushing the title up
+        words_ = new QWidget(this);
+        auto* words = new QVBoxLayout(words_);
+        words->setContentsMargins(0, 0, 0, 0);
+        words->setSpacing(2);
+        titleLabel->setParent(words_);
+        hintLabel->setParent(words_);
+        words->addWidget(titleLabel);
+        words->addWidget(hintLabel);
+        control_->setParent(this);
+        grid_ = new QGridLayout(this);
+        grid_->setContentsMargins(kSide, 10, kSide, 10);
+        grid_->setHorizontalSpacing(kGap);
+        grid_->setVerticalSpacing(8);
+        grid_->addWidget(icon, 0, 0, Qt::AlignTop | Qt::AlignLeft);
+        grid_->setColumnStretch(1, 1);
+        // Never wider than the narrow form needs, so a short card never pushes it out of view.
+        setMinimumWidth(2 * kSide + kIcon + kGap + std::max(kWordsMin, control_->minimumSizeHint().width()));
+        arrange(false);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        const int wide = 2 * kSide + kIcon + kGap + kWordsMin + kGap + control_->sizeHint().width();
+        arrange(width() < wide);
+    }
+
+private:
+    static constexpr int kIcon = 30;
+    static constexpr int kSide = 14;
+    static constexpr int kGap = 12;
+    static constexpr int kWordsMin = 220;  // below this the words would wrap into a thin column
+
+    void arrange(bool stacked) {
+        if (arranged_ && stacked == stacked_) {
+            return;
+        }
+        arranged_ = true;
+        stacked_ = stacked;
+        grid_->removeWidget(words_);
+        grid_->removeWidget(control_);
+        if (stacked) {
+            grid_->addWidget(words_, 0, 1);
+            grid_->addWidget(control_, 1, 1, Qt::AlignLeft);  // under the words, lined up with them
+            grid_->setColumnStretch(2, 0);
+        } else {
+            grid_->addWidget(words_, 0, 1, Qt::AlignVCenter);
+            grid_->addWidget(control_, 0, 2, Qt::AlignVCenter | Qt::AlignRight);
+        }
+    }
+
+    QWidget* control_;
+    QWidget* words_ = nullptr;
+    QGridLayout* grid_ = nullptr;
+    bool stacked_ = false;
+    bool arranged_ = false;
+};
+
+QWidget* settingRow(const QString& iconName, const QString& title, const QString& hint, QWidget* control,
+                    QWidget* parent) {
+    return new SettingRow(iconName, title, hint, control, parent);
+}
+
+QComboBox* combo(QWidget* parent, int minWidth = 170) {
+    auto* box = new QComboBox(parent);
+    box->setObjectName("editorCombo");
+    box->setMinimumWidth(minWidth);
+    box->setMaximumWidth(220);
+    box->setFixedHeight(40);
+    box->setCursor(Qt::PointingHandCursor);
+    box->view()->setCursor(Qt::PointingHandCursor);
+    return box;
+}
+
+QLabel* groupTitle(const QString& text, QWidget* parent) {
+    return label(text, "settingsGroupTitle", parent);
+}
+
+QLabel* note(const QString& text, QWidget* parent) {
+    auto* l = label(text, "generatorCaption", parent);
+    l->setWordWrap(true);
+    return l;
+}
+
+// A section's content scrolls inside the card when the window is short.
+QWidget* scrolling(QWidget* body, QWidget* parent) {
+    auto* scroll = new QScrollArea(parent);
+    scroll->setObjectName("detailScroll");
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidget(body);
+    roundScrollCorners(scroll, QMargins(0, 0, 0, 0), 10);
+    new OverlayScrollBar(scroll, parent);
+    return scroll;
+}
+
+QString minutesText(int minutes) {
+    if (minutes == 0) {
+        return "Never";
+    }
+    return minutes == 1 ? QString("1 minute") : QString("%1 minutes").arg(minutes);
+}
+
+}  // namespace
+
+SettingsPage::SettingsPage(QWidget* parent) : QWidget(parent) {
+    sectionsCard_ = buildSectionsCard();
+    contentCard_ = buildContentCard();
+    rightColumn_ = buildRightColumn();
+
+    auto* columns = new QHBoxLayout(this);
+    columns->setContentsMargins(0, 0, 0, 0);
+    columns->setSpacing(16);
+    columns->addWidget(sectionsCard_, 5);
+    columns->addWidget(contentCard_, 6);
+    columns->addWidget(rightColumn_);
+
+    setSettings(settings_);
+    showSection(0, false);
+}
+
+QFrame* SettingsPage::buildSectionsCard() {
+    auto* card = new QFrame(this);
+    card->setObjectName("generatorCard");
+    makeGlass(card);
+    auto* cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(12, 12, 6, 12);
+    auto* list = new QWidget;
+    auto* layout = new QVBoxLayout(list);
+    layout->setContentsMargins(0, 0, 6, 0);
+    layout->setSpacing(4);
+    cardLayout->addWidget(scrolling(list, card));  // a short window: the sections scroll
+
+    sections_ = new QButtonGroup(this);
+    sections_->setExclusive(true);
+    int index = 0;
+    for (const SectionInfo& info : kSections) {
+        auto* button = new QPushButton(list);
+        button->setObjectName("settingsSection");
+        button->setCheckable(true);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFocusPolicy(Qt::TabFocus);
+        button->setMinimumHeight(64);
+        auto* icon = new QLabel(button);
+        icon->setObjectName("settingsSectionIcon");
+        icon->setPixmap(iconPixmap(info.icon, QColor(palette::kTextPrimary), 22));
+        icon->setFixedWidth(30);
+        auto* title = label(info.title, "settingsSectionTitle", button);
+        auto* sub = label(info.subtitle, "settingsSectionHint", button);
+        for (QLabel* part : {icon, title, sub}) {
+            part->setAttribute(Qt::WA_TransparentForMouseEvents);
+        }
+        auto* words = new QVBoxLayout;
+        words->setSpacing(1);
+        words->addWidget(title);
+        words->addWidget(sub);
+        auto* row = new QHBoxLayout(button);
+        row->setContentsMargins(14, 8, 12, 8);
+        row->setSpacing(12);
+        row->addWidget(icon);
+        row->addLayout(words, 1);
+        sections_->addButton(button, index);
+        connect(button, &QPushButton::toggled, this, [title, sub](bool on) {
+            setSelectedLook(title, on);
+            setSelectedLook(sub, on);
+        });
+        layout->addWidget(button);
+        ++index;
+    }
+    layout->addStretch(1);
+    connect(sections_, &QButtonGroup::idClicked, this, [this](int id) { showSection(id, true); });
+    return card;
+}
+
+QFrame* SettingsPage::buildContentCard() {
+    auto* card = new QFrame(this);
+    card->setObjectName("generatorCard");
+    makeGlass(card);
+    auto* layout = new QVBoxLayout(card);
+    layout->setContentsMargins(20, 20, 14, 16);
+    layout->setSpacing(16);
+    layout->addLayout(heading("settings", "", "", card, &contentIcon_, &contentTitle_, &contentSubtitle_));
+
+    pages_ = new QStackedWidget(card);
+    pages_->addWidget(scrolling(buildGeneral(), card));
+    pages_->addWidget(scrolling(buildSecurity(), card));
+    pages_->addWidget(scrolling(buildAutoLock(), card));
+    pages_->addWidget(scrolling(buildGenerator(), card));
+    pages_->addWidget(buildComingLater(
+        "Backups, restore, export and import arrive after your vault is saved to disk (M14 storage)."));
+    pages_->addWidget(scrolling(buildAppearance(), card));
+    pages_->addWidget(scrolling(buildAdvanced(), card));
+    pages_->addWidget(scrolling(buildAbout(), card));
+    layout->addWidget(pages_, 1);
+    return card;
+}
+
+QWidget* SettingsPage::buildGeneral() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+
+    layout->addWidget(groupTitle("Default Actions", body));
+    defaultCategory_ = combo(body);
+    auto* actions = new Group(body);
+    actions->add(settingRow("tag", "Default category for new credentials",
+                            "Used when you add a credential while no category is chosen in the sidebar.",
+                            defaultCategory_, actions));
+    layout->addWidget(actions);
+    connect(defaultCategory_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Application", body));
+    auto* application = new Group(body);
+    struct Later {
+        const char* icon;
+        const char* title;
+        const char* hint;
+    };
+    for (const Later& item : {Later{"app-window", "Start VAULT with Windows", "Launch automatically when you sign in"},
+                              Later{"laptop", "Start minimized to system tray", "Keep VAULT in the background"},
+                              Later{"bell", "Show notifications", "Get alerts for important events"},
+                              Later{"power", "Minimize to tray on close", "Keep VAULT running in the background"}}) {
+        auto* toggle = new ToggleSwitch;
+        toggle->setEnabled(false);
+        QWidget* row = settingRow(item.icon, item.title, item.hint, toggle, application);
+        row->setEnabled(false);
+        row->setToolTip("Coming in a later milestone");
+        application->add(row);
+    }
+    layout->addWidget(application);
+    layout->addWidget(note("Windows start-up and the system tray arrive in a later milestone.", body));
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Language", body));
+    auto* language = combo(body);
+    language->setMinimumWidth(230);
+    language->setMaximumWidth(240);
+    language->addItem(icon("globe", QColor(palette::kTextSecondary), 16), "English (United States)");
+    language->setEnabled(false);
+    language->setToolTip("VAULT is in English only for now");
+    auto* languageGroup = new Group(body);
+    languageGroup->add(settingRow("globe", "Application language", "The language VAULT uses", language, languageGroup));
+    layout->addWidget(languageGroup);
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildSecurity() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+
+    layout->addWidget(groupTitle("Clipboard", body));
+    clipboard_ = combo(body, 140);
+    for (const int seconds : core::kClipboardChoices) {
+        clipboard_->addItem(QString("%1 seconds").arg(seconds), seconds);
+    }
+    auto* clipboard = new Group(body);
+    clipboard->add(settingRow("clipboard", "Clear copied passwords after",
+                              "VAULT wipes a copied password from the clipboard, unless something else was copied since.",
+                              clipboard_, clipboard));
+    layout->addWidget(clipboard);
+    connect(clipboard_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    layout->addWidget(note("The new time applies from your next copy.", body));
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Privacy", body));
+    revealHide_ = combo(body, 140);
+    for (const int seconds : core::kRevealHideChoices) {
+        revealHide_->addItem(seconds == 0 ? QString("Never") : QString("%1 seconds").arg(seconds), seconds);
+    }
+    rememberSearches_ = new ToggleSwitch;
+    recentGenerations_ = new ToggleSwitch;
+    recentMinutes_ = combo(body, 140);
+    for (const int minutes : core::kRecentMinutesChoices) {
+        recentMinutes_->addItem(minutes == 1 ? QString("1 minute") : QString("%1 minutes").arg(minutes), minutes);
+    }
+    auto* privacy = new Group(body);
+    privacy->add(settingRow("eye", "Hide shown passwords after",
+                            "A password you reveal in the details goes back to dots by itself.", revealHide_, privacy));
+    privacy->add(settingRow("search", "Remember recent searches",
+                            "Shown under an empty search box; kept in memory only and cleared on lock.",
+                            rememberSearches_, privacy));
+    privacy->add(settingRow("zap", "Keep Recent Generations",
+                            "The generator page keeps your last copied or saved passwords, hidden as dots.",
+                            recentGenerations_, privacy));
+    privacy->add(settingRow("clock", "Keep each one for", "Then it is wiped from memory.", recentMinutes_, privacy));
+    layout->addWidget(privacy);
+    connect(revealHide_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    connect(rememberSearches_, &ToggleSwitch::toggled, this, [this] { changed(); });
+    connect(recentGenerations_, &ToggleSwitch::toggled, this, [this] { changed(); });
+    connect(recentMinutes_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Protection", body));
+    auto* protection = new Group(body);
+    for (const auto& [iconName, title, hint] :
+         {std::tuple{"eye-off", "Shown passwords hide by themselves",
+                     "Switching to another app or minimizing VAULT hides a revealed password."},
+          std::tuple{"shield-check", "Locking clears everything on screen",
+                     "The list, the details, the editor, searches and the clipboard are cleared, not just covered."},
+          std::tuple{"key-round", "Encryption", "Your vault is demo data kept in memory for now. Argon2id and "
+                                                "XChaCha20-Poly1305 encryption arrive in M15."}}) {
+        auto* filler = new QWidget;
+        filler->setFixedSize(1, 1);
+        protection->add(settingRow(iconName, title, hint, filler, protection));
+    }
+    layout->addWidget(protection);
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildAutoLock() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+
+    layout->addWidget(groupTitle("When you step away", body));
+    autoLock_ = combo(body, 150);
+    for (const int minutes : core::kAutoLockChoices) {
+        autoLock_->addItem(minutesText(minutes), minutes);
+    }
+    warning_ = combo(body, 150);
+    for (const int seconds : core::kLockWarningChoices) {
+        warning_->addItem(seconds == 0 ? QString("No warning") : QString("%1 seconds before").arg(seconds), seconds);
+    }
+    withWindows_ = new ToggleSwitch;
+    lockOnMinimize_ = new ToggleSwitch;
+    auto* idle = new Group(body);
+    idle->add(settingRow("hourglass", "Lock after", "Time without using VAULT (mouse or keyboard) before it locks.",
+                         autoLock_, idle));
+    countFrom_ = combo(body, 150);
+    countFrom_->addItem("Last use", false);
+    countFrom_->addItem("Unlock", true);
+    idle->add(settingRow("clock", "Count from",
+                         "Last use: the time starts over whenever you use VAULT, so it locks once you step away. "
+                         "Unlock: it locks that long after you unlock, even while you are using it.",
+                         countFrom_, idle));
+    idle->add(settingRow("bell", "Warn before locking",
+                         "A message counts down the last seconds, with a Stay unlocked button.",
+                         warning_, idle));
+    idle->add(settingRow("monitor", "Lock with Windows",
+                         "Lock when you lock Windows (Win+L), switch user or the PC goes to sleep.", withWindows_, idle));
+    idle->add(settingRow("laptop", "Lock when minimized",
+                         "Lock as soon as VAULT is minimized to the taskbar. Handy on a shared PC.", lockOnMinimize_,
+                         idle));
+    layout->addWidget(idle);
+    layout->addWidget(note("The card at the bottom of the sidebar shows the time left. Locking clears the screen, "
+                           "the clipboard and anything you revealed.",
+                           body));
+    connect(autoLock_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    connect(warning_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    connect(countFrom_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    connect(withWindows_, &ToggleSwitch::toggled, this, [this] { changed(); });
+    connect(lockOnMinimize_, &ToggleSwitch::toggled, this, [this] { changed(); });
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildGenerator() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+    layout->addWidget(groupTitle("Starting point", body));
+    generatorPreset_ = combo(body);
+    passwordLength_ = combo(body, 140);
+    for (const int length : {12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 64}) {
+        passwordLength_->addItem(QString("%1 characters").arg(length), length);
+    }
+    passphraseWords_ = combo(body, 140);
+    for (int words = core::kMinDefaultWords; words <= core::kMaxDefaultWords; ++words) {
+        passphraseWords_->addItem(QString("%1 words").arg(words), words);
+    }
+    auto* group = new Group(body);
+    group->add(settingRow("zap", "Start with",
+                          "The preset chosen when you unlock: on the generator page and in the editor's dice.",
+                          generatorPreset_, group));
+    group->add(settingRow("shield-check", "Strong length", "How many characters a Strong password has.",
+                          passwordLength_, group));
+    group->add(settingRow("brain", "Memorable words", "How many words a Memorable passphrase has.", passphraseWords_,
+                          group));
+    layout->addWidget(group);
+    layout->addWidget(note("Your own presets from the generator page can be chosen too. You can still change "
+                           "everything on the page itself; this is only where it starts.",
+                           body));
+    connect(generatorPreset_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    connect(passwordLength_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    connect(passphraseWords_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildAdvanced() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+
+    layout->addWidget(groupTitle("Keyboard shortcuts", body));
+    struct Shortcut {
+        const char* keys;
+        const char* what;
+    };
+    const std::pair<const char*, std::vector<Shortcut>> groups[] = {
+        {"Anywhere", {{"Ctrl+K", "Search or jump to anything"}, {"Ctrl+L", "Lock VAULT"}}},
+        {"Credentials",
+         {{"Ctrl+F", "Search credentials"},
+          {"Ctrl+N", "New credential"},
+          {"Ctrl+E", "Edit the chosen credential"},
+          {"Delete", "Delete the chosen credential"},
+          {"Ctrl+Z", "Undo a delete"},
+          {"Up / Down", "Move through the list"},
+          {"Alt+Up / Down", "Move a credential in My order"}}},
+        {"Editor", {{"Ctrl+S", "Save"}, {"Esc", "Cancel"}}},
+        {"Categories (sidebar)", {{"F2", "Rename"}, {"Delete", "Delete"}, {"Alt+Up / Down", "Move up or down"}}},
+        {"Password Generator", {{"Ctrl+R", "Generate"}, {"Ctrl+C", "Copy"}, {"Ctrl+S", "Save to Vault"}}},
+    };
+    for (const auto& [title, keys] : groups) {
+        layout->addWidget(label(title, "settingsRowHint", body));
+        auto* group = new Group(body);
+        for (const Shortcut& shortcut : keys) {
+            auto* row = new QWidget(group);
+            auto* rowLayout = new QHBoxLayout(row);
+            rowLayout->setContentsMargins(14, 8, 14, 8);
+            rowLayout->addWidget(label(shortcut.what, "settingsRowTitle", row), 1);
+            rowLayout->addWidget(label(shortcut.keys, "keycap", row));
+            group->add(row);
+        }
+        layout->addWidget(group);
+    }
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Start over", body));
+    auto* reset = new QPushButton("Reset all settings", body);
+    reset->setObjectName("secondaryButton");
+    reset->setCursor(Qt::PointingHandCursor);
+    reset->setFixedHeight(40);
+    auto* resetGroup = new Group(body);
+    resetGroup->add(settingRow("refresh-cw", "Reset all settings",
+                               "Every setting goes back to how VAULT came. Your credentials, categories and saved "
+                               "presets are not touched.",
+                               reset, resetGroup));
+    layout->addWidget(resetGroup);
+
+    // Asked once more before anything changes.
+    resetConfirm_ = new QFrame(body);
+    resetConfirm_->setObjectName("settingsConfirm");
+    auto* confirmText = label("Reset every setting to its default?", "settingsRowTitle", resetConfirm_);
+    confirmText->setWordWrap(true);
+    auto* cancel = new QPushButton("Cancel", resetConfirm_);
+    cancel->setObjectName("secondaryButton");
+    auto* confirm = new QPushButton("Reset", resetConfirm_);
+    confirm->setObjectName("dangerButton");
+    for (QPushButton* button : {cancel, confirm}) {
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFixedHeight(36);
+    }
+    auto* confirmLayout = new QHBoxLayout(resetConfirm_);
+    confirmLayout->setContentsMargins(14, 10, 14, 10);
+    confirmLayout->setSpacing(8);
+    confirmLayout->addWidget(confirmText, 1);
+    confirmLayout->addWidget(cancel);
+    confirmLayout->addWidget(confirm);
+    resetConfirm_->hide();
+    layout->addWidget(resetConfirm_);
+    connect(reset, &QPushButton::clicked, this, [this] { resetConfirm_->show(); });
+    connect(cancel, &QPushButton::clicked, this, [this] { resetConfirm_->hide(); });
+    connect(confirm, &QPushButton::clicked, this, [this] {
+        resetConfirm_->hide();
+        setSettings(core::Settings{});
+        emit settingsChanged(settings_);
+    });
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildComingLater(const QString& text) {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(note(text, body));
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildAppearance() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+    layout->addWidget(groupTitle("Theme", body));
+    auto* group = new Group(body);
+    auto* dark = label("Dark", "settingsValue", body);
+    group->add(settingRow("moon", "Theme mode", "VAULT's dark theme, using the Midnight Azure palette.", dark, group));
+    layout->addWidget(group);
+    layout->addWidget(note("Light mode, following Windows, accent colours and Reduce motion arrive in M17 (Polish).", body));
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildAbout() {
+    auto* body = new QWidget;
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+
+    layout->addWidget(groupTitle("Versions", body));
+    auto* versions = new Group(body);
+    for (const auto& [iconName, name, version] :
+         {std::tuple{"shield", QString("VAULT"), QString(VAULT_VERSION)},
+          std::tuple{"layers", QString("Qt"), QString(qVersion())},
+          std::tuple{"key-round", QString("libsodium"), QString::fromStdString(core::sodium_version())},
+          std::tuple{"database", QString("SQLite"), QString::fromStdString(core::sqlite_version())}}) {
+        versions->add(settingRow(iconName, name, QString(), label(version, "settingsValue", versions), versions));
+    }
+    layout->addWidget(versions);
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Licences", body));
+    auto* licences = new Group(body);
+    for (const auto& [name, licence] :
+         {std::pair{"Qt 6 (Widgets, Svg)", "LGPL v3"}, std::pair{"libsodium", "ISC"}, std::pair{"SQLite", "Public domain"},
+          std::pair{"Inter 4.1", "SIL OFL 1.1"}, std::pair{"JetBrains Mono 2.304", "SIL OFL 1.1"},
+          std::pair{"Lucide icons 1.92.0", "ISC"}, std::pair{"EFF word lists", "CC BY 3.0"},
+          std::pair{"SecLists common passwords", "MIT"}}) {
+        auto* row = new QWidget(licences);
+        auto* rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(14, 9, 14, 9);
+        rowLayout->addWidget(label(name, "settingsRowTitle", row), 1);
+        rowLayout->addWidget(label(licence, "settingsRowHint", row));
+        licences->add(row);
+    }
+    layout->addWidget(licences);
+    layout->addWidget(note("Each licence is bundled next to its files in resources/.", body));
+    layout->addStretch(1);
+    return body;
+}
+
+QWidget* SettingsPage::buildRightColumn() {
+    auto* column = new QWidget(this);
+    column->setFixedWidth(kRightColumnWidth);
+    auto* layout = new QVBoxLayout(column);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(16);
+
+    // Theme & Appearance: Dark is VAULT's only theme for now.
+    auto* theme = new QFrame(column);
+    theme->setObjectName("generatorCard");
+    makeGlass(theme);
+    auto* themeLayout = new QVBoxLayout(theme);
+    themeLayout->setContentsMargins(18, 18, 18, 18);
+    themeLayout->setSpacing(12);
+    themeLayout->addLayout(heading("palette", "Theme & Appearance", "Personalize the look and feel of VAULT.", theme));
+    themeLayout->addWidget(label("Theme Mode", "settingsGroupTitle", theme));
+    auto* tiles = new QHBoxLayout;
+    tiles->setSpacing(8);
+    for (const auto& [iconName, name, current] :
+         {std::tuple{"sun", "Light", false}, std::tuple{"monitor", "System", false}, std::tuple{"moon", "Dark", true}}) {
+        auto* tile = new QPushButton(theme);
+        tile->setObjectName("themeTile");
+        tile->setCheckable(true);
+        tile->setChecked(current);
+        tile->setEnabled(current);
+        tile->setFixedHeight(66);
+        tile->setToolTip(current ? QString("VAULT's theme") : QString("Coming in M17 (Polish)"));
+        auto* tileIcon = new QLabel(tile);
+        tileIcon->setPixmap(iconPixmap(iconName, QColor(current ? palette::kTextPrimary : palette::kTextDisabled), 20));
+        tileIcon->setAlignment(Qt::AlignCenter);
+        auto* tileText = label(name, current ? "themeTileText" : "themeTileTextOff", tile);
+        tileText->setAlignment(Qt::AlignCenter);
+        auto* tileLayout = new QVBoxLayout(tile);
+        tileLayout->setContentsMargins(4, 8, 4, 8);
+        tileLayout->setSpacing(4);
+        tileLayout->addWidget(tileIcon);
+        tileLayout->addWidget(tileText);
+        tiles->addWidget(tile);
+    }
+    themeLayout->addLayout(tiles);
+    themeLayout->addWidget(note("Light, System and accent colours arrive in M17.", theme));
+
+    // Data & Maintenance: everything here needs the vault on disk first.
+    auto* data = new QFrame(column);
+    data->setObjectName("generatorCard");
+    makeGlass(data);
+    auto* dataLayout = new QVBoxLayout(data);
+    dataLayout->setContentsMargins(18, 18, 18, 18);
+    dataLayout->setSpacing(8);
+    dataLayout->addLayout(heading("database", "Data & Maintenance", "Manage your vault data and storage.", data));
+    dataLayout->addSpacing(4);
+    for (const auto& [iconName, title, hint] :
+         {std::tuple{"hard-drive", "Backup Vault", "Create an encrypted backup"},
+          std::tuple{"cloud-upload", "Restore Backup", "Restore from a backup"},
+          std::tuple{"external-link", "Export Vault", "Export your data"},
+          std::tuple{"import", "Import Data", "From another password manager"}}) {
+        auto* row = new QPushButton(data);
+        row->setObjectName("dataRow");
+        row->setEnabled(false);
+        row->setToolTip("Coming after M14 (storage)");
+        row->setMinimumHeight(54);
+        auto* rowIcon = new QLabel(row);
+        rowIcon->setPixmap(iconPixmap(iconName, QColor(palette::kTextDisabled), 20));
+        auto* words = new QVBoxLayout;
+        words->setSpacing(1);
+        words->addWidget(label(title, "dataRowTitle", row));
+        words->addWidget(label(hint, "settingsRowHint", row));
+        auto* chevron = new QLabel(row);
+        chevron->setPixmap(iconPixmap("chevron-right", QColor(palette::kTextDisabled), 16));
+        auto* rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(12, 6, 10, 6);
+        rowLayout->setSpacing(10);
+        rowLayout->addWidget(rowIcon);
+        rowLayout->addLayout(words, 1);
+        rowLayout->addWidget(chevron);
+        dataLayout->addWidget(row);
+    }
+    dataLayout->addWidget(note("These need your vault saved to disk: they arrive after M14.", data));
+    dataLayout->addStretch(1);
+
+    layout->addWidget(theme);
+    layout->addWidget(data, 1);
+    rightCards_ = {theme, data};
+    return column;
+}
+
+void SettingsPage::showSection(int index, bool animate) {
+    if (index < 0 || index >= pages_->count()) {
+        return;
+    }
+    const SectionInfo& info = kSections[index];
+    if (QAbstractButton* button = sections_->button(index); button != nullptr && !button->isChecked()) {
+        button->setChecked(true);
+    }
+    contentIcon_->setPixmap(iconPixmap(info.icon, QColor(palette::kColorSky), 26));
+    contentTitle_->setText(info.heading);
+    contentSubtitle_->setText(info.about);
+    if (pages_->currentIndex() != index) {
+        pages_->setCurrentIndex(index);
+        if (animate) {
+            crossFade(contentCard_);
+        }
+    }
+}
+
+void SettingsPage::showFirstSection() {
+    showSection(0, false);
+}
+
+void SettingsPage::setCategories(const std::vector<core::Category>& categories) {
+    categories_ = categories;
+    fillCategoryChoices();
+}
+
+void SettingsPage::fillCategoryChoices() {
+    const bool wasFilling = filling_;
+    filling_ = true;
+    defaultCategory_->clear();
+    defaultCategory_->addItem(icon("inbox", QColor(palette::kTextSecondary), 16), "Uncategorized", qlonglong(-1));
+    int chosen = 0;
+    for (const core::Category& category : categories_) {
+        defaultCategory_->addItem(icon(QString::fromStdString(category.icon), QColor(palette::kTextSecondary), 16),
+                                  QString::fromStdString(category.name), qlonglong(category.id));
+        if (settings_.default_category && *settings_.default_category == category.id) {
+            chosen = defaultCategory_->count() - 1;
+        }
+    }
+    defaultCategory_->setCurrentIndex(chosen);
+    filling_ = wasFilling;
+}
+
+void SettingsPage::setSettings(const core::Settings& settings) {
+    settings_ = core::sanitized(settings);
+    filling_ = true;
+    autoLock_->setCurrentIndex(std::max(0, autoLock_->findData(settings_.auto_lock_minutes)));
+    warning_->setCurrentIndex(std::max(0, warning_->findData(settings_.lock_warning_seconds)));
+    withWindows_->setCheckedNow(settings_.lock_with_windows);
+    countFrom_->setCurrentIndex(settings_.lock_from_unlock ? 1 : 0);
+    clipboard_->setCurrentIndex(std::max(0, clipboard_->findData(settings_.clipboard_seconds)));
+    revealHide_->setCurrentIndex(std::max(0, revealHide_->findData(settings_.reveal_hide_seconds)));
+    lockOnMinimize_->setCheckedNow(settings_.lock_on_minimize);
+    rememberSearches_->setCheckedNow(settings_.remember_searches);
+    recentGenerations_->setCheckedNow(settings_.recent_generations);
+    recentMinutes_->setCurrentIndex(std::max(0, recentMinutes_->findData(settings_.recent_minutes)));
+    {
+        int at = passwordLength_->findData(settings_.password_length);
+        if (at < 0) {  // a length between the listed ones (e.g. from disk later): add it
+            passwordLength_->addItem(QString("%1 characters").arg(settings_.password_length), settings_.password_length);
+            at = passwordLength_->count() - 1;
+        }
+        passwordLength_->setCurrentIndex(at);
+    }
+    passphraseWords_->setCurrentIndex(std::max(0, passphraseWords_->findData(settings_.passphrase_words)));
+    fillPresetChoices();
+    fillCategoryChoices();
+    syncEnabled();
+    filling_ = false;
+}
+
+void SettingsPage::syncEnabled() {
+    warning_->setEnabled(autoLock_->currentData().toInt() != 0);
+    countFrom_->setEnabled(autoLock_->currentData().toInt() != 0);
+    recentMinutes_->setEnabled(recentGenerations_->isChecked());
+}
+
+void SettingsPage::setPresetNames(const QStringList& names) {
+    presetNames_ = names;
+    fillPresetChoices();
+}
+
+void SettingsPage::fillPresetChoices() {
+    const bool wasFilling = filling_;
+    filling_ = true;
+    generatorPreset_->clear();
+    for (const auto& [iconName, name] :
+         {std::pair{"shield-check", "Strong"}, std::pair{"brain", "Memorable"}, std::pair{"grip", "PIN"}}) {
+        generatorPreset_->addItem(icon(iconName, QColor(palette::kTextSecondary), 16), name, QString(name));
+    }
+    for (const QString& name : presetNames_) {
+        generatorPreset_->addItem(icon("sliders-horizontal", QColor(palette::kColorSky), 16), name, name);
+    }
+    // A saved preset that was deleted: back to Strong (the generator does the same).
+    generatorPreset_->setCurrentIndex(
+        std::max(0, generatorPreset_->findData(QString::fromStdString(settings_.generator_preset))));
+    filling_ = wasFilling;
+}
+
+void SettingsPage::changed() {
+    if (filling_) {
+        return;
+    }
+    core::Settings next = settings_;
+    next.auto_lock_minutes = autoLock_->currentData().toInt();
+    next.lock_warning_seconds = warning_->currentData().toInt();
+    next.lock_with_windows = withWindows_->isChecked();
+    next.lock_from_unlock = countFrom_->currentData().toBool();
+    next.clipboard_seconds = clipboard_->currentData().toInt();
+    next.reveal_hide_seconds = revealHide_->currentData().toInt();
+    next.lock_on_minimize = lockOnMinimize_->isChecked();
+    next.remember_searches = rememberSearches_->isChecked();
+    next.recent_generations = recentGenerations_->isChecked();
+    next.recent_minutes = recentMinutes_->currentData().toInt();
+    next.generator_preset = generatorPreset_->currentData().toString().toStdString();
+    next.password_length = passwordLength_->currentData().toInt();
+    next.passphrase_words = passphraseWords_->currentData().toInt();
+    const qlonglong category = defaultCategory_->currentData().toLongLong();
+    next.default_category = category > 0 ? std::optional<std::int64_t>(category) : std::nullopt;
+    next = core::sanitized(next);
+    const bool warningTrimmed = next.lock_warning_seconds != warning_->currentData().toInt();
+    settings_ = next;
+    if (warningTrimmed) {  // e.g. 30 s of warning can't fit in 1 minute: show what was kept
+        filling_ = true;
+        warning_->setCurrentIndex(std::max(0, warning_->findData(settings_.lock_warning_seconds)));
+        filling_ = false;
+    }
+    syncEnabled();
+    emit settingsChanged(settings_);
+}
+
+QList<QWidget*> SettingsPage::glassPanels() const {
+    QList<QWidget*> panels{sectionsCard_, contentCard_};
+    panels.append(rightCards_);
+    return panels;
+}
+
+void SettingsPage::setRightColumnVisible(bool visible) {
+    rightColumn_->setVisible(visible);
+}
+
+}  // namespace vault::ui

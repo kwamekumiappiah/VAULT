@@ -106,6 +106,15 @@ void Toast::dismiss() {
     hide();
 }
 
+void Toast::setLift(int pixels) {
+    if (pixels != lift_) {
+        lift_ = pixels;
+        if (isVisible()) {
+            reposition();
+        }
+    }
+}
+
 void Toast::dismissAction() {
     if (action_->isVisible()) {
         dismiss();
@@ -137,7 +146,7 @@ void Toast::reposition() {
     }
     const int width = std::min(kMaxWidth, area->width() - 2 * kSideMargin);
     const int height = sizeHint().height();
-    setGeometry((area->width() - width) / 2, area->height() - height - kBottomMargin, width, height);
+    setGeometry((area->width() - width) / 2, area->height() - height - kBottomMargin - lift_, width, height);
     layout()->activate();  // the label gets its share of the new width now
     fitText();
 }

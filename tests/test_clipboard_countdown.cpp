@@ -89,5 +89,18 @@ int main() {
         CHECK(cc.fraction_left(t0 + 30s) == 0.0);
     }
 
+    // A new clear time (Settings) applies from the next copy; a running countdown keeps its deadline.
+    {
+        const ClipboardCountdown::Clock::time_point t0{};
+        ClipboardCountdown cc(20s);
+        CHECK(cc.on_copy(true, t0) == Action::None);
+        cc.set_delay(60s);
+        CHECK(cc.delay() == 60s);
+        CHECK(cc.on_tick(t0 + 20s, true) == Action::Wipe);  // the old deadline still holds
+        CHECK(cc.on_copy(true, t0 + 30s) == Action::None);
+        CHECK(cc.on_tick(t0 + 89s, true) == Action::None);
+        CHECK(cc.on_tick(t0 + 90s, true) == Action::Wipe);  // 60 s after the new copy
+    }
+
     return vault::test::result();
 }

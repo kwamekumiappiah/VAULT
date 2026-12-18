@@ -48,7 +48,8 @@ public:
     std::int64_t shownId() const { return shownId_; }  // 0 = none
     DetailWelcome* welcome() const { return welcome_; }  // shown while no item is chosen
 
-    void revealPassword(const QString& password);  // shows it for 30 s, then hides it again
+    void revealPassword(const QString& password);  // shows it for the Settings time, then hides it again
+    void setRevealSeconds(int seconds);  // Settings: 10, 30 or 60 s; 0 = until hidden by hand (or lock)
     void hidePassword();
 
 signals:
@@ -122,6 +123,7 @@ private:
 
     bool hasPassword_ = false;
     bool revealed_ = false;
+    int revealMs_ = 30'000;  // 0 = no time limit
 };
 
 }  // namespace vault::ui

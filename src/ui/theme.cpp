@@ -373,6 +373,34 @@ QLabel#dropTick[round="true"] { border-radius: 9px; }
 QLabel#dropText              { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QLabel#dropCount             { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#dropEmpty             { color: @text-muted; font-size: @size-body; }
+/* Settings page (settings_page.cpp) */
+QPushButton#settingsSection   { background: transparent; border: none; border-radius: 12px; padding: 0; text-align: left; outline: none; }
+QPushButton#settingsSection:hover:!checked { background-color: @glass-hover; }
+QPushButton#settingsSection:checked { background-color: @color-primary; }
+QLabel#settingsSectionTitle   { background: transparent; color: @text-primary; font-size: @size-nav; font-weight: @weight-nav; }
+QLabel#settingsSectionHint    { background: transparent; color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#settingsSectionHint[selected="true"] { color: @text-primary; }
+QLabel#settingsSectionIcon    { background: transparent; }
+QLabel#settingsGroupTitle     { color: @text-primary; font-size: @size-subsection; font-weight: @weight-subsection; background: transparent; }
+QFrame#settingsGroup          { background-color: @glass-inner; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#settingsGroup QWidget#settingsRow { background: transparent; }
+QFrame#settingsGroup QLabel   { background: transparent; }
+QLabel#settingsRowTitle       { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#settingsRowTitle:disabled, QLabel#settingsRowHint:disabled { color: @text-disabled; }
+QLabel#settingsRowHint        { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#settingsValue          { color: @text-secondary; font-size: @size-body; font-weight: @weight-label; }
+QPushButton#themeTile         { background-color: @bg-secondary; border: 1px solid @border-default; border-radius: 12px; padding: 0; }
+QPushButton#themeTile:checked { background-color: @color-deep-blue; border: 2px solid @color-cyan; }
+QPushButton#themeTile:disabled { background-color: @bg-secondary; border-color: @border-subtle; }
+QLabel#themeTileText          { background: transparent; color: @text-primary; font-size: @size-label; font-weight: @weight-label; }
+QLabel#themeTileTextOff       { background: transparent; color: @text-disabled; font-size: @size-label; font-weight: @weight-label; }
+QPushButton#dataRow           { background-color: @glass-inner; border: 1px solid @border-subtle; border-radius: 12px; padding: 0; text-align: left; }
+QPushButton#dataRow QLabel    { background: transparent; }
+QLabel#dataRowTitle           { color: @text-disabled; font-size: @size-body; font-weight: @weight-body; }
+QFrame#statusCard QLabel#hint[warning="true"] { color: @warning; }
+QFrame#settingsGroup QLabel#keycap { background-color: @bg-elevated; font-family: @font-mono; }
+QFrame#settingsConfirm        { background-color: @glass-inner; border: 1px solid @danger; border-radius: 12px; }
+QFrame#settingsConfirm QLabel { background: transparent; }
 /* Password Generator page (generator_page.cpp) */
 QFrame#generatorCard QLabel  { background: transparent; }
 QFrame#generatorCard QLabel#keycap { background-color: @bg-elevated; }  /* key caps keep their face */

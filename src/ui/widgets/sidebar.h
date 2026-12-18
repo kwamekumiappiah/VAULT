@@ -23,7 +23,7 @@ class StatusCard;
 
 // Which filter row is selected in the sidebar.
 struct SidebarSelection {
-    enum class Kind { AllItems, Favorites, Category, Uncategorized, Generator };
+    enum class Kind { AllItems, Favorites, Category, Uncategorized, Generator, Settings };
     Kind kind = Kind::AllItems;
     qlonglong categoryId = 0;  // only used when kind == Category
 };
@@ -55,6 +55,7 @@ public:
     void select(const SidebarSelection& selection);
 
     void setUnlockedAt(const QTime& time);
+    void setAutoLock(bool enabled, int secondsLeft, double fractionLeft, bool warning);  // the status card
 
     // Clear-on-lock rule: removes the categories and every count.
     void clear();
@@ -103,6 +104,7 @@ private:
     NavItem* favorites_ = nullptr;
     NavItem* uncategorized_ = nullptr;
     NavItem* generator_ = nullptr;  // the Password Generator page
+    NavItem* settings_ = nullptr;   // the Settings page
     QPushButton* vaultPage_ = nullptr;  // "Vault": highlighted while a vault filter is chosen
     QWidget* categoryHeader_ = nullptr;
     QWidget* newCategory_ = nullptr;  // the "Create new category" row

@@ -17,6 +17,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>  // GET_X_LPARAM / GET_Y_LPARAM
+#include <wtsapi32.h>  // WTSRegisterSessionNotification: hear when Windows locks
 #endif
 
 #include "core/demo_data.h"
@@ -25,6 +26,7 @@
 #include "ui/screens/unlock_screen.h"
 #include "ui/glass.h"
 #include "ui/layout_metrics.h"
+#include "ui/screens/settings_page.h"
 #include "ui/screens/vault_screen.h"
 #include "ui/services/clipboard_guard.h"
 #include "ui/widgets/ambient_background.h"
@@ -42,7 +44,10 @@ constexpr int kMinWidth = 1100;
 constexpr int kMinHeight = 700;
 }  // namespace
 
-AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
+AppWindow::AppWindow(QWidget* parent)
+    : QMainWindow(parent),
+      autoLock_(std::chrono::minutes(settings_.auto_lock_minutes), std::chrono::seconds(settings_.lock_warning_seconds),
+                core::AutoLock::Clock::now()) {
     setObjectName("appWindow");
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint);  // no Windows title bar; we draw our own
     // First, before any screen builds its menus: tooltips and menus get rounded corners, which
@@ -91,8 +96,10 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
     ambient_->addGlowPanel(vaultScreen_->sidebar());
     connect(vaultScreen_, &VaultScreen::bannerAreaChanged, this, &AppWindow::placeBanner);
 
-    // The toast floats on top of the content (not in the layout).
+    // The toast floats on top of the content (not in the layout). The lock warning is a second
+    // one, so it never replaces a clipboard countdown or an Undo offer (it sits above them).
     toast_ = new Toast(root);
+    lockWarning_ = new Toast(root);
     palette_ = new CommandPalette(root);
 
     setWindowTitle("VAULT");
@@ -165,11 +172,90 @@ AppWindow::AppWindow(QWidget* parent) : QMainWindow(parent) {
         }
     });
 
+    // Settings (M12): the page reports changes; auto-lock runs while the vault is unlocked.
+    connect(vaultScreen_->settingsPage(), &SettingsPage::settingsChanged, this, &AppWindow::applySettings);
+    connect(lockWarning_, &Toast::actionTriggered, this, [this] {
+        autoLock_.restart(core::AutoLock::Clock::now());  // "Stay unlocked": starts over in either mode
+        updateAutoLock();
+    });
+    autoLockTick_.setInterval(200);
+    connect(&autoLockTick_, &QTimer::timeout, this, &AppWindow::updateAutoLock);
+    qApp->installEventFilter(this);  // mouse and keyboard use anywhere in VAULT counts as activity
+    applySettings(settings_);
+
     lock();  // the app always starts locked
+}
+
+AppWindow::~AppWindow() {
+    qApp->removeEventFilter(this);
+#ifdef Q_OS_WIN
+    if (sessionWatched_) {
+        WTSUnRegisterSessionNotification(reinterpret_cast<HWND>(winId()));
+    }
+#endif
+}
+
+bool AppWindow::unlocked() const {
+    return stack_->currentWidget() == vaultScreen_;
+}
+
+void AppWindow::applySettings(const core::Settings& settings) {
+    settings_ = core::sanitized(settings);
+    clipboard_->setClearAfter(settings_.clipboard_seconds);
+    vaultScreen_->applySettings(settings_);
+    // A changed time starts again from the full new time.
+    autoLock_.set_count_from_unlock(settings_.lock_from_unlock);
+    autoLock_.set_times(std::chrono::minutes(settings_.auto_lock_minutes),
+                        std::chrono::seconds(settings_.lock_warning_seconds), core::AutoLock::Clock::now());
+    if (unlocked()) {
+        updateAutoLock();
+    }
+}
+
+void AppWindow::updateAutoLock() {
+    if (!unlocked()) {
+        return;
+    }
+    const auto now = core::AutoLock::Clock::now();
+    const core::AutoLock::State state = autoLock_.state(now);
+    const int left = autoLock_.seconds_left(now);
+    vaultScreen_->sidebar()->setAutoLock(state != core::AutoLock::State::Off, left, autoLock_.fraction_left(now),
+                                         state == core::AutoLock::State::Warning);
+    if (state == core::AutoLock::State::Lock) {
+        lockBecause(QString("VAULT locked after %1 without use.")
+                        .arg(settings_.auto_lock_minutes == 1 ? QString("1 minute")
+                                                              : QString("%1 minutes").arg(settings_.auto_lock_minutes)));
+        return;
+    }
+    // Short, so the time always fits beside the bar and the button (any mouse or key use also stays).
+    const QString text = QString("Locking in %1:%2")
+                             .arg(left / 60)
+                             .arg(left % 60, 2, 10, QLatin1Char('0'));
+    if (state == core::AutoLock::State::Warning) {
+        if (!warningShown_) {
+            warningShown_ = true;
+            lockWarning_->setLift(toast_->isVisible() ? toast_->height() + 10 : 0);
+            lockWarning_->showAction(text, "Stay unlocked", static_cast<int>(autoLock_.remaining(now).count()));
+            lockWarning_->raise();
+        } else {
+            lockWarning_->setCountdownText(text);
+        }
+    } else if (warningShown_) {
+        warningShown_ = false;
+        lockWarning_->dismiss();
+    }
+}
+
+void AppWindow::lockBecause(const QString& reason) {
+    lock();
+    toast_->showMessage(reason, 6000);
 }
 
 void AppWindow::showVault() {
     vaultScreen_->loadVault(&vault_);
+    autoLock_.set_times(std::chrono::minutes(settings_.auto_lock_minutes),
+                        std::chrono::seconds(settings_.lock_warning_seconds), core::AutoLock::Clock::now());
+    autoLockTick_.start();
     titleBar_->setSearchEnabled(true);
     stack_->setCurrentWidget(vaultScreen_);
     sidebarHost_->show();
@@ -190,6 +276,11 @@ void AppWindow::placeBanner() {
 }
 
 void AppWindow::lock() {
+    autoLockTick_.stop();
+    warningShown_ = false;
+    if (lockWarning_ != nullptr) {
+        lockWarning_->dismiss();
+    }
     clipboard_->clearNow();              // wipe a pending password first
     palette_->clear();                   // its lines hold item titles
     titleBar_->setSearchEnabled(false);  // hide and clear the vault search
@@ -214,6 +305,24 @@ void AppWindow::updatePalette() {
 }
 
 bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
+    // Any use of VAULT (in any of its windows) restarts the auto-lock time. Only the fact that
+    // something happened is used, never what was typed.
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseMove:
+    case QEvent::KeyPress:
+    case QEvent::Wheel:
+    case QEvent::TouchBegin:
+        if (autoLockTick_.isActive()) {
+            autoLock_.activity(core::AutoLock::Clock::now());
+            if (warningShown_ && !autoLock_.counts_from_unlock()) {
+                updateAutoLock();  // the warning goes at once
+            }
+        }
+        break;
+    default:
+        break;
+    }
     if (watched == titleBar_->searchBox()) {
         switch (event->type()) {
         case QEvent::FocusIn:
@@ -259,6 +368,9 @@ void AppWindow::toggleMaximized() {
 void AppWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::WindowStateChange) {
         titleBar_->setMaximized(isMaximized());
+        if (isMinimized() && settings_.lock_on_minimize && unlocked()) {
+            lockBecause("VAULT locked when it was minimized.");
+        }
     }
     QMainWindow::changeEvent(event);
 }
@@ -288,6 +400,9 @@ void AppWindow::showEvent(QShowEvent* event) {
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         requestRoundedCorners(this);  // Windows 11 rounded corners (square when maximized or snapped)
+
+        // Hear when Windows locks or switches user (WM_WTSSESSION_CHANGE), for "Lock with Windows".
+        sessionWatched_ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) != FALSE;
     }
 #endif
 }
@@ -300,6 +415,21 @@ bool AppWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr*
     MSG* msg = static_cast<MSG*>(message);
 
     switch (msg->message) {
+    case WM_WTSSESSION_CHANGE:
+        // Windows was locked (Win+L) or this session was switched away from.
+        if (settings_.lock_with_windows && unlocked() &&
+            (msg->wParam == WTS_SESSION_LOCK || msg->wParam == WTS_CONSOLE_DISCONNECT ||
+             msg->wParam == WTS_REMOTE_DISCONNECT)) {
+            lockBecause("VAULT locked because Windows was locked.");
+        }
+        break;
+
+    case WM_POWERBROADCAST:
+        if (msg->wParam == PBT_APMSUSPEND && settings_.lock_with_windows && unlocked()) {
+            lockBecause("VAULT locked because the PC went to sleep.");
+        }
+        break;
+
     case WM_NCCALCSIZE:
         if (msg->wParam == TRUE) {
             // Leave the whole window as content. When maximized, Windows makes the window a bit

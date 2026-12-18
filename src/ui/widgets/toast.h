@@ -30,6 +30,9 @@ public:
     // A message with a button (e.g. "Undo") and a bar that drains over durationMs; then it hides.
     void showAction(const QString& text, const QString& actionText, int durationMs);
 
+    // Floats this many pixels higher than usual (a second toast sits above the first).
+    void setLift(int pixels);
+
 signals:
     void actionTriggered();  // the action button was clicked
 
@@ -56,6 +59,7 @@ private:
     QPropertyAnimation* barAnimation_ = nullptr;  // drains the bar smoothly during a countdown
     QTimer hideTimer_;
     QString fullText_;  // the message before fitting
+    int lift_ = 0;
 };
 
 }  // namespace vault::ui

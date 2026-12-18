@@ -592,5 +592,19 @@ int main() {
         CHECK(secret.empty());
     }
 
+    // Recent Generations: a shorter or longer lifetime from Settings.
+    {
+        GenerationHistory history;
+        CHECK(history.lifetime() == GenerationHistory::kLifetimeSeconds);
+        history.set_lifetime(60);
+        history.add("synthetic-one", 1000);
+        history.expire(1059);
+        CHECK(history.items().size() == 1);
+        history.expire(1060);
+        CHECK(history.items().empty());
+        history.set_lifetime(0);  // never below 1 second
+        CHECK(history.lifetime() == 1);
+    }
+
     return vault::test::result();
 }

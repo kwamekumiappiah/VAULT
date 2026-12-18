@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 #include <functional>
 #include <string>
@@ -56,6 +57,14 @@ public:
     // What became of the password last handed to the vault (Save to Vault), shown in its Recent
     // Generations row: e.g. "Saved to “Netflix”" or "Not saved".
     void noteHandOver(const QString& action);
+
+    // Settings: whether Recent Generations keeps passwords, and for how many minutes. Off clears it.
+    void setHistoryOptions(bool keep, int minutes);
+    // Settings: the preset the page starts with ("Strong", "Memorable", "PIN" or a saved preset's
+    // name; an unknown name means Strong), Strong's length and Memorable's number of words.
+    // Applied now (unless choosing a password for a credential) and again after each lock.
+    void setDefaults(const QString& preset, int length, int words);
+    QStringList savedPresetNames() const;  // for the Settings choice
 
     // The saved presets as plain rules, for the editor's 🎲 popover (never a password).
     std::vector<SavedRules> savedRules() const;
@@ -136,6 +145,11 @@ private:
     std::uint64_t growId_ = 0;       // the row to grow or shrink smoothly on the next refresh
     int growFrom_ = 0;               //   from this height
     std::uint64_t handOverId_ = 0;   // the password last given to the vault's editor
+    bool keepHistory_ = true;  // Settings: Recent Generations on
+    int strongLength_ = 20;    // Settings: the Strong preset's length
+    int defaultWords_ = 5;
+    QString defaultPreset_ = "Strong";
+    void applyDefaults();
     QString handOverBefore_;         // what its row said before (shown again if it isn't saved)
     [[nodiscard]] QString actionOfCurrent() const;  // the shown password's row text, if it has a row
     QScrollArea* historyScroll_ = nullptr;

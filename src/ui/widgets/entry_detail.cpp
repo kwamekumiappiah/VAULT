@@ -597,9 +597,18 @@ void EntryDetail::revealPassword(const QString& password) {
     revealed_ = true;
     showPassword_->setIcon(icon("eye-off", QColor(palette::kTextSecondary), kButtonIcon));
     showPassword_->setToolTip("Hide password");
-    revealBar_->show();
     revealAnimation_->stop();
-    revealAnimation_->start();
+    if (revealMs_ > 0) {
+        revealAnimation_->setDuration(revealMs_);
+        revealBar_->show();
+        revealAnimation_->start();
+    } else {
+        revealBar_->hide();  // no time limit: it stays until hidden, switching apps or locking
+    }
+}
+
+void EntryDetail::setRevealSeconds(int seconds) {
+    revealMs_ = std::max(0, seconds) * 1000;
 }
 
 void EntryDetail::hidePassword() {

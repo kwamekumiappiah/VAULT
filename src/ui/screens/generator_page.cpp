@@ -156,7 +156,6 @@ QVBoxLayout* scrollingBody(QFrame* card, QVBoxLayout* cardLayout, int minimum, i
     return layout;
 }
 constexpr int kMaxSessionCount = 9999;  // This Session counts stop here and show "9999+"
-constexpr int kStrongLength = 20;       // the Strong preset
 
 // A card's heading: a sky-blue icon and its title.
 QHBoxLayout* cardHeading(const QString& iconName, const QString& title, QWidget* card) {
@@ -1659,7 +1658,7 @@ void GeneratorPage::choosePreset(Preset preset) {
     case Preset::Strong:
         mode_ = Mode::Password;
         options_ = core::GeneratorOptions{};
-        options_.length = kStrongLength;
+        options_.length = strongLength_;
         break;
     case Preset::Memorable:
         mode_ = Mode::Passphrase;
@@ -1974,6 +1973,9 @@ void GeneratorPage::optionsTouched() {
 }
 
 std::uint64_t GeneratorPage::remember(const QString& action) {
+    if (!keepHistory_) {
+        return 0;  // Recent Generations is off in Settings
+    }
     const std::uint64_t id = history_.add(current_, QDateTime::currentSecsSinceEpoch(), action.toStdString(),
                                           currentShape_.toStdString(), currentStrength_);
     refreshHistory();
@@ -2015,6 +2017,10 @@ void GeneratorPage::handOverMade(const std::string& password, const QString& sha
         history_.set_action(handOverId_, (handOverBefore_.isEmpty() ? QString("Not saved") : handOverBefore_).toStdString());
     }
     handOverBefore_.clear();
+    if (!keepHistory_) {
+        handOverId_ = 0;
+        return;
+    }
     handOverId_ = history_.add(password, QDateTime::currentSecsSinceEpoch(), inCredential(title).toStdString(),
                                shape.toStdString(), strength);
     refreshHistory();
@@ -2045,7 +2051,7 @@ void GeneratorPage::refreshHistory() {
         revealedFound = revealedFound || shown;
         auto* row = new QFrame(historyScroll_->widget());
         row->setObjectName("historyRow");
-        const std::int64_t left = std::max<std::int64_t>(0, core::GenerationHistory::kLifetimeSeconds - (now - item.created_at));
+        const std::int64_t left = std::max<std::int64_t>(0, history_.lifetime() - (now - item.created_at));
         row->setToolTip(QString("Clears in %1:%2").arg(left / 60).arg(left % 60, 2, 10, QChar('0')));
 
         // The password: dots, or all of it, wrapping over as many lines as it needs.
@@ -2095,7 +2101,7 @@ void GeneratorPage::refreshHistory() {
         timeBar->setMinimumWidth(0);
     timeBar->setMaximumWidth(QWIDGETSIZE_MAX);  // CountdownBar starts at a fixed 160 px
     timeBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);  // the row's full width
-        const qreal lifetime = core::GenerationHistory::kLifetimeSeconds;
+        const qreal lifetime = history_.lifetime();
         timeBar->setFraction(left / lifetime);
         timeBar->setFillColor(left <= 60 ? QColor(palette::kWarning) : QColor(palette::kColorSky));
         if (left > 0) {
@@ -2182,6 +2188,51 @@ void GeneratorPage::clearSecrets() {
     updateSummary();
     refreshHistory();
     updateAnalysis();
+    applyDefaults();  // the next unlock starts from the Settings defaults
+}
+
+void GeneratorPage::setHistoryOptions(bool keep, int minutes) {
+    keepHistory_ = keep;
+    history_.set_lifetime(static_cast<std::int64_t>(minutes) * 60);
+    if (!keep) {
+        history_.clear();
+        revealedId_ = 0;
+        handOverId_ = 0;
+    }
+    historyEmpty_->setText(keep ? QString("Passwords you copy or save appear here for %1, hidden until you show them.")
+                                      .arg(minutes == 1 ? QString("1 minute") : QString("%1 minutes").arg(minutes))
+                                : QString("Recent Generations is off in Settings > Security & Privacy."));
+    refreshHistory();
+}
+
+void GeneratorPage::setDefaults(const QString& preset, int length, int words) {
+    defaultPreset_ = preset;
+    strongLength_ = length;
+    defaultWords_ = words;
+    if (!picking_) {
+        applyDefaults();
+    }
+}
+
+void GeneratorPage::applyDefaults() {
+    passphrase_.words = defaultWords_;
+    for (std::size_t i = 0; i < saved_.size(); ++i) {
+        if (saved_[i].name == defaultPreset_) {
+            applySaved(static_cast<int>(i));
+            return;
+        }
+    }
+    choosePreset(defaultPreset_ == "Memorable" ? Preset::Memorable
+                 : defaultPreset_ == "PIN"     ? Preset::Pin
+                                               : Preset::Strong);
+}
+
+QStringList GeneratorPage::savedPresetNames() const {
+    QStringList names;
+    for (const SavedPreset& preset : saved_) {
+        names << preset.name;
+    }
+    return names;
 }
 
 void GeneratorPage::showEvent(QShowEvent* event) {

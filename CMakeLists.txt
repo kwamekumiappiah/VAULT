@@ -57,6 +57,10 @@ add_library(vault_core STATIC
   src/core/password_basics.cpp
   src/core/strength.h
   src/core/strength.cpp
+  src/core/settings.h
+  src/core/settings.cpp
+  src/core/auto_lock.h
+  src/core/auto_lock.cpp
   src/core/text_rules.h
   src/core/text_rules.cpp
   src/core/entry_edit.h
@@ -153,13 +157,21 @@ add_executable(vault
   src/ui/generator_support.cpp
   src/ui/widgets/generator_popover.h
   src/ui/widgets/generator_popover.cpp
+  src/ui/screens/settings_page.h
+  src/ui/screens/settings_page.cpp
+  src/ui/widgets/toggle_switch.h
+  src/ui/widgets/toggle_switch.cpp
 )
 target_include_directories(vault PRIVATE src)
+# The version from project() above, shown on Settings > About.
+target_compile_definitions(vault PRIVATE VAULT_VERSION="${PROJECT_VERSION}")
 target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})
 target_link_libraries(vault PRIVATE Qt6::Widgets Qt6::Svg vault_core)
 if(WIN32)
   # dwmapi is part of Windows (nothing to install); used to round the frameless window's corners.
   target_link_libraries(vault PRIVATE dwmapi)
+  # wtsapi32 is part of Windows too: tells VAULT when Windows locks ("Lock with Windows", M12).
+  target_link_libraries(vault PRIVATE wtsapi32)
 endif()
 
 # --- Tests ---

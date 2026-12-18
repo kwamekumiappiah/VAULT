@@ -360,6 +360,20 @@ void GeneratorPopover::setSavedRules(std::vector<SavedRules> rules) {
     syncControls();
 }
 
+void GeneratorPopover::setDefaults(const QString& preset, int length, int words) {
+    options_.length = length;
+    passphrase_.words = words;
+    activeRule_ = -1;
+    mode_ = preset == "Memorable" ? Mode::Passphrase : preset == "PIN" ? Mode::Pin : Mode::Password;
+    for (std::size_t i = 0; i < rules_.size(); ++i) {
+        if (rules_[i].name == preset) {
+            activeRule_ = static_cast<int>(i);
+        }
+    }
+    core::wipe_secret(current_);  // the next open makes a password with these
+    syncControls();
+}
+
 void GeneratorPopover::chooseRule(int index) {
     activeRule_ = index;
     syncControls();

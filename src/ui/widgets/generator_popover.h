@@ -39,6 +39,9 @@ public:
     void open(QWidget* anchor, QWidget* toggle);
     // The user's saved rules from the Generator page, offered as extra choices (rules only).
     void setSavedRules(std::vector<SavedRules> rules);
+    // Settings: what it starts with ("Strong", "Memorable", "PIN" or a saved rule's name), Strong's
+    // length and Memorable's words. Call after setSavedRules.
+    void setDefaults(const QString& preset, int length, int words);
     void dismiss();              // closes it and wipes the password
 
     // A password made here and used: it joins the Generator page's Recent Generations

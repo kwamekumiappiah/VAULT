@@ -676,7 +676,7 @@ bool GenerationHistory::set_action(std::uint64_t id, std::string action) {
 
 void GenerationHistory::expire(std::int64_t now) {
     for (auto it = items_.begin(); it != items_.end();) {
-        if (now - it->created_at >= kLifetimeSeconds) {
+        if (now - it->created_at >= lifetime_) {
             wipe(it->password);
             it = items_.erase(it);
         } else {

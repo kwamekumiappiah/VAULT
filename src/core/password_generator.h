@@ -188,13 +188,17 @@ public:
     std::uint64_t add(const std::string& password, std::int64_t now, std::string action = {}, std::string shape = {},
                       Strength strength = Strength::Weak);
     bool set_action(std::uint64_t id, std::string action);  // false if it is gone (expired or cleared)
-    void expire(std::int64_t now);                            // drops those older than kLifetimeSeconds
+    void expire(std::int64_t now);                            // drops those older than lifetime()
     void clear();
+    // How long each item is kept (Settings: 1, 5 or 15 minutes); at least 1 second.
+    void set_lifetime(std::int64_t seconds) { lifetime_ = seconds < 1 ? 1 : seconds; }
+    [[nodiscard]] std::int64_t lifetime() const { return lifetime_; }
     [[nodiscard]] const std::vector<Item>& items() const { return items_; }
 
 private:
     std::vector<Item> items_;
     std::uint64_t next_id_ = 1;
+    std::int64_t lifetime_ = kLifetimeSeconds;
 };
 
 }  // namespace vault::core

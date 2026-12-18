@@ -71,6 +71,8 @@ public:
     QString currentTitle() const;  // what the Title box holds now (for "Making a password for …")
     // Gives the 🎲 popover the saved rules from the Generator page each time it opens.
     std::function<std::vector<SavedRules>()> savedRulesSource;
+    // Settings: what the 🎲 starts with (see GeneratorPopover::setDefaults).
+    void setGeneratorDefaults(const QString& preset, int length, int words);
     // A password made in the 🎲 and used: handed to the Generator page's Recent Generations.
     std::function<void(const std::string&, const QString& shape, core::Strength, const QString& title)> madeUsed;
 
@@ -133,6 +135,9 @@ private:
     QToolButton* showPassword_ = nullptr;
     QToolButton* generateButton_ = nullptr;
     GeneratorPopover* generator_ = nullptr;  // the 🎲's popover (made on first use)
+    QString generatorPreset_ = "Strong";
+    int generatorLength_ = 20;
+    int generatorWords_ = 5;
     QLabel* passwordNote_ = nullptr;  // "New password from the generator. Save to keep it."
     QComboBox* category_ = nullptr;
     TagInput* tags_ = nullptr;

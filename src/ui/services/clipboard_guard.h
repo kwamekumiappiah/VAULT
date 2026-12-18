@@ -20,6 +20,7 @@ public:
     explicit ClipboardGuard(QObject* parent = nullptr);
 
     void copy(const QString& text, bool sensitive);
+    void setClearAfter(int seconds);  // from Settings; applies from the next copy
 
 public slots:
     // Wipes the clipboard now if a sensitive copy is still pending (used on lock and on quit).
@@ -38,7 +39,7 @@ private slots:
 private:
     void apply(core::ClipboardCountdown::Action action);
 
-    core::ClipboardCountdown countdown_{std::chrono::seconds(20)};  // configurable in M12
+    core::ClipboardCountdown countdown_{std::chrono::seconds(20)};  // Settings change it (setClearAfter)
     QTimer tick_;
     int lastSecondsShown_ = -1;
 };

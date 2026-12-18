@@ -55,6 +55,7 @@
 #include "ui/widgets/filter_dropdown.h"
 #include "ui/widgets/search_options.h"
 #include "ui/screens/generator_page.h"
+#include "ui/screens/settings_page.h"
 #include "ui/dialogs/confirm_dialog.h"
 #include "ui/dialogs/delete_category_dialog.h"
 #include "ui/dialogs/delete_item_dialog.h"
@@ -428,6 +429,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     // The Password Generator page: the same three columns, in place of these.
     generator_ = new GeneratorPage(pages_);
     pages_->addWidget(generator_);
+    // The Settings page: the same three columns again.
+    settings_ = new SettingsPage(pages_);
+    pages_->addWidget(settings_);
     connect(generator_, &GeneratorPage::copyRequested, this,
             [this](const QString& password) { emit copyRequested(password, true, "Password"); });
     connect(generator_, &GeneratorPage::saveRequested, this, &VaultScreen::startNewItemWith);
@@ -680,6 +684,7 @@ void VaultScreen::resizeEvent(QResizeEvent* event) {
     const bool wide = event->size().width() >= kShowDashboardFrom;
     dashboard_->setVisible(wide);
     generator_->setRightColumnVisible(wide);
+    settings_->setRightColumnVisible(wide);
     clock_->setVisible(wide);
 }
 
@@ -687,6 +692,7 @@ QList<QWidget*> VaultScreen::glassPanels() const {
     QList<QWidget*> panels{listCard_, detailCard_};
     panels.append(dashboardCards_);
     panels.append(generator_->glassPanels());
+    panels.append(settings_->glassPanels());
     return panels;
 }
 
@@ -714,10 +720,14 @@ void VaultScreen::updateClock() {
 void VaultScreen::applySelection(const SidebarSelection& selection) {
     using Kind = SidebarSelection::Kind;
     if (selection.kind == Kind::Generator) {
-        showGenerator(true);
+        showPage(Page::Generator);
         return;
     }
-    showGenerator(false);
+    if (selection.kind == Kind::Settings) {
+        showPage(Page::Settings);
+        return;
+    }
+    showPage(Page::Vault);
     sidebarFilter_.favorites_only = selection.kind == Kind::Favorites;
     sidebarFilter_.uncategorized_only = selection.kind == Kind::Uncategorized;
     if (selection.kind == Kind::Category) {
@@ -1105,7 +1115,34 @@ void VaultScreen::onSearchTextChanged(const QString& text) {
     }
 }
 
+void VaultScreen::applySettings(const core::Settings& settings) {
+    defaultCategory_ = settings.default_category;
+    detail_->setRevealSeconds(settings.reveal_hide_seconds);
+    rememberSearches_ = settings.remember_searches;
+    if (!rememberSearches_) {
+        recentSearches_.clear();  // turned off: forget the ones kept so far
+        hideSearchHistory();
+    }
+    if (!applied_ || applied_->recent_generations != settings.recent_generations ||
+        applied_->recent_minutes != settings.recent_minutes) {
+        generator_->setHistoryOptions(settings.recent_generations, settings.recent_minutes);
+    }
+    // The generator only starts over when its own defaults changed, not for any other setting.
+    if (!applied_ || applied_->generator_preset != settings.generator_preset ||
+        applied_->password_length != settings.password_length ||
+        applied_->passphrase_words != settings.passphrase_words) {
+        const QString preset = QString::fromStdString(settings.generator_preset);
+        generator_->setDefaults(preset, settings.password_length, settings.passphrase_words);
+        editor_->setGeneratorDefaults(preset, settings.password_length, settings.passphrase_words);
+    }
+    settings_->setPresetNames(generator_->savedPresetNames());
+    applied_ = settings;
+}
+
 void VaultScreen::rememberSearch() {
+    if (!rememberSearches_) {
+        return;  // off in Settings
+    }
     const QString text = search_->text().trimmed();
     if (text.size() < 2) {
         return;
@@ -1297,6 +1334,7 @@ void VaultScreen::toggleFavorite(qlonglong entryId) {
         return;
     }
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));  // Favorites count
+    settings_->setCategories(vault_->categories);
     reloadEntries();
 }
 
@@ -1413,6 +1451,7 @@ void VaultScreen::refreshVault() {
         return;
     }
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
+    settings_->setCategories(vault_->categories);
     model_->setCategories(vault_->categories);
     model_->setEntries(vault_->entries);  // the list keeps its own copy
     if (editorOpen_) {
@@ -1800,21 +1839,41 @@ QString quoted(const std::string& text) {
 
 }  // namespace
 
-void VaultScreen::showGenerator(bool show) {
-    if (show == (pages_->currentWidget() == generator_)) {
+void VaultScreen::showPage(Page page) {
+    QWidget* target = page == Page::Generator  ? static_cast<QWidget*>(generator_)
+                      : page == Page::Settings ? static_cast<QWidget*>(settings_)
+                                               : vaultPage_;
+    if (pages_->currentWidget() == target) {
         return;
     }
-    if (!show && generator_->picking()) {
+    if (page != Page::Generator && generator_->picking()) {
         generator_->stopPicking();  // left by the sidebar: the editor is still there, as it was
     }
-    if (show && !generator_->picking() && !confirmLeaveEditor()) {
-        sidebar_->select(sidebar_->selection().kind == SidebarSelection::Kind::Generator ? SidebarSelection{}
-                                                                                         : sidebar_->selection());
+    if (page == Page::Generator && !generator_->picking() && !confirmLeaveEditor()) {
+        // Stayed: the sidebar goes back to the page still showing.
+        sidebar_->select(pages_->currentWidget() == settings_ ? SidebarSelection{SidebarSelection::Kind::Settings, 0}
+                                                              : SidebarSelection{});
         return;
     }
-    pages_->setCurrentWidget(show ? static_cast<QWidget*>(generator_) : vaultPage_);
-    pageTitle_->setText(show ? "Password Generator" : "My Vault");
-    pageSubtitle_->setText(show ? "Create strong, secure passwords for your accounts." : "Welcome back.");
+    if (page == Page::Settings && vault_ != nullptr) {
+        settings_->setCategories(vault_->categories);
+        settings_->setPresetNames(generator_->savedPresetNames());  // presets saved since
+    }
+    pages_->setCurrentWidget(target);
+    switch (page) {
+    case Page::Generator:
+        pageTitle_->setText("Password Generator");
+        pageSubtitle_->setText("Create strong, secure passwords for your accounts.");
+        break;
+    case Page::Settings:
+        pageTitle_->setText("Settings");
+        pageSubtitle_->setText("Customize VAULT to fit your workflow and security needs.");
+        break;
+    case Page::Vault:
+        pageTitle_->setText("My Vault");
+        pageSubtitle_->setText("Welcome back.");
+        break;
+    }
     crossFade(pages_);
     emit bannerAreaChanged();
 }
@@ -1849,6 +1908,7 @@ void VaultScreen::startNewItemWith(const QString& password) {
     }
     core::EntryDraft draft;
     draft.password = password.toStdString();
+    draft.category_id = defaultCategoryIfAny();
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
     editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries),
@@ -1926,12 +1986,27 @@ void VaultScreen::updateItemWith(const QString& password) {
     }
 }
 
+std::optional<std::int64_t> VaultScreen::defaultCategoryIfAny() const {
+    if (!defaultCategory_ || vault_ == nullptr) {
+        return std::nullopt;
+    }
+    for (const core::Category& category : vault_->categories) {
+        if (category.id == *defaultCategory_) {
+            return defaultCategory_;
+        }
+    }
+    return std::nullopt;  // it was deleted: new credentials start uncategorized
+}
+
 void VaultScreen::startNewItem() {
     if (vault_ == nullptr || !confirmLeaveEditor()) {
         return;
     }
     core::EntryDraft draft;
     draft.category_id = sidebarFilter_.category_id;  // adding while a category is chosen: it goes there
+    if (!draft.category_id) {
+        draft.category_id = defaultCategoryIfAny();  // otherwise the default from Settings
+    }
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
     editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries),
@@ -2058,6 +2133,7 @@ void VaultScreen::closeEditor() {
 void VaultScreen::showSavedEntry(std::int64_t id, bool inserted) {
     // The counts and the list, without the list's cross-fade (the row has its own animation).
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
+    settings_->setCategories(vault_->categories);
     model_->setEntries(vault_->entries);
     applyFilter(false);
     if (model_->rowOf(id) < 0) {
@@ -2290,6 +2366,7 @@ void VaultScreen::deleteEntry(std::int64_t id) {
         detail_->clear();
     }
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
+    settings_->setCategories(vault_->categories);
     model_->setEntries(vault_->entries);
     applyFilter(false);   // the row has its own animation
     rowDelegate_->showRemoved(picture, at, below);
