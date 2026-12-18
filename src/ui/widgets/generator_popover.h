@@ -3,7 +3,6 @@
 #include <QFrame>
 #include <QPointer>
 #include <QString>
-#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -12,10 +11,7 @@
 #include "ui/generator_support.h"
 
 class QButtonGroup;
-class QFrame;
 class QLabel;
-class QScrollArea;
-class QVBoxLayout;
 class QPushButton;
 class QSlider;
 class QVariantAnimation;
@@ -45,14 +41,9 @@ public:
     void setSavedRules(std::vector<SavedRules> rules);
     void dismiss();              // closes it and wipes the password
 
-    // "Recent": the Generator page's Recent Generations, read in place when needed (never copied
-    // here), with Use and Copy. Set by the editor; the page's history stays the only copy.
-    std::function<const std::vector<core::GenerationHistory::Item>&()> recentSource;
-    std::function<void(std::uint64_t)> onCopyRecent;
-    std::function<void(std::uint64_t)> onUseRecent;  // before used(): the row says "In “X”…"
-    // A password made here and used: it joins Recent Generations ("In “X”, not saved yet").
+    // A password made here and used: it joins the Generator page's Recent Generations
+    // ("In “X”, not saved yet"). Set by the editor.
     std::function<void(const std::string&, const QString& shape, core::Strength)> onUseMade;
-    void refreshRecent();  // rebuilds the Recent rows (only while that choice is showing)
 
 signals:
     void used(const QString& password);
@@ -64,7 +55,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;  // keeps clicks on its empty parts to itself
 
 private:
-    enum class Mode { Password, Passphrase, Pin, Recent };
+    enum class Mode { Password, Passphrase, Pin };
 
     void chooseMode(Mode mode);
     void syncControls();
@@ -74,7 +65,7 @@ private:
     void showPassword();
     // Puts it under the field (or above it, if there is no room below). `decide`: choose below or
     // above now (only when it opens); afterwards it stays on that side and keeps its size, so
-    // switching between Strong, Memorable, PIN and Recent never moves it.
+    // switching between Strong, Memorable, PIN and saved rules never moves it.
     void place(bool decide = false);
     int neededHeight();   // what the current choice needs at the fixed width
     int tallestHeight();  // the tallest of all the choices (with the "Options changed" note)
@@ -109,19 +100,13 @@ private:
     StrengthBar* bar_ = nullptr;
     QLabel* verdict_ = nullptr;
     QPushButton* useButton_ = nullptr;
-    QFrame* field_ = nullptr;          // the password with ⟳ (hidden for Recent)
-    QWidget* recentHost_ = nullptr;    // the Recent rows and their empty note
-    QVBoxLayout* recentRows_ = nullptr;
-    QLabel* recentEmpty_ = nullptr;
-    std::uint64_t revealedId_ = 0;     // the one Recent row showing its password (0 = none)
-    QScrollArea* recentScroll_ = nullptr;  // the rows scroll inside the fixed size
-    int fixedHeight_ = 0;  // chosen when it opens: the tallest choice
-    bool above_ = false;   // opened above the field (no room below)
     QVariantAnimation* opening_ = nullptr;
     QVariantAnimation* scramble_ = nullptr;
     QPointer<QWidget> anchor_;
     QPointer<QWidget> toggle_;
     int targetY_ = 0;
+    int fixedHeight_ = 0;  // chosen when it opens: the tallest choice
+    bool above_ = false;   // opened above the field (no room below)
 };
 
 }  // namespace vault::ui

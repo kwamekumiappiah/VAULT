@@ -60,12 +60,8 @@ public:
     // The saved presets as plain rules, for the editor's 🎲 popover (never a password).
     std::vector<SavedRules> savedRules() const;
 
-    // For the editor's 🎲 "Recent" choice: the same Recent Generations (read in place, never
-    // copied), copying one, and handing one (or a password the 🎲 made) to the credential being
-    // edited, so its row says "In “X”, not saved yet" until it is saved or dropped.
-    const std::vector<core::GenerationHistory::Item>& recentItems();
-    void copyFromHistory(std::uint64_t id);
-    void handOverFromHistory(std::uint64_t id, const QString& title);
+    // A password the editor's 🎲 made and used: it joins Recent Generations, saying
+    // "In “X”, not saved yet" until it is saved or dropped.
     void handOverMade(const std::string& password, const QString& shape, core::Strength strength, const QString& title);
     // "For this credential" (from the editor's 🎲 → More options…): a strip at the top names the
     // credential being edited, and Save to Vault becomes "Use Password". `title` may be empty.
@@ -79,7 +75,6 @@ signals:
     void updateRequested(const QString& password);  // "Update an existing item..."
     void pickUsed(const QString& password);  // "Use Password" while picking for a credential
     void pickCancelled();                    // "Back" while picking (nothing changes)
-    void historyChanged();                   // Recent Generations changed (or a row's time moved on)
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
