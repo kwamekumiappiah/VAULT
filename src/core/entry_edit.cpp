@@ -228,6 +228,65 @@ std::int64_t restore_entry(std::vector<Entry>& entries, RemovedEntry removed) {
     return restoredId;
 }
 
+namespace {
+
+bool listed(const std::vector<std::int64_t>& ids, std::int64_t id) {
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+}  // namespace
+
+std::vector<std::int64_t> move_entries(std::vector<Entry>& entries, const std::vector<std::int64_t>& ids,
+                                       std::optional<std::int64_t> category, std::int64_t now) {
+    std::vector<std::int64_t> changed;
+    for (Entry& entry : entries) {
+        if (listed(ids, entry.id) && entry.category_id != category) {
+            entry.category_id = category;
+            entry.updated_at = now;
+            changed.push_back(entry.id);
+        }
+    }
+    return changed;
+}
+
+std::vector<std::int64_t> set_favorites(std::vector<Entry>& entries, const std::vector<std::int64_t>& ids,
+                                        bool favorite) {
+    std::vector<std::int64_t> changed;
+    for (Entry& entry : entries) {
+        if (listed(ids, entry.id) && entry.favorite != favorite) {
+            entry.favorite = favorite;
+            changed.push_back(entry.id);
+        }
+    }
+    return changed;
+}
+
+std::vector<RemovedEntry> remove_entries(std::vector<Entry>& entries, const std::vector<std::int64_t>& ids) {
+    std::vector<RemovedEntry> removed;
+    std::vector<Entry> kept;
+    kept.reserve(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (listed(ids, entries[i].id)) {
+            removed.push_back(RemovedEntry{std::move(entries[i]), i});  // position before any removal
+        } else {
+            kept.push_back(std::move(entries[i]));
+        }
+    }
+    entries = std::move(kept);
+    return removed;
+}
+
+std::vector<std::int64_t> restore_entries(std::vector<Entry>& entries, std::vector<RemovedEntry> removed) {
+    // Lowest position first: each one then lands exactly where it was.
+    std::sort(removed.begin(), removed.end(),
+              [](const RemovedEntry& a, const RemovedEntry& b) { return a.position < b.position; });
+    std::vector<std::int64_t> ids;
+    for (RemovedEntry& one : removed) {
+        ids.push_back(restore_entry(entries, std::move(one)));
+    }
+    return ids;
+}
+
 std::vector<std::string> usernames_in_use(const std::vector<Entry>& entries) {
     std::vector<std::pair<std::string, int>> found;  // first spelling, how many use it
     std::vector<std::string> keys;                   // lower case, same order

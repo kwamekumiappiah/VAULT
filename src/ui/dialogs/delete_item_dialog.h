@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QStringList>
+
 #include "ui/dialogs/dialog_frame.h"
 
 class QLabel;
@@ -21,6 +23,8 @@ class DeleteItemDialog : public VaultDialog {
 
 public:
     DeleteItemDialog(const QString& title, QWidget* parent);
+    // Several at once (X1): "Delete 5 credentials?", with their titles listed.
+    DeleteItemDialog(const QStringList& titles, QWidget* parent);
 
     // Esc / ✕ while the bar drains stop it (the dialog stays open); otherwise they close it.
     void reject() override;
@@ -30,7 +34,7 @@ private:
     void startCountdown();
     void stopCountdown();  // back to Cancel / Delete; nothing was deleted
 
-    QString title_;
+    QString what_;  // “Netflix”, or “5 credentials”
     QStackedWidget* footer_ = nullptr;  // page 0: Cancel / Delete; page 1: the draining bar
     QPushButton* cancelButton_ = nullptr;
     QPushButton* deleteButton_ = nullptr;

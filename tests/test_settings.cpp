@@ -15,7 +15,7 @@ int main() {
     // --- Settings: defaults and out-of-range values ---
     {
         const Settings defaults = sanitized(Settings{});
-        CHECK(defaults.auto_lock_minutes == 5);
+        CHECK(defaults.auto_lock_minutes == 10);
         CHECK(defaults.lock_warning_seconds == 15);
         CHECK(defaults.clipboard_seconds == 20);
         CHECK(defaults.lock_with_windows);

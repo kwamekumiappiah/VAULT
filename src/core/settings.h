@@ -10,7 +10,7 @@ namespace vault::core {
 // VAULT's settings (M12). Kept in memory while VAULT runs; saved to disk with storage (M14).
 // None of them is secret.
 struct Settings {
-    int auto_lock_minutes = 5;        // 0 = never
+    int auto_lock_minutes = 10;       // 0 = never
     int lock_warning_seconds = 15;    // how long before locking the warning shows (0 = no warning)
     bool lock_from_unlock = true;     // count from unlocking (a fixed session) instead of from the last use
     bool lock_with_windows = true;    // lock when Windows locks, switches user or the PC sleeps

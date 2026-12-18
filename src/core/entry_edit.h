@@ -118,4 +118,19 @@ std::optional<RemovedEntry> remove_entry(std::vector<Entry>& entries, std::int64
 // Returns the id it has now.
 std::int64_t restore_entry(std::vector<Entry>& entries, RemovedEntry removed);
 
+// --- Several credentials at once (X1) ---
+// Each changes only the listed ids that exist; the others are left alone. Each returns the ids it
+// changed (in the list's order), which are the ones to save.
+
+// Puts them in `category` (empty = Uncategorized). Their "updated" date becomes `now`.
+std::vector<std::int64_t> move_entries(std::vector<Entry>& entries, const std::vector<std::int64_t>& ids,
+                                       std::optional<std::int64_t> category, std::int64_t now);
+// Marks them favourites (or not). Like the star, this isn't an edit: dates stay.
+std::vector<std::int64_t> set_favorites(std::vector<Entry>& entries, const std::vector<std::int64_t>& ids,
+                                        bool favorite);
+// Removes them, for Undo: each with its position in the list as it was before any was removed.
+std::vector<RemovedEntry> remove_entries(std::vector<Entry>& entries, const std::vector<std::int64_t>& ids);
+// Undo: puts them all back at their old positions (see restore_entry). Returns their ids now.
+std::vector<std::int64_t> restore_entries(std::vector<Entry>& entries, std::vector<RemovedEntry> removed);
+
 }  // namespace vault::core

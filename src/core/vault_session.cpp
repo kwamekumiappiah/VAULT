@@ -688,6 +688,104 @@ Status VaultSession::delete_credential(std::int64_t id) {
     return Status();
 }
 
+namespace {
+
+template <class T, class Id>
+bool has_duplicates(const std::vector<T>& items, Id id_of) {
+    std::vector<std::int64_t> ids;
+    for (const T& item : items) {
+        ids.push_back(id_of(item));
+    }
+    std::sort(ids.begin(), ids.end());
+    return std::adjacent_find(ids.begin(), ids.end()) != ids.end();
+}
+
+}  // namespace
+
+Status VaultSession::save_credentials(const std::vector<Entry>& details) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (has_duplicates(details, [](const Entry& e) { return e.id; })) {
+        return invalid("A credential is listed twice");
+    }
+    for (const Entry& entry : details) {
+        if (credential_slots_.find(entry.id) == credential_slots_.end()) {
+            return Status(ErrorCode::NotFound, "No credential has that id");
+        }
+    }
+    // What is stored: the details, with has_password as it is now (passwords aren't touched).
+    std::vector<Entry> stored = details;
+    for (Entry& entry : stored) {
+        entry.has_password = find_credential(entry.id)->has_password;
+    }
+    auto wipe_all = [&stored] {
+        for (Entry& entry : stored) {
+            wipe_entry(entry);
+        }
+    };
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        wipe_all();
+        return from_storage(status, "Could not start saving");
+    }
+    Status status;
+    for (const Entry& entry : stored) {
+        const Slot& slot = credential_slots_.at(entry.id);
+        status = put_credential(slot.record, entry, slot.position);
+        if (!status.ok()) {
+            break;
+        }
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    if (!status.ok()) {
+        wipe_all();
+        return status;  // rolled back: nothing changed
+    }
+    for (Entry& entry : stored) {
+        Entry* current = find_by_id(data_.entries, entry.id);
+        wipe_entry(*current);
+        *current = std::move(entry);
+    }
+    return Status();
+}
+
+Status VaultSession::delete_credentials(const std::vector<std::int64_t>& ids) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (has_duplicates(ids, [](std::int64_t id) { return id; })) {
+        return invalid("A credential is listed twice");
+    }
+    for (const std::int64_t id : ids) {
+        if (credential_slots_.find(id) == credential_slots_.end()) {
+            return Status(ErrorCode::NotFound, "No credential has that id");
+        }
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    for (const std::int64_t id : ids) {
+        if (storage::Status status = db_.delete_record(credential_slots_.at(id).record); !status.ok()) {
+            return from_storage(status, "Could not delete a credential");  // rolled back
+        }
+    }
+    if (Status status = from_storage(transaction.commit(), "Could not save the changes"); !status.ok()) {
+        return status;
+    }
+    for (const std::int64_t id : ids) {
+        credential_slots_.erase(id);
+        const auto it = std::find_if(data_.entries.begin(), data_.entries.end(),
+                                     [id](const Entry& entry) { return entry.id == id; });
+        wipe_entry(*it);
+        data_.entries.erase(it);
+    }
+    return Status();
+}
+
 Status VaultSession::save_credential_order(const std::vector<std::int64_t>& ids) {
     if (Status status = require_unlocked(); !status.ok()) {
         return status;

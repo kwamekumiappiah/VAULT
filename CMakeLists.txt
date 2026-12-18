@@ -169,6 +169,8 @@ add_executable(vault
   src/ui/master_input.cpp
   src/ui/dialogs/change_master_dialog.h
   src/ui/dialogs/change_master_dialog.cpp
+  src/ui/widgets/selection_panel.h
+  src/ui/widgets/selection_panel.cpp
   src/ui/screens/vault_screen.h
   src/ui/screens/vault_screen.cpp
   src/ui/screens/generator_page.h

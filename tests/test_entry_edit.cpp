@@ -317,5 +317,34 @@ int main() {
         CHECK(usernames_in_use({}).empty());
     }
 
+    // --- Several at once (X1) ---
+    {
+        std::vector<Entry> entries = {make_entry(1, "Alpha"), make_entry(2, "Bravo"), make_entry(3, "Charlie"),
+                                      make_entry(4, "Delta"), make_entry(5, "Echo")};
+        // Move: only those that change are reported, with the new date.
+        entries[3].category_id = 7;
+        CHECK((move_entries(entries, {2, 4, 99}, 7, 9000) == std::vector<std::int64_t>{2}));
+        CHECK(entries[1].category_id == 7 && entries[1].updated_at == 9000);
+        CHECK(entries[3].updated_at == 200);  // already there: untouched
+        CHECK((move_entries(entries, {2, 4}, std::nullopt, 9100) == std::vector<std::int64_t>{2, 4}));
+        CHECK(!entries[1].category_id && !entries[3].category_id);
+        // Favourites: dates stay.
+        CHECK((set_favorites(entries, {1, 3}, true) == std::vector<std::int64_t>{1, 3}));
+        CHECK(entries[0].favorite && entries[2].favorite && entries[0].updated_at == 200);
+        CHECK(set_favorites(entries, {1}, true).empty());
+        // Remove 2 and 4 (and an unknown id), then Undo: back exactly where they were.
+        std::vector<RemovedEntry> removed = remove_entries(entries, {4, 2, 99});
+        CHECK(removed.size() == 2);
+        CHECK((ids(entries) == std::vector<std::int64_t>{1, 3, 5}));
+        CHECK((restore_entries(entries, std::move(removed)) == std::vector<std::int64_t>{2, 4}));
+        CHECK((ids(entries) == std::vector<std::int64_t>{1, 2, 3, 4, 5}));
+        // The first and the last.
+        removed = remove_entries(entries, {1, 5});
+        CHECK((ids(entries) == std::vector<std::int64_t>{2, 3, 4}));
+        restore_entries(entries, std::move(removed));
+        CHECK((ids(entries) == std::vector<std::int64_t>{1, 2, 3, 4, 5}));
+        CHECK(remove_entries(entries, {}).empty() && entries.size() == 5);
+    }
+
     return vault::test::result();
 }

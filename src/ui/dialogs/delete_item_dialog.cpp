@@ -1,5 +1,6 @@
 #include "ui/dialogs/delete_item_dialog.h"
 
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -24,17 +25,41 @@ QString quoted(const QString& text) {
 
 }  // namespace
 
-DeleteItemDialog::DeleteItemDialog(const QString& title, QWidget* parent) : VaultDialog(parent), title_(title) {
-    setFixedWidth(440);
+DeleteItemDialog::DeleteItemDialog(const QString& title, QWidget* parent)
+    : DeleteItemDialog(QStringList{title}, parent) {}
 
-    auto* heading = new QLabel(QString("Delete %1?").arg(quoted(title)), this);
+DeleteItemDialog::DeleteItemDialog(const QStringList& titles, QWidget* parent) : VaultDialog(parent) {
+    setFixedWidth(440);
+    const bool many = titles.size() > 1;
+    what_ = many ? QString("%1 credentials").arg(titles.size()) : quoted(titles.value(0));
+
+    auto* heading = new QLabel(QString("Delete %1?").arg(what_), this);
     heading->setObjectName("dialogTitle");
     heading->setWordWrap(true);
-    auto* message = new QLabel("It's removed from your vault, with its password, notes and tags. "
-                               "You can still undo it for a few seconds afterwards.",
+    auto* message = new QLabel(many ? QString("They're removed from your vault, with their passwords, notes and tags. "
+                                              "You can still undo it for a few seconds afterwards.")
+                                    : QString("It's removed from your vault, with its password, notes and tags. "
+                                              "You can still undo it for a few seconds afterwards."),
                                this);
     message->setObjectName("subtitle");  // the same style as the other confirmations
     message->setWordWrap(true);
+    QLabel* list = nullptr;
+    if (many) {  // which ones: the first few, then how many more
+        constexpr int kShown = 6;
+        list = new QLabel(this);
+        list->setObjectName("subtitle");
+        list->setTextFormat(Qt::PlainText);
+        ensurePolished();
+        const QFontMetrics metrics(list->font());
+        QStringList lines;
+        for (int i = 0; i < titles.size() && i < kShown; ++i) {  // a long title ends in "…"
+            lines << metrics.elidedText(QString::fromUtf8("•  ") + titles[i], Qt::ElideRight, 380);
+        }
+        if (titles.size() > kShown) {
+            lines << QString("and %1 more").arg(titles.size() - kShown);
+        }
+        list->setText(lines.join('\n'));
+    }
 
     // --- Footer, page 0: Cancel / Delete ---
     cancelButton_ = new QPushButton("Cancel", this);
@@ -79,6 +104,9 @@ DeleteItemDialog::DeleteItemDialog(const QString& title, QWidget* parent) : Vaul
     layout->setSpacing(10);
     layout->addWidget(heading);
     layout->addWidget(message);
+    if (list != nullptr) {
+        layout->addWidget(list);
+    }
     layout->addSpacing(10);
     layout->addWidget(footer_);
 
@@ -91,7 +119,7 @@ DeleteItemDialog::DeleteItemDialog(const QString& title, QWidget* parent) : Vaul
         const qreal left = value.toReal();
         bar_->setFraction(left);
         const int seconds = static_cast<int>(std::ceil(left * kCountdownMs / 1000.0));
-        countdownText_->setText(QString("Deleting %1 in %2 s…").arg(quoted(title_)).arg(seconds));
+        countdownText_->setText(QString("Deleting %1 in %2 s…").arg(what_).arg(seconds));
     });
     connect(countdown_, &QVariantAnimation::finished, this, [this] {
         counting_ = false;

@@ -384,6 +384,18 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     for (int dot = -1; dot <= 1; ++dot) {
         painter->drawEllipse(QPointF(parts.menu.center().x() + dot * 6.5, parts.menu.center().y()), 1.9, 1.9);
     }
+    // Several chosen (X1): a small tick on each chosen row's monogram, so a multi-selection
+    // reads differently from the one row whose details are open.
+    if (selected && listView != nullptr && listView->selectionModel() != nullptr
+        && listView->selectionModel()->selectedIndexes().size() >= 2) {
+        const qreal side = 16;
+        const QRectF badge(parts.monogram.right() - side + 4, parts.monogram.bottom() - side + 4, side, side);
+        painter->setOpacity(1.0);
+        painter->setPen(QPen(glass::swatch("glass-inner"), 2.0));
+        painter->setBrush(QColor(palette::kColorPrimary));
+        painter->drawEllipse(badge);
+        painter->drawPixmap(badge.adjusted(3, 3, -3, -3).toRect(), iconPixmap("check", QColor(palette::kTextPrimary), 10));
+    }
     painter->restore();
 
     // The drop line while dragging: in the gap before this row (or after the last row).

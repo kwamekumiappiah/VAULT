@@ -362,6 +362,49 @@ int main() {
         s.lock();
     }
 
+    // --- Several credentials at once (X1): all or nothing ---
+    {
+        const fs::path many = dir.file("many.db");
+        VaultSession s;
+        CHECK(s.create(many, kMaster, cheap(), Settings{}, starting).ok());
+        for (std::int64_t id = 1; id <= 4; ++id) {
+            CHECK(s.save_credential(credential(id, "Many " + std::to_string(id), 1), std::string_view(kPasswordOne),
+                                    VaultSession::kAtEnd).ok());
+        }
+        // Move #2 and #4 to Work and make them favourites, in one step.
+        std::vector<Entry> changed = {*s.find_credential(2), *s.find_credential(4)};
+        for (Entry& e : changed) {
+            e.category_id = 2;
+            e.favorite = true;
+        }
+        CHECK(s.save_credentials(changed).ok());
+        CHECK(s.find_credential(2)->category_id == 2 && s.find_credential(4)->favorite);
+        CHECK(s.find_credential(1)->category_id == 1);
+        CHECK((entry_ids(s) == std::vector<std::int64_t>{1, 2, 3, 4}));  // places kept
+        // Refused as a whole: an unknown id, or one listed twice. Nothing changes.
+        Entry ghost = credential(99, "Ghost", 2);
+        Entry back = *s.find_credential(1);
+        back.category_id = 2;
+        CHECK(s.save_credentials({back, ghost}).code() == ErrorCode::NotFound);
+        CHECK(s.save_credentials({back, back}).code() == ErrorCode::Invalid);
+        CHECK(s.find_credential(1)->category_id == 1);
+        CHECK(s.delete_credentials({1, 99}).code() == ErrorCode::NotFound);
+        CHECK(s.delete_credentials({1, 1}).code() == ErrorCode::Invalid);
+        CHECK(s.data().entries.size() == 4);
+        // Passwords are untouched by save_credentials.
+        CHECK(password_is(s, 2, kPasswordOne) && password_is(s, 4, kPasswordOne));
+        // Delete #1 and #3 with their passwords.
+        CHECK(s.delete_credentials({3, 1}).ok());
+        CHECK((entry_ids(s) == std::vector<std::int64_t>{2, 4}));
+        CHECK(reopen(s, many));
+        CHECK((entry_ids(s) == std::vector<std::int64_t>{2, 4}));
+        CHECK(s.find_credential(2)->category_id == 2 && s.find_credential(2)->favorite);
+        CHECK(password_is(s, 4, kPasswordOne));
+        s.lock();
+        CHECK(secrets_in_file(many) == 2);  // #1's and #3's passwords went with them
+        CHECK(s.delete_credentials({2}).code() == ErrorCode::NotUnlocked);
+    }
+
     // --- Categories ---
     {
         VaultSession s;

@@ -181,6 +181,12 @@ public:
                                                   std::size_t new_position = 0);
     // Deletes the credential and its password. NotFound if there is no such credential.
     [[nodiscard]] session::Status delete_credential(std::int64_t id);
+    // Several at once, in ONE transaction: all of them or none.
+    // save_credentials: the details of existing credentials (passwords untouched; each keeps its
+    // place). delete_credentials: the credentials and their passwords.
+    // NotFound if any id is unknown, Invalid if an id is listed twice (nothing changes then).
+    [[nodiscard]] session::Status save_credentials(const std::vector<Entry>& details);
+    [[nodiscard]] session::Status delete_credentials(const std::vector<std::int64_t>& ids);
     // Saves a new "My order": `ids` must be exactly the current credential ids, rearranged
     // (Invalid otherwise). Only credentials whose position changed are rewritten.
     [[nodiscard]] session::Status save_credential_order(const std::vector<std::int64_t>& ids);

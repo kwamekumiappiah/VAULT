@@ -189,6 +189,14 @@ private:
     void saveCategoryOrder();
     void savePresets();
     std::optional<std::string> passwordOf(std::int64_t id);  // decrypted on demand; caller wipes it
+    // Several at once (X1).
+    std::vector<std::int64_t> selectedIds() const;  // the chosen rows, in the list's order
+    void selectIds(const std::vector<std::int64_t>& ids);  // those still shown; the panel follows
+    void showSelection(const std::vector<std::int64_t>& ids);
+    void deleteSelected();
+    void moveSelected(std::optional<std::int64_t> category);
+    void favoriteSelected(bool favorite);
+    class SelectionPanel* selectionPanel_ = nullptr;
     void saveEditor();
     void cancelEditor(bool byEscape);
     void openEditor();   // shows the editor (it fades in over the details)
@@ -253,7 +261,7 @@ private:
     QPoint lastDragPos_;
     QTimer* dragScroll_ = nullptr;  // scrolls while the mouse is near the list's top or bottom
     // The last deleted item, kept only while Undo is offered (a few seconds), and never past a lock.
-    std::optional<core::RemovedEntry> pendingUndo_;
+    std::vector<core::RemovedEntry> pendingUndo_;  // the last delete (one or several), until Undo time is over
     QTimer* undoTimer_ = nullptr;
     QLabel* footer_ = nullptr;
     QStackedWidget* listStack_ = nullptr;

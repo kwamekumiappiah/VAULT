@@ -69,6 +69,7 @@
 #include "ui/palette.h"
 #include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
+#include "ui/widgets/selection_panel.h"
 #include "ui/widgets/detail_welcome.h"
 #include "ui/widgets/entry_editor.h"
 #include "ui/widgets/entry_row_delegate.h"
@@ -307,7 +308,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     list_ = new QListView(listHolder_);
     list_->setObjectName("entryList");
     list_->setModel(model_);
-    list_->setSelectionMode(QAbstractItemView::SingleSelection);
+    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);  // Ctrl+click, Shift+click, Ctrl+A (X1)
     list_->setUniformItemSizes(false);  // section headings in a grouped search are shorter than rows
     list_->setMouseTracking(true);  // the star and "..." light up under the mouse
     list_->viewport()->installEventFilter(this);
@@ -393,8 +394,17 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     detailStack_ = new QStackedWidget(detailCard);
     detail_ = new EntryDetail(detailStack_);
     editor_ = new EntryEditor(detailStack_);
+    selectionPanel_ = new SelectionPanel(detailStack_);
     detailStack_->addWidget(detail_);
     detailStack_->addWidget(editor_);
+    detailStack_->addWidget(selectionPanel_);
+    connect(selectionPanel_, &SelectionPanel::moveRequested, this, &VaultScreen::moveSelected);
+    connect(selectionPanel_, &SelectionPanel::favoriteRequested, this, &VaultScreen::favoriteSelected);
+    connect(selectionPanel_, &SelectionPanel::deleteRequested, this, &VaultScreen::deleteSelected);
+    connect(selectionPanel_, &SelectionPanel::clearRequested, this, [this] {
+        list_->selectionModel()->clearSelection();
+        focusList();
+    });
     auto* detailLayout = new QVBoxLayout(detailCard);
     detailLayout->setContentsMargins(0, 0, 0, 0);
     detailLayout->addWidget(detailStack_);
@@ -503,13 +513,6 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
         generator_->handOverMade(password, shape, strength, title);
         handOver_ = true;  // Recent Generations hears whether it gets saved
     };
-    // Double-click a row (not its star or "...") to edit it.
-    connect(list_, &QListView::doubleClicked, this, [this](const QModelIndex& index) {
-        const QPoint at = list_->viewport()->mapFromGlobal(QCursor::pos());
-        if (index.isValid() && !rowDelegate_->isHotSpot(list_->visualRect(index), index, at)) {
-            editEntry(index.data(EntryListModel::IdRole).toLongLong());
-        }
-    });
     auto* newShortcut = new QShortcut(QKeySequence::New, this);
     connect(newShortcut, &QShortcut::activated, this, &VaultScreen::startNewItem);
     auto* editShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_E), this);
@@ -563,6 +566,7 @@ void VaultScreen::clearSensitiveData() {
     model_->clear();
     detail_->clear();
     detail_->welcome()->clear();  // no numbers left behind
+    selectionPanel_->clear();     // no titles left behind either
     forgetUndo();                  // a deleted item is not kept past a lock
     recentSearches_.clear();       // searches can hold sensitive words
     if (searchOptions_ != nullptr) {
@@ -1233,6 +1237,24 @@ void VaultScreen::hideSearchHistory() {
 }
 
 void VaultScreen::onEntrySelectionChanged() {
+    const std::vector<std::int64_t> ids = selectedIds();
+    if (ids.size() >= 2) {  // several chosen: the selection panel (X1)
+        if (editorOpen_ && !confirmLeaveEditor()) {
+            const QSignalBlocker block(list_->selectionModel());
+            selectEntry(editorAnchorId_);
+            return;
+        }
+        if (editorOpen_) {
+            closeEditor();
+        }
+        showSelection(ids);
+        return;
+    }
+    if (detailStack_->currentWidget() == selectionPanel_) {
+        crossFade(detailStack_);
+        detailStack_->setCurrentWidget(detail_);
+        selectionPanel_->clear();
+    }
     const QModelIndexList chosen = list_->selectionModel()->selectedIndexes();
     const core::Entry* entry = chosen.isEmpty() ? nullptr : model_->entryAt(chosen.first().row());
     if (editorOpen_) {
@@ -1517,6 +1539,14 @@ bool VaultScreen::handleListKey(QKeyEvent* event) {
         }
         return true;
     }
+    if (event->key() == Qt::Key_Escape && selectedIds().size() >= 2) {
+        list_->selectionModel()->clearSelection();  // Esc lets go of a multi-selection
+        return true;
+    }
+    if (event->key() == Qt::Key_Delete && selectedIds().size() >= 2) {
+        deleteSelected();
+        return true;
+    }
     if (rows == 0 || event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) {
         return false;
     }
@@ -1685,6 +1715,12 @@ void VaultScreen::fitListToWholeRows() {
 }
 
 bool VaultScreen::canRearrange(QString* why) const {
+    if (selectedIds().size() >= 2) {
+        if (why != nullptr) {
+            *why = "Rearranging moves one credential at a time. Press Esc to clear the selection first.";
+        }
+        return false;
+    }
     if (model_->grouped()) {
         if (why != nullptr) {
             *why = "Search results split by field can't be rearranged. Choose \"All fields\" or clear the search.";
@@ -2417,7 +2453,8 @@ void VaultScreen::deleteEntry(std::int64_t id) {
     if (!removed) {
         return;
     }
-    pendingUndo_ = std::move(removed);  // one Undo at a time: an older one is dropped
+    pendingUndo_.clear();
+    pendingUndo_.push_back(std::move(*removed));
     undoTimer_->start(kUndoMs);
 
     if (detail_->shownId() == id) {
@@ -2433,27 +2470,48 @@ void VaultScreen::deleteEntry(std::int64_t id) {
 }
 
 void VaultScreen::undoDelete() {
-    if (!pendingUndo_ || vault_ == nullptr) {
+    if (pendingUndo_.empty() || vault_ == nullptr) {
         return;
     }
-    const QString title = QString::fromStdString(pendingUndo_->entry.title);
-    const std::int64_t id = core::restore_entry(vault_->entries, std::move(*pendingUndo_));
-    pendingUndo_.reset();
     undoTimer_->stop();
     emit undoClosed();
-    showSavedEntry(id, true); // back in its place, with the new-row glow
-    emit notify(QString("Restored %1.").arg(quoted(title.toStdString())));
+    if (pendingUndo_.size() == 1) {
+        const QString title = QString::fromStdString(pendingUndo_.front().entry.title);
+        const std::int64_t id = core::restore_entry(vault_->entries, std::move(pendingUndo_.front()));
+        pendingUndo_.clear();
+        showSavedEntry(id, true); // back in its place, with the new-row glow
+        emit notify(QString("Restored %1.").arg(quoted(title.toStdString())));
+        return;
+    }
+    const std::size_t count = pendingUndo_.size();
+    const std::vector<std::int64_t> ids = core::restore_entries(vault_->entries, std::move(pendingUndo_));
+    pendingUndo_.clear();
+    refreshVault();
+    selectIds(ids);  // back in their places, still selected
+    emit notify(QString("Restored %1 credentials.").arg(count));
 }
 
 void VaultScreen::forgetUndo() {
     undoTimer_->stop();
-    if (pendingUndo_) {
-        const std::int64_t id = pendingUndo_->entry.id;
-        pendingUndo_.reset();  // the item, with its password, is gone for good
+    if (!pendingUndo_.empty()) {
+        std::vector<std::int64_t> ids;
+        for (const core::RemovedEntry& removed : pendingUndo_) {
+            ids.push_back(removed.entry.id);
+        }
+        pendingUndo_.clear();  // the items, with their passwords, are gone for good
         emit undoClosed();
         if (session_ != nullptr) {
-            const core::session::Status status = session_->delete_credential(id);
-            if (!status.ok() && status.code() != core::session::ErrorCode::NotFound) {  // NotFound: gone with its category
+            core::session::Status status = session_->delete_credentials(ids);  // all in one step
+            if (status.code() == core::session::ErrorCode::NotFound) {  // one already gone: the rest one by one
+                status = core::session::Status();
+                for (const std::int64_t id : ids) {
+                    const core::session::Status one = session_->delete_credential(id);
+                    if (!one.ok() && one.code() != core::session::ErrorCode::NotFound) {
+                        status = one;
+                    }
+                }
+            }
+            if (!status.ok()) {
                 saved(status);
             }
         }
@@ -2477,8 +2535,8 @@ void VaultScreen::resyncFromSession() {
         return;
     }
     *vault_ = session_->data();
-    if (pendingUndo_) {  // still hidden until its Undo time is over
-        const std::int64_t hidden = pendingUndo_->entry.id;
+    for (const core::RemovedEntry& removed : pendingUndo_) {  // still hidden until the Undo time is over
+        const std::int64_t hidden = removed.entry.id;
         vault_->entries.erase(std::remove_if(vault_->entries.begin(), vault_->entries.end(),
                                              [hidden](const core::Entry& e) { return e.id == hidden; }),
                               vault_->entries.end());
@@ -2525,6 +2583,135 @@ void VaultScreen::savePresets() {
         presets.push_back(toPreset(rules));
     }
     saved(session_->save_presets(presets));
+}
+
+// --- Several at once (X1) ---
+
+std::vector<std::int64_t> VaultScreen::selectedIds() const {
+    std::vector<std::int64_t> ids;
+    for (int row = 0; row < model_->rowCount(); ++row) {  // the list's order, not the click order
+        const QModelIndex index = model_->index(row);
+        if (model_->entryAt(row) != nullptr && list_->selectionModel()->isSelected(index)) {
+            ids.push_back(index.data(EntryListModel::IdRole).toLongLong());
+        }
+    }
+    return ids;
+}
+
+void VaultScreen::selectIds(const std::vector<std::int64_t>& ids) {
+    QItemSelection selection;
+    int first = -1;
+    for (const std::int64_t id : ids) {
+        const int row = model_->rowOf(id);
+        if (row >= 0) {
+            selection.select(model_->index(row), model_->index(row));
+            first = first < 0 ? row : std::min(first, row);
+        }
+    }
+    {
+        const QSignalBlocker block(list_->selectionModel());
+        list_->selectionModel()->clearSelection();
+        list_->selectionModel()->select(selection, QItemSelectionModel::Select);
+        if (first >= 0) {
+            list_->selectionModel()->setCurrentIndex(model_->index(first), QItemSelectionModel::NoUpdate);
+            list_->scrollTo(model_->index(first));
+        }
+    }
+    list_->viewport()->update();
+    onEntrySelectionChanged();  // the panel or the details follow
+}
+
+void VaultScreen::showSelection(const std::vector<std::int64_t>& ids) {
+    std::vector<const core::Entry*> chosen;
+    for (const std::int64_t id : ids) {
+        if (const core::Entry* entry = findEntry(id)) {
+            chosen.push_back(entry);
+        }
+    }
+    detail_->hidePassword();
+    selectionPanel_->setSelection(chosen, vault_->categories);
+    if (detailStack_->currentWidget() != selectionPanel_) {
+        crossFade(detailStack_);  // the details fade into the panel
+        detailStack_->setCurrentWidget(selectionPanel_);
+    }
+}
+
+void VaultScreen::deleteSelected() {
+    const std::vector<std::int64_t> ids = selectedIds();
+    if (vault_ == nullptr || ids.size() < 2) {
+        return;
+    }
+    QStringList titles;
+    for (const std::int64_t id : ids) {
+        titles << QString::fromStdString(findEntry(id)->title);
+    }
+    DeleteItemDialog dialog(titles, window());
+    if (dialog.exec() != QDialog::Accepted) {
+        return;  // cancelled, before or during the countdown: nothing was deleted
+    }
+    forgetUndo();  // one Undo at a time: an older pending delete happens now
+    // Only hidden for now; they leave the vault file when the Undo time is over (forgetUndo).
+    pendingUndo_ = core::remove_entries(vault_->entries, ids);
+    undoTimer_->start(kUndoMs);
+    {
+        const QSignalBlocker block(list_->selectionModel());
+        list_->selectionModel()->clearSelection();
+    }
+    crossFade(detailStack_);
+    detailStack_->setCurrentWidget(detail_);
+    selectionPanel_->clear();
+    detail_->clear();
+    refreshVault();
+    focusList();
+    emit undoOffered(QString("Deleted %1 credentials.").arg(titles.size()), kUndoMs);
+}
+
+void VaultScreen::moveSelected(std::optional<std::int64_t> category) {
+    const std::vector<std::int64_t> ids = selectedIds();
+    if (vault_ == nullptr || session_ == nullptr || ids.empty()) {
+        return;
+    }
+    const std::vector<std::int64_t> changed =
+        core::move_entries(vault_->entries, ids, category, QDateTime::currentSecsSinceEpoch());
+    if (changed.empty()) {
+        return;
+    }
+    std::vector<core::Entry> details;
+    for (const std::int64_t id : changed) {
+        details.push_back(*findEntry(id));
+    }
+    if (!saved(session_->save_credentials(details))) {  // all of them, or none
+        return;
+    }
+    refreshVault();
+    selectIds(ids);  // those the view still shows stay selected
+    const QString where = category ? QString::fromStdString(findCategory(*category)->name) : QString("Uncategorized");
+    emit notify(QString("Moved %1 %2 to %3.")
+                    .arg(changed.size())
+                    .arg(changed.size() == 1 ? "credential" : "credentials")
+                    .arg(where));
+}
+
+void VaultScreen::favoriteSelected(bool favorite) {
+    const std::vector<std::int64_t> ids = selectedIds();
+    if (vault_ == nullptr || session_ == nullptr || ids.empty()) {
+        return;
+    }
+    const std::vector<std::int64_t> changed = core::set_favorites(vault_->entries, ids, favorite);
+    if (changed.empty()) {
+        return;
+    }
+    std::vector<core::Entry> details;
+    for (const std::int64_t id : changed) {
+        details.push_back(*findEntry(id));
+    }
+    if (!saved(session_->save_credentials(details))) {
+        return;
+    }
+    refreshVault();
+    selectIds(ids);
+    emit notify(QString(favorite ? "Added %1 to Favorites." : "Removed %1 from Favorites.")
+                    .arg(changed.size() == 1 ? QString("1 credential") : QString("%1 credentials").arg(changed.size())));
 }
 
 std::optional<std::string> VaultScreen::passwordOf(std::int64_t id) {
