@@ -15,13 +15,16 @@ struct Category {
 };
 
 // One saved credential.
-// Until the crypto milestones (M15/M16) entries hold synthetic demo data only;
-// secure handling of `password` (wiping, encryption at rest) is designed there.
+//
+// M16: a credential's password no longer lives in the in-memory list. The list (and search,
+// filters, statistics) only needs to know *whether* there is one: `has_password`. The password
+// itself stays encrypted in the vault file and is decrypted one at a time, only when needed
+// (VaultSession::password_of), into memory that wipes itself.
 struct Entry {
     std::int64_t id = 0;
     std::string title;
     std::string username;
-    std::string password;
+    bool has_password = false;  // a password is stored for this credential
     std::string url;
     std::string notes;
     std::optional<std::int64_t> category_id;  // empty = no category (shown under All Items only)

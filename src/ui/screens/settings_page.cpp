@@ -509,12 +509,18 @@ QWidget* SettingsPage::buildSecurity() {
                      "Switching to another app or minimizing VAULT hides a revealed password."},
           std::tuple{"shield-check", "Locking clears everything on screen",
                      "The list, the details, the editor, searches and the clipboard are cleared, not just covered."},
-          std::tuple{"key-round", "Encryption", "Your vault is demo data kept in memory for now. Argon2id and "
-                                                "XChaCha20-Poly1305 encryption arrive in M15."}}) {
+          std::tuple{"key-round", "Encryption", "Everything you save is encrypted on this PC with XChaCha20-Poly1305, "
+                                                "under a key protected by your master password (Argon2id)."}}) {
         auto* filler = new QWidget;
         filler->setFixedSize(1, 1);
         protection->add(settingRow(iconName, title, hint, filler, protection));
     }
+    auto* changeMaster = new QPushButton("Change…", protection);
+    changeMaster->setCursor(Qt::PointingHandCursor);
+    connect(changeMaster, &QPushButton::clicked, this, &SettingsPage::changeMasterPasswordRequested);
+    protection->add(settingRow("lock", "Master password",
+                               "Change the password that unlocks VAULT. Your credentials stay as they are.",
+                               changeMaster, protection));
     layout->addWidget(protection);
     layout->addStretch(1);
     return body;

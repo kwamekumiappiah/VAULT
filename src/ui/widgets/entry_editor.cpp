@@ -559,6 +559,8 @@ core::EntryDraft EntryEditor::draft() const {
     }
     draft.tags = tags_->tags();
     draft.favorite = favorite_;
+    // Saved again only when it really changed (a new credential: whenever one was typed).
+    draft.password_edited = draft.password != originalPassword_;
     return draft;
 }
 

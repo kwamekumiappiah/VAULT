@@ -30,7 +30,7 @@ Entry make(std::int64_t id, const std::string& title) {  // synthetic test data 
     Entry e;
     e.id = id;
     e.title = title;
-    e.password = "synthetic-Secret-42";
+    e.has_password = true;
     return e;
 }
 
@@ -163,7 +163,7 @@ int main() {
         CHECK(!found(e, "no:website"));
         CHECK(!found(e, "no:category"));
         Entry bare = make(2, "Bare");
-        bare.password.clear();
+        bare.has_password = false;
         CHECK(found(bare, "no:password no:website no:category"));
         CHECK(!found(bare, "cat:any"));            // no category: a category filter can't match
     }

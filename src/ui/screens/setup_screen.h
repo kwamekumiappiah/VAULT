@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+#include <string>
+
 class QAction;
 class QLabel;
 class QLineEdit;
@@ -12,7 +14,6 @@ namespace vault::ui {
 class StrengthBar;
 class ToggleSwitch;
 
-// TEMPORARY: setup UI only, nothing is stored. Real vault creation in M16.
 // The first-run "Create your vault" card: a master password with a live strength check, a
 // confirm box, the requirements (vault::core::check_master_password), a no-recovery warning
 // to acknowledge, and Create vault. What's typed is never kept: it's scored through temporary
@@ -24,6 +25,12 @@ public:
     explicit SetupScreen(QWidget* parent = nullptr);
 
     void reset();  // clears both boxes, hides the passwords and puts the cursor in the first box
+
+    // Create vault asks AppWindow (createRequested), which takes the password once: both boxes
+    // are cleared at once (see master_input.h; the caller wipes the result).
+    [[nodiscard]] std::string takePassword();
+    void setBusy(bool busy);                // "Creating your vault…" while the key is derived
+    void showProblem(const QString& text);  // creating failed (the boxes are empty again)
 
 signals:
     void createRequested();
@@ -67,6 +74,8 @@ private:
     Requirement matches_;
     ToggleSwitch* understood_ = nullptr;
     QPushButton* createButton_ = nullptr;
+    QLabel* problem_ = nullptr;
+    bool busy_ = false;
 };
 
 }  // namespace vault::ui

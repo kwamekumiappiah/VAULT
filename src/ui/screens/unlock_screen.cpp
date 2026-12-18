@@ -6,11 +6,14 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "ui/caps_lock.h"
 #include "ui/glass.h"
 #include "ui/icons.h"
+#include "ui/master_input.h"
 #include "ui/palette.h"
 #include "ui/theme.h"
 
@@ -18,6 +21,7 @@ namespace vault::ui {
 
 UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     auto* card = new QFrame(this);
+    card_ = card;
     card->setObjectName("card");
     card->setFixedWidth(400);
     makeGlass(card);
@@ -49,11 +53,18 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     capsNote_->hide();
     passwordEdit_->installEventFilter(this);
 
+    message_ = new QLabel(card);
+    message_->setObjectName("setupNote");
+    message_->setWordWrap(true);
+    message_->setAlignment(Qt::AlignCenter);
+    message_->hide();
+
     unlockButton_ = new QPushButton("Unlock", card);
     unlockButton_->setObjectName("primaryButton");
+    unlockButton_->setCursor(Qt::PointingHandCursor);
     unlockButton_->setEnabled(false);
 
-    auto* notice = new QLabel("Temporary placeholder: no password is checked yet.", card);
+    auto* notice = new QLabel("Your vault is encrypted on this PC.", card);
     notice->setObjectName("hint");
     notice->setAlignment(Qt::AlignCenter);
     notice->setWordWrap(true);
@@ -69,6 +80,7 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     column->addWidget(prompt);
     column->addWidget(passwordEdit_);
     column->addWidget(capsNote_);
+    column->addWidget(message_);
     column->addWidget(unlockButton_);
     column->addSpacing(6);
     column->addWidget(notice);
@@ -78,9 +90,11 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     outer->addWidget(card, 0, Qt::AlignHCenter);
     outer->addStretch();
 
-    // The button is only clickable when the field isn't empty.
-    connect(passwordEdit_, &QLineEdit::textChanged, this,
-            [this](const QString& text) { unlockButton_->setEnabled(!text.isEmpty()); });
+    waitTimer_ = new QTimer(this);
+    waitTimer_->setInterval(1000);
+    connect(waitTimer_, &QTimer::timeout, this, &UnlockScreen::tick);
+
+    connect(passwordEdit_, &QLineEdit::textChanged, this, [this] { updateButton(); });
     connect(unlockButton_, &QPushButton::clicked, this, &UnlockScreen::onUnlockClicked);
     connect(passwordEdit_, &QLineEdit::returnPressed, this, &UnlockScreen::onUnlockClicked);
 }
@@ -98,17 +112,79 @@ bool UnlockScreen::eventFilter(QObject* watched, QEvent* event) {
 
 void UnlockScreen::reset() {
     passwordEdit_->clear();
+    message_->hide();
+    setBusy(false);
     passwordEdit_->setFocus();
 }
 
-// TEMPORARY: placeholder unlock, no authentication. Removed in M16.
-// Only checks that the field isn't empty. The typed text is never copied into a
-// variable, stored, logged or printed.
+void UnlockScreen::setMessage(const QString& text) {
+    message_->setProperty("warning", false);
+    message_->style()->unpolish(message_);
+    message_->style()->polish(message_);
+    message_->setText(text);
+    message_->setVisible(!text.isEmpty());
+}
+
+std::string UnlockScreen::takePassword() {
+    return takeMasterPassword(passwordEdit_);
+}
+
+void UnlockScreen::setBusy(bool busy) {
+    busy_ = busy;
+    passwordEdit_->setEnabled(!busy);
+    if (busy) {
+        message_->hide();
+    } else {
+        passwordEdit_->setFocus();
+    }
+    updateButton();
+}
+
+void UnlockScreen::showWrongPassword(int waitSeconds) {
+    setBusy(false);
+    showProblem("That's not the master password.");
+    shakeWidget(card_);
+    waitLeft_ = waitSeconds;
+    if (waitLeft_ > 0) {
+        waitTimer_->start();
+    }
+    updateButton();
+}
+
+void UnlockScreen::showProblem(const QString& text) {
+    setBusy(false);
+    message_->setProperty("warning", true);  // amber, like the Caps Lock note
+    message_->style()->unpolish(message_);
+    message_->style()->polish(message_);
+    message_->setText(text);
+    message_->show();
+}
+
+void UnlockScreen::tick() {
+    if (--waitLeft_ <= 0) {
+        waitLeft_ = 0;
+        waitTimer_->stop();
+    }
+    updateButton();
+}
+
+void UnlockScreen::updateButton() {
+    if (busy_) {
+        unlockButton_->setText("Unlocking…");
+        unlockButton_->setEnabled(false);
+    } else if (waitLeft_ > 0) {
+        unlockButton_->setText(QString("Try again in %1 s").arg(waitLeft_));
+        unlockButton_->setEnabled(false);
+    } else {
+        unlockButton_->setText("Unlock");
+        unlockButton_->setEnabled(!passwordEdit_->text().isEmpty());
+    }
+}
+
 void UnlockScreen::onUnlockClicked() {
-    if (passwordEdit_->text().isEmpty()) {
+    if (!unlockButton_->isEnabled()) {
         return;
     }
-    passwordEdit_->clear();
     emit unlockRequested();
 }
 

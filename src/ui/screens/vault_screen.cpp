@@ -497,6 +497,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(editor_, &EntryEditor::cancelRequested, this, &VaultScreen::cancelEditor);
     connect(editor_, &EntryEditor::fullGeneratorRequested, this, &VaultScreen::openGeneratorForEditor);
     editor_->savedRulesSource = [this] { return generator_->savedRules(); };
+    connect(generator_, &GeneratorPage::savedRulesChanged, this, &VaultScreen::savePresets);  // into the vault file
     editor_->madeUsed = [this](const std::string& password, const QString& shape, core::Strength strength,
                                const QString& title) {
         generator_->handOverMade(password, shape, strength, title);
@@ -530,8 +531,16 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     });
 }
 
-void VaultScreen::loadVault(core::VaultData* vault) {
+void VaultScreen::loadVault(core::VaultData* vault, core::VaultSession* session) {
     vault_ = vault;
+    session_ = session;
+    {
+        std::vector<SavedRules> rules;
+        for (const core::GeneratorPreset& preset : session_->presets()) {
+            rules.push_back(fromPreset(preset));
+        }
+        generator_->setSavedRules(rules);  // the presets saved in this vault
+    }
     sidebar_->clear();  // start from All Items
     sidebar_->setUnlockedAt(QTime::currentTime());
     {
@@ -567,6 +576,7 @@ void VaultScreen::clearSensitiveData() {
     }
     sidebar_->clear();
     vault_ = nullptr;
+    session_ = nullptr;
     sidebarFilter_ = core::EntryFilter{};
     chipState_.clear();
     syncFilterChips();
@@ -749,7 +759,9 @@ void VaultScreen::addCategory() {
                           window());
     if (dialog.exec() == QDialog::Accepted) {  // exec() waits until the dialog closes
         core::add_category(vault_->categories, dialog.name().toStdString(), dialog.iconName().toStdString());
-        refreshVault();
+        if (saved(session_->save_category(vault_->categories.back()))) {  // added last, in the file too
+            refreshVault();
+        }
     }
 }
 
@@ -768,7 +780,10 @@ void VaultScreen::renameCategory(qlonglong categoryId) {
     if (dialog.exec() == QDialog::Accepted) {
         core::rename_category(vault_->categories, categoryId, dialog.name().toStdString(),
                               dialog.iconName().toStdString());
-        refreshVault();
+        if (const core::Category* renamed = findCategory(categoryId);
+            renamed != nullptr && saved(session_->save_category(*renamed))) {
+            refreshVault();
+        }
     }
 }
 
@@ -788,9 +803,15 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
     if (dialog.exec() != QDialog::Accepted) {
         return;  // cancelled, before or during the countdown: nothing was deleted
     }
+    forgetUndo();  // a credential waiting for Undo is deleted first, so the file and the screen agree
     const QString quotedName = QString::fromUtf8("\u201c") + name + QString::fromUtf8("\u201d");
     const QString itemsText = QString("%1 %2").arg(titles.size()).arg(titles.size() == 1 ? "credential" : "credentials");
-    if (dialog.choice() == DeleteCategoryDialog::Choice::WithItems) {
+    const bool withItems = dialog.choice() == DeleteCategoryDialog::Choice::WithItems;
+    if (!saved(session_->delete_category(categoryId, withItems ? core::CategoryCredentials::Delete
+                                                               : core::CategoryCredentials::KeepUncategorized))) {
+        return;
+    }
+    if (withItems) {
         core::delete_category_and_entries(vault_->categories, vault_->entries, categoryId);
         emit notify(QString("Deleted %1 and %2.").arg(quotedName, itemsText));
     } else {
@@ -805,6 +826,7 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
 void VaultScreen::moveCategory(qlonglong categoryId, int position) {
     if (vault_ != nullptr && position >= 0
         && core::move_category(vault_->categories, categoryId, static_cast<std::size_t>(position))) {
+        saveCategoryOrder();
         refreshVault();  // the sidebar rebuilds its rows in the new order, keeping the selection
     }
 }
@@ -1330,7 +1352,7 @@ void VaultScreen::reloadEntries() {
 }
 
 void VaultScreen::toggleFavorite(qlonglong entryId) {
-    if (vault_ == nullptr || !core::toggle_favorite(vault_->entries, entryId)) {
+    if (vault_ == nullptr || !core::toggle_favorite(vault_->entries, entryId) || !saveCredential(entryId, std::nullopt)) {
         return;
     }
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));  // Favorites count
@@ -1348,7 +1370,7 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
     QAction* copyPass = menu.addAction(icon("lock", QColor(palette::kTextSecondary), 16), "Copy password");
     QAction* open = menu.addAction(icon("external-link", QColor(palette::kTextSecondary), 16), "Open website");
     copyUser->setEnabled(!entry->username.empty());
-    copyPass->setEnabled(!entry->password.empty());
+    copyPass->setEnabled(entry->has_password);
     open->setEnabled(core::is_openable_web_url(entry->url));
     menu.addSeparator();
     QAction* editAction = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Edit");
@@ -1407,7 +1429,12 @@ void VaultScreen::copyField(std::int64_t id, const char* field) {
     }
     const std::string which = field;
     if (which == "password") {
-        emit copyRequested(QString::fromStdString(entry->password), true, "Password");
+        std::optional<std::string> password = passwordOf(id);  // decrypted only now, for this copy
+        if (!password) {
+            return;
+        }
+        emit copyRequested(QString::fromStdString(*password), true, "Password");
+        core::wipe_secret(*password);
     } else if (which == "username") {
         emit copyRequested(QString::fromStdString(entry->username), false, "Username");
     } else {
@@ -1421,7 +1448,12 @@ void VaultScreen::revealPassword(std::int64_t id) {
     if (entry == nullptr || id != detail_->shownId()) {
         return;
     }
-    detail_->revealPassword(QString::fromStdString(entry->password));
+    std::optional<std::string> password = passwordOf(id);  // decrypted only now, to show it
+    if (!password) {
+        return;
+    }
+    detail_->revealPassword(QString::fromStdString(*password));
+    core::wipe_secret(*password);
     markUsed(id);
 }
 
@@ -1441,7 +1473,8 @@ void VaultScreen::openWebsite(std::int64_t id) {
 }
 
 void VaultScreen::markUsed(std::int64_t id) {
-    if (vault_ != nullptr && core::mark_used(vault_->entries, id, QDateTime::currentSecsSinceEpoch())) {
+    if (vault_ != nullptr && core::mark_used(vault_->entries, id, QDateTime::currentSecsSinceEpoch())
+        && saveCredential(id, std::nullopt)) {
         reloadEntries();  // Recent tab order and count, "Last used" in the detail
     }
 }
@@ -1717,6 +1750,7 @@ bool VaultScreen::moveToGap(qlonglong id, int gap, std::optional<QPoint> from) {
     if (!core::move_entry(vault_->entries, id, neighbourId, after)) {
         return false;
     }
+    saveCredentialOrder();
     reloadEntries();
     const QModelIndex moved = model_->index(model_->rowOf(id));
     list_->scrollTo(moved);
@@ -2032,9 +2066,18 @@ void VaultScreen::editEntry(std::int64_t id, bool atTags) {
     const core::Entry* entry = findEntry(id);
     editingId_ = id;
     editorAnchorId_ = id;
-    editor_->start(EntryEditor::Mode::Edit, QString("Edit %1").arg(quoted(entry->title)), core::draft_from(*entry),
+    core::EntryDraft draft = core::draft_from(*entry);
+    if (entry->has_password) {
+        std::optional<std::string> password = passwordOf(id);  // decrypted for the form only
+        if (!password) {
+            return;
+        }
+        draft.password = std::move(*password);
+    }
+    editor_->start(EntryEditor::Mode::Edit, QString("Edit %1").arg(quoted(entry->title)), draft,
                    vault_->categories, core::tags_in_use(vault_->entries),
                    core::usernames_in_use(vault_->entries));
+    core::wipe_secret(draft.password);  // the form has its own copy now
     openEditor();
     if (atTags) {
         editor_->focusTags();
@@ -2050,7 +2093,11 @@ void VaultScreen::saveEditor() {
     if (!editor_->commitPendingTag()) {
         return;  // a typed tag that can't be added: its message is showing
     }
-    const core::EntryDraft draft = editor_->draft();
+    core::EntryDraft draft = editor_->draft();
+    struct WipeDraft {  // whatever happens below, the typed password goes when this function ends
+        core::EntryDraft& d;
+        ~WipeDraft() { core::wipe_secret(d.password); }
+    } wipeDraft{draft};
     const core::EntryProblem problem = core::validate_entry(draft);
     if (problem != core::EntryProblem::None) {
         editor_->showProblem(problem);  // the field concerned shakes
@@ -2059,20 +2106,28 @@ void VaultScreen::saveEditor() {
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     const bool changed = editor_->isDirty();
     if (handOver_) {  // the generator's password is in this credential now
-        generator_->noteHandOver(QString("Saved to %1").arg(quoted(draft.title)));
+        generator_->noteHandOver(QString("Saved to %1").arg(quoted(std::as_const(draft.title))));
         handOver_ = false;
     }
     if (editingId_ == 0) {
+        forgetUndo();  // a pending delete goes first, so its id can't be given to the new credential
         const std::int64_t id = core::add_entry(vault_->entries, draft, now);
+        if (!saveCredential(id, draft.password.empty() ? std::nullopt : std::optional<std::string_view>(draft.password))) {
+            return;  // the form stays open with what was typed
+        }
         closeEditor();
         showSavedEntry(id, true);
         emit notify(QString("Added %1").arg(quoted(findEntry(id)->title)));
         return;
     }
     const std::int64_t id = editingId_;
-    const bool saved = core::update_entry(vault_->entries, id, draft, now);
+    const bool updated = core::update_entry(vault_->entries, id, draft, now);
+    if (updated && !saveCredential(id, draft.password_edited ? std::optional<std::string_view>(draft.password)
+                                                             : std::nullopt)) {
+        return;  // the form stays open with what was typed
+    }
     closeEditor();
-    if (saved) {
+    if (updated) {
         showSavedEntry(id, false);
         if (changed) {
             emit notify(QString("Saved changes to %1").arg(quoted(findEntry(id)->title)));
@@ -2355,6 +2410,9 @@ void VaultScreen::deleteEntry(std::int64_t id) {
         }
     }
 
+    forgetUndo();  // one Undo at a time: an older pending delete happens now
+    // Only hidden for now: it leaves the vault file when the Undo time is over (forgetUndo), so
+    // Undo brings it back with its password without ever holding that password in memory.
     std::optional<core::RemovedEntry> removed = core::remove_entry(vault_->entries, id);
     if (!removed) {
         return;
@@ -2390,9 +2448,99 @@ void VaultScreen::undoDelete() {
 void VaultScreen::forgetUndo() {
     undoTimer_->stop();
     if (pendingUndo_) {
+        const std::int64_t id = pendingUndo_->entry.id;
         pendingUndo_.reset();  // the item, with its password, is gone for good
         emit undoClosed();
+        if (session_ != nullptr) {
+            const core::session::Status status = session_->delete_credential(id);
+            if (!status.ok() && status.code() != core::session::ErrorCode::NotFound) {  // NotFound: gone with its category
+                saved(status);
+            }
+        }
     }
+}
+
+// --- Saving to the vault file (M16) ---
+
+bool VaultScreen::saved(const core::session::Status& status) {
+    if (status.ok()) {
+        return true;
+    }
+    emit notify(QString("Couldn't save that change: %1").arg(QString::fromStdString(status.message())));
+    resyncFromSession();  // back to what the file holds
+    refreshVault();
+    return false;
+}
+
+void VaultScreen::resyncFromSession() {
+    if (vault_ == nullptr || session_ == nullptr) {
+        return;
+    }
+    *vault_ = session_->data();
+    if (pendingUndo_) {  // still hidden until its Undo time is over
+        const std::int64_t hidden = pendingUndo_->entry.id;
+        vault_->entries.erase(std::remove_if(vault_->entries.begin(), vault_->entries.end(),
+                                             [hidden](const core::Entry& e) { return e.id == hidden; }),
+                              vault_->entries.end());
+    }
+}
+
+bool VaultScreen::saveCredential(std::int64_t id, std::optional<std::string_view> password, std::size_t position) {
+    const core::Entry* entry = findEntry(id);
+    if (session_ == nullptr || entry == nullptr) {
+        return false;
+    }
+    return saved(session_->save_credential(*entry, password, position));
+}
+
+void VaultScreen::saveCredentialOrder() {
+    if (session_ == nullptr) {
+        return;
+    }
+    forgetUndo();  // the file's order lists every credential: a pending delete is done first
+    std::vector<std::int64_t> ids;
+    for (const core::Entry& entry : vault_->entries) {
+        ids.push_back(entry.id);
+    }
+    saved(session_->save_credential_order(ids));
+}
+
+void VaultScreen::saveCategoryOrder() {
+    if (session_ == nullptr) {
+        return;
+    }
+    std::vector<std::int64_t> ids;
+    for (const core::Category& category : vault_->categories) {
+        ids.push_back(category.id);
+    }
+    saved(session_->save_category_order(ids));
+}
+
+void VaultScreen::savePresets() {
+    if (session_ == nullptr) {
+        return;
+    }
+    std::vector<core::GeneratorPreset> presets;
+    for (const SavedRules& rules : generator_->savedRules()) {
+        presets.push_back(toPreset(rules));
+    }
+    saved(session_->save_presets(presets));
+}
+
+std::optional<std::string> VaultScreen::passwordOf(std::int64_t id) {
+    if (session_ == nullptr) {
+        return std::nullopt;
+    }
+    core::SecretBytes bytes;
+    const core::session::Status status = session_->password_of(id, bytes);
+    if (!status.ok()) {
+        if (status.code() != core::session::ErrorCode::NoPassword) {
+            emit notify(QString("Couldn't read that password: %1").arg(QString::fromStdString(status.message())));
+        }
+        return std::nullopt;
+    }
+    const auto& buffer = bytes.buffer();
+    return std::string(buffer.begin(), buffer.end());  // `bytes` wipes itself; the caller wipes this
 }
 
 }  // namespace vault::ui

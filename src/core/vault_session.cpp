@@ -1,0 +1,1033 @@
+#include "core/vault_session.h"
+
+#include <algorithm>
+#include <set>
+#include <system_error>
+#include <utility>
+
+#include "core/password_generator.h"  // wipe_secret
+#include "core/record_format.h"
+#include "core/vault_file.h"
+
+namespace vault::core {
+
+using session::ErrorCode;
+using session::Status;
+
+namespace {
+
+// ---------------------------------------------------------------------------------------------
+// Errors. Every message is a fixed text saying what was being done, plus the lower layer's own
+// fixed text in brackets (for developers). Neither ever contains data from the vault.
+// ---------------------------------------------------------------------------------------------
+
+Status from_storage(const storage::Status& status, const char* what) {
+    ErrorCode code = ErrorCode::StorageFailed;
+    switch (status.code()) {
+    case storage::ErrorCode::None:
+        return Status();
+    case storage::ErrorCode::AlreadyExists:
+        code = ErrorCode::AlreadyExists;
+        break;
+    case storage::ErrorCode::NotAVault:
+    case storage::ErrorCode::Corrupt:
+    case storage::ErrorCode::TooLarge:  // only ever read from a file: VAULT never writes one
+        code = ErrorCode::Damaged;
+        break;
+    case storage::ErrorCode::NewerVersion:
+        code = ErrorCode::NewerVersion;
+        break;
+    case storage::ErrorCode::Busy:  // another connection holds the file's lock
+        code = ErrorCode::InUse;
+        break;
+    case storage::ErrorCode::NotFound:
+        code = ErrorCode::NotFound;
+        break;
+    case storage::ErrorCode::Invalid:  // a bad argument to storage: a bug in VAULT
+        code = ErrorCode::Failed;
+        break;
+    case storage::ErrorCode::CantOpen:
+    case storage::ErrorCode::Failed:
+        code = ErrorCode::StorageFailed;
+        break;
+    }
+    return Status(code, std::string(what) + " (" + status.message() + ")");
+}
+
+// `bad_parameters`: what crypto's BadParameters means here. Read from the file, KDF settings out
+// of bounds mean a damaged file; passed in by the caller (a KdfCost), a bad argument.
+Status from_crypto(const crypto::Status& status, const char* what, ErrorCode bad_parameters = ErrorCode::Damaged) {
+    ErrorCode code = ErrorCode::Failed;
+    switch (status.code()) {
+    case crypto::ErrorCode::None:
+        return Status();
+    case crypto::ErrorCode::BadParameters:
+        code = bad_parameters;
+        break;
+    case crypto::ErrorCode::WrongPasswordOrDamaged:
+        code = ErrorCode::WrongPasswordOrDamaged;
+        break;
+    case crypto::ErrorCode::Damaged:
+        code = ErrorCode::Damaged;
+        break;
+    case crypto::ErrorCode::UnsupportedVersion:
+        code = ErrorCode::NewerVersion;
+        break;
+    case crypto::ErrorCode::Invalid:
+        code = ErrorCode::Invalid;
+        break;
+    case crypto::ErrorCode::OutOfMemory:
+        code = ErrorCode::OutOfMemory;
+        break;
+    case crypto::ErrorCode::Storage:
+        return from_storage(
+            storage::Status(static_cast<storage::ErrorCode>(status.storage_code()), status.message()), what);
+    case crypto::ErrorCode::Failed:
+        code = ErrorCode::Failed;
+        break;
+    }
+    return Status(code, std::string(what) + " (" + status.message() + ")");
+}
+
+Status not_unlocked() { return Status(ErrorCode::NotUnlocked, "The vault is locked"); }
+Status damaged(const char* what) { return Status(ErrorCode::Damaged, what); }
+Status invalid(const char* what) { return Status(ErrorCode::Invalid, what); }
+
+// ---------------------------------------------------------------------------------------------
+// Wiping decoded strings. wipe_secret overwrites a string's bytes with zeros (sodium_memzero,
+// which the compiler can't skip) and then empties it. Titles and notes aren't passwords, but they
+// are still private, so nothing decoded from the vault is simply dropped.
+// ---------------------------------------------------------------------------------------------
+
+void wipe_entry(Entry& entry) {
+    wipe_secret(entry.title);
+    wipe_secret(entry.subtitle);
+    wipe_secret(entry.username);
+    wipe_secret(entry.url);
+    wipe_secret(entry.notes);
+    for (std::string& tag : entry.tags) {
+        wipe_secret(tag);
+    }
+    entry.tags.clear();
+    entry.category_id.reset();
+}
+
+void wipe_category(Category& category) {
+    wipe_secret(category.name);
+    wipe_secret(category.icon);
+}
+
+void wipe_preset(GeneratorPreset& preset) {
+    wipe_secret(preset.name);
+    wipe_secret(preset.options.custom_symbols);
+    wipe_secret(preset.options.exclude_chars);
+    wipe_secret(preset.passphrase.separator);
+    wipe_secret(preset.passphrase.symbol_set);
+}
+
+template <typename Item, typename Wipe>
+void wipe_all(std::vector<Item>& items, Wipe wipe) {
+    for (Item& item : items) {
+        wipe(item);
+    }
+    items.clear();
+    items.shrink_to_fit();  // give the (now zeroed) element storage back
+}
+
+// ---------------------------------------------------------------------------------------------
+// Positions ("My order" and the sidebar order)
+//
+// Each credential and category body stores its position. Stored positions only have to rise
+// along the list (gaps are fine: deleting an item rewrites nothing). Whenever the order really
+// changes (a new item, a reorder), the list is renumbered 0, 1, 2, ... and only the items whose
+// number changed are rewritten, all in one transaction.
+// ---------------------------------------------------------------------------------------------
+
+// True if `ids` is exactly the keys of `slots`, each once, in any order.
+template <typename Slots>
+bool is_rearrangement(const std::vector<std::int64_t>& ids, const Slots& slots) {
+    if (ids.size() != slots.size()) {
+        return false;
+    }
+    std::set<std::int64_t> seen;
+    for (std::int64_t id : ids) {
+        if (slots.count(id) == 0 || !seen.insert(id).second) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Writes the items of `order` (in their new order) whose stored position isn't their index.
+// `inserted` (may be null) is a new item: it has no slot yet and is always written, under
+// `inserted_record`. `put(record, item, position)` writes one body.
+template <typename Item, typename Slots, typename Put>
+Status write_positions(const std::vector<const Item*>& order, const Slots& slots, const Item* inserted,
+                       const storage::RecordId& inserted_record, Put put) {
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const auto position = static_cast<std::int64_t>(i);
+        if (order[i] == inserted) {
+            if (Status status = put(inserted_record, *order[i], position); !status.ok()) {
+                return status;
+            }
+            continue;
+        }
+        const auto& slot = slots.at(order[i]->id);
+        if (slot.position != position) {
+            if (Status status = put(slot.record, *order[i], position); !status.ok()) {
+                return status;
+            }
+        }
+    }
+    return Status();
+}
+
+// The list in its current order, as pointers, with `inserted` (if any) placed at `at`.
+template <typename Item>
+std::vector<const Item*> pointers(const std::vector<Item>& items, const Item* inserted = nullptr, std::size_t at = 0) {
+    std::vector<const Item*> order;
+    order.reserve(items.size() + 1);
+    for (const Item& item : items) {
+        order.push_back(&item);
+    }
+    if (inserted != nullptr) {
+        order.insert(order.begin() + static_cast<std::ptrdiff_t>(at), inserted);
+    }
+    return order;
+}
+
+// The list in the order of `ids` (already checked with is_rearrangement), as pointers.
+template <typename Item>
+std::vector<const Item*> pointers_in_order(const std::vector<Item>& items, const std::vector<std::int64_t>& ids) {
+    std::map<std::int64_t, const Item*> by_id;
+    for (const Item& item : items) {
+        by_id[item.id] = &item;
+    }
+    std::vector<const Item*> order;
+    order.reserve(ids.size());
+    for (std::int64_t id : ids) {
+        order.push_back(by_id.at(id));
+    }
+    return order;
+}
+
+// After a commit: the items rearranged into the order of `ids` (moved, not copied).
+template <typename Item>
+void rearrange(std::vector<Item>& items, const std::vector<std::int64_t>& ids) {
+    std::map<std::int64_t, std::size_t> index;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        index[items[i].id] = i;
+    }
+    std::vector<Item> arranged;
+    arranged.reserve(items.size());
+    for (std::int64_t id : ids) {
+        arranged.push_back(std::move(items[index.at(id)]));
+    }
+    items = std::move(arranged);
+}
+
+// After a commit: every slot's position is its item's index (what write_positions stored).
+template <typename Item, typename Slots>
+void renumber(const std::vector<Item>& items, Slots& slots) {
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        slots.at(items[i].id).position = static_cast<std::int64_t>(i);
+    }
+}
+
+template <typename Item>
+Item* find_by_id(std::vector<Item>& items, std::int64_t id) {
+    const auto it = std::find_if(items.begin(), items.end(), [id](const Item& item) { return item.id == id; });
+    return it == items.end() ? nullptr : &*it;
+}
+
+template <typename Item>
+std::int64_t next_free_id(const std::vector<Item>& items) {
+    std::int64_t next = 1;
+    for (const Item& item : items) {
+        next = std::max(next, item.id + 1);
+    }
+    return next;
+}
+
+// Removes a file VAULT just made (create() failing halfway), with SQLite's journal next to it.
+void remove_new_vault(const std::filesystem::path& path) {
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    std::filesystem::path journal = path;
+    journal += "-journal";
+    std::filesystem::remove(journal, ignored);
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------
+// Opening and closing
+// ---------------------------------------------------------------------------------------------
+
+VaultSession::~VaultSession() { lock(); }
+
+bool VaultSession::exists(const std::filesystem::path& path) {
+    std::error_code error;
+    // symlink_status: a link counts as "something there" (VAULT never follows one). If the
+    // status can't even be read (no permission), also say "something there": the unlock screen
+    // then reports the real error, instead of offering to set up a new vault over it.
+    return std::filesystem::symlink_status(path, error).type() != std::filesystem::file_type::not_found;
+}
+
+Status VaultSession::create(const std::filesystem::path& path, std::string_view master_password,
+                            const crypto::KdfCost& cost, const Settings& initial_settings,
+                            const std::vector<Category>& initial_categories) {
+    if (db_.is_open() || !key_.empty()) {
+        return Status(ErrorCode::AlreadyUnlocked, "A vault is already open in this session");
+    }
+    std::set<std::int64_t> ids;
+    for (const Category& category : initial_categories) {
+        if (category.id <= 0 || !ids.insert(category.id).second) {
+            return invalid("Category ids must be positive and unique");
+        }
+    }
+    if (exists(path)) {  // checked again, for real, when the file is made
+        return Status(ErrorCode::AlreadyExists, "Something already exists at the new vault's path");
+    }
+    if (path.has_parent_path()) {
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        if (error) {
+            return Status(ErrorCode::StorageFailed, "Could not create the vault's folder");
+        }
+    }
+
+    // The key first: Argon2id can take a moment or run out of memory, and until it has worked
+    // there is no reason to put anything on disk.
+    crypto::KdfParams params;
+    crypto::Bytes wrapped;
+    crypto::SecureKey key;
+    if (crypto::Status status = crypto::create_vault_key(master_password, cost, params, wrapped, key); !status.ok()) {
+        return from_crypto(status, "Could not create the vault key", ErrorCode::Invalid);
+    }
+    storage::Database db;
+    if (storage::Status status = storage::Database::create(path, db); !status.ok()) {
+        return from_storage(status, "Could not create the vault file");
+    }
+
+    // From here on the file is ours: if anything fails, lock() wipes what was set up and the
+    // half-made file is removed.
+    db_ = std::move(db);
+    key_ = std::move(key);
+    path_ = path;
+    const Status status = [&]() -> Status {
+        if (Status locked = from_storage(db_.lock_exclusively(), "Could not lock the vault file"); !locked.ok()) {
+            return locked;
+        }
+        storage::Transaction transaction;
+        if (storage::Status begun = storage::Transaction::begin(db_, transaction); !begun.ok()) {
+            return from_storage(begun, "Could not start saving");
+        }
+        if (crypto::Status header = vault_file::write_key_header(db_, params, wrapped); !header.ok()) {
+            return from_crypto(header, "Could not save the vault key");
+        }
+        const storage::RecordId settings_record = fresh_record_id();
+        const Settings clean = sanitized(initial_settings);
+        if (Status saved = put_settings(settings_record, clean); !saved.ok()) {
+            return saved;
+        }
+        settings_record_ = settings_record;
+        settings_ = clean;
+        for (std::size_t i = 0; i < initial_categories.size(); ++i) {
+            const auto position = static_cast<std::int64_t>(i);
+            const storage::RecordId record = fresh_record_id();
+            if (Status saved = put_category(record, initial_categories[i], position); !saved.ok()) {
+                return saved;
+            }
+            category_slots_[initial_categories[i].id] = Slot{record, position};
+        }
+        return from_storage(transaction.commit(), "Could not save the new vault");
+    }();
+    if (!status.ok()) {
+        lock();
+        remove_new_vault(path);
+        return status;
+    }
+    data_.categories = initial_categories;
+    return Status();
+}
+
+Status VaultSession::unlock(const std::filesystem::path& path, std::string_view master_password) {
+    if (db_.is_open() || !key_.empty()) {
+        return Status(ErrorCode::AlreadyUnlocked, "A vault is already open in this session");
+    }
+    if (!exists(path)) {
+        return Status(ErrorCode::FileMissing, "There is no vault file at that path");
+    }
+    storage::Database db;
+    if (storage::Status status = storage::Database::open(path, db); !status.ok()) {
+        if (status.code() == storage::ErrorCode::CantOpen && !exists(path)) {
+            return Status(ErrorCode::FileMissing, "There is no vault file at that path");
+        }
+        return from_storage(status, "Could not open the vault file");
+    }
+    // The lock before the slow part (Argon2id), so a second VAULT is turned away at once.
+    if (storage::Status status = db.lock_exclusively(); !status.ok()) {
+        return from_storage(status, "Could not lock the vault file");
+    }
+    crypto::KdfParams params;
+    crypto::Bytes wrapped;
+    if (crypto::Status status = vault_file::read_key_header(db, params, wrapped); !status.ok()) {
+        return from_crypto(status, "Could not read the vault's key settings");
+    }
+    crypto::SecureKey key;
+    if (crypto::Status status = crypto::unlock_vault_key(master_password, params, wrapped, key); !status.ok()) {
+        return from_crypto(status, "Could not unlock the vault");
+    }
+    std::vector<storage::StoredRecord> records;
+    if (crypto::Status status = vault_file::load_records(db, key, records); !status.ok()) {
+        return from_crypto(status, "Could not read the vault's records");
+    }
+
+    db_ = std::move(db);
+    key_ = std::move(key);
+    path_ = path;
+    const Status status = load(records);
+    for (storage::StoredRecord& record : records) {
+        wipe_bytes(record.body);  // the decrypted bodies: everything in them is now decoded
+    }
+    if (!status.ok()) {
+        lock();
+        return status;
+    }
+    return Status();
+}
+
+Status VaultSession::load(std::vector<storage::StoredRecord>& records) {
+    std::optional<Settings> settings;
+    for (const storage::StoredRecord& stored : records) {
+        const std::optional<record::Kind> kind = record::kind_of(stored.body);
+        if (!kind) {
+            return damaged("A record in the vault file is damaged");
+        }
+        switch (*kind) {
+        case record::Kind::Credential: {
+            std::optional<record::CredentialRecord> decoded = record::decode_credential(stored.body);
+            if (!decoded || decoded->entry.id <= 0 || credential_slots_.count(decoded->entry.id) != 0) {
+                if (decoded) {
+                    wipe_entry(decoded->entry);
+                }
+                return damaged("A credential in the vault file is damaged");
+            }
+            credential_slots_[decoded->entry.id] = Slot{stored.id, decoded->position};
+            data_.entries.push_back(std::move(decoded->entry));
+            break;
+        }
+        case record::Kind::Category: {
+            std::optional<record::CategoryRecord> decoded = record::decode_category(stored.body);
+            if (!decoded || decoded->category.id <= 0 || category_slots_.count(decoded->category.id) != 0) {
+                if (decoded) {
+                    wipe_category(decoded->category);
+                }
+                return damaged("A category in the vault file is damaged");
+            }
+            category_slots_[decoded->category.id] = Slot{stored.id, decoded->position};
+            data_.categories.push_back(std::move(decoded->category));
+            break;
+        }
+        case record::Kind::Settings: {
+            if (settings_record_) {
+                return damaged("The vault file has more than one settings record");
+            }
+            settings = record::decode_settings(stored.body);
+            if (!settings) {
+                return damaged("The settings in the vault file are damaged");
+            }
+            settings_record_ = stored.id;
+            break;
+        }
+        case record::Kind::GeneratorPreset: {
+            std::optional<GeneratorPreset> decoded = record::decode_generator_preset(stored.body);
+            if (!decoded) {
+                return damaged("A generator rule in the vault file is damaged");
+            }
+            preset_records_.push_back(stored.id);
+            presets_.push_back(std::move(*decoded));
+            break;
+        }
+        case record::Kind::Password:  // passwords belong in the secrets table, never here
+            return damaged("A record in the vault file is damaged");
+        }
+    }
+
+    // The stored order. Records come out of the database in random-id order; the positions
+    // inside the bodies give the real one (ties, which VAULT never writes, by id).
+    std::sort(data_.entries.begin(), data_.entries.end(), [this](const Entry& a, const Entry& b) {
+        const std::int64_t pa = credential_slots_.at(a.id).position;
+        const std::int64_t pb = credential_slots_.at(b.id).position;
+        return pa != pb ? pa < pb : a.id < b.id;
+    });
+    std::sort(data_.categories.begin(), data_.categories.end(), [this](const Category& a, const Category& b) {
+        const std::int64_t pa = category_slots_.at(a.id).position;
+        const std::int64_t pb = category_slots_.at(b.id).position;
+        return pa != pb ? pa < pb : a.id < b.id;
+    });
+    std::stable_sort(presets_.begin(), presets_.end(),
+                     [](const GeneratorPreset& a, const GeneratorPreset& b) { return a.name < b.name; });
+
+    settings_ = settings ? *settings : Settings{};  // decode_settings already sanitized it
+
+    // A link to a category that no longer exists (e.g. VAULT stopped between deleting a category
+    // and saving its credentials) reads as "no category", so the app never sees a dangling id.
+    // The file is corrected the next time that credential or the settings are saved.
+    for (Entry& entry : data_.entries) {
+        if (entry.category_id && category_slots_.count(*entry.category_id) == 0) {
+            entry.category_id.reset();
+        }
+    }
+    if (settings_.default_category && category_slots_.count(*settings_.default_category) == 0) {
+        settings_.default_category.reset();
+    }
+    return Status();
+}
+
+void VaultSession::lock() {
+    key_.wipe();
+    clear_contents();
+    db_.close();  // releases the exclusive lock
+    path_.clear();
+}
+
+void VaultSession::clear_contents() {
+    wipe_all(data_.entries, wipe_entry);
+    wipe_all(data_.categories, wipe_category);
+    wipe_all(presets_, wipe_preset);
+    wipe_secret(settings_.generator_preset);
+    settings_ = Settings{};
+    credential_slots_.clear();
+    category_slots_.clear();
+    settings_record_.reset();
+    preset_records_.clear();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::require_unlocked() const { return is_unlocked() ? Status() : not_unlocked(); }
+
+storage::RecordId VaultSession::fresh_record_id() const {
+    // 16 random bytes collide with probability ~2^-128 per pair: in practice never. Checking
+    // anyway costs nothing, and an upsert onto another record's id would silently overwrite it.
+    for (;;) {
+        const storage::RecordId id = storage::new_record_id();
+        bool taken = settings_record_ == id ||
+                     std::find(preset_records_.begin(), preset_records_.end(), id) != preset_records_.end();
+        for (const auto& [app_id, slot] : credential_slots_) {
+            taken = taken || slot.record == id;
+        }
+        for (const auto& [app_id, slot] : category_slots_) {
+            taken = taken || slot.record == id;
+        }
+        if (!taken) {
+            return id;
+        }
+    }
+}
+
+Status VaultSession::put_credential(const storage::RecordId& record, const Entry& entry, std::int64_t position) {
+    std::optional<storage::Bytes> body = record::encode_credential(entry, position);
+    if (!body) {
+        return invalid("A credential has a value that is too long or isn't valid text");
+    }
+    const crypto::Status status = vault_file::put_record(db_, key_, record, *body);
+    wipe_bytes(*body);
+    return from_crypto(status, "Could not save a credential");
+}
+
+Status VaultSession::put_category(const storage::RecordId& record, const Category& category, std::int64_t position) {
+    std::optional<storage::Bytes> body = record::encode_category(category, position);
+    if (!body) {
+        return invalid("A category has a value that is too long or isn't valid text");
+    }
+    const crypto::Status status = vault_file::put_record(db_, key_, record, *body);
+    wipe_bytes(*body);
+    return from_crypto(status, "Could not save a category");
+}
+
+Status VaultSession::put_settings(const storage::RecordId& record, const Settings& settings) {
+    std::optional<storage::Bytes> body = record::encode_settings(settings);
+    if (!body) {
+        return invalid("A setting is out of range");
+    }
+    const crypto::Status status = vault_file::put_record(db_, key_, record, *body);
+    wipe_bytes(*body);
+    return from_crypto(status, "Could not save the settings");
+}
+
+const Entry* VaultSession::find_credential(std::int64_t id) const {
+    const auto it = std::find_if(data_.entries.begin(), data_.entries.end(),
+                                 [id](const Entry& entry) { return entry.id == id; });
+    return it == data_.entries.end() ? nullptr : &*it;
+}
+
+const Category* VaultSession::find_category(std::int64_t id) const {
+    const auto it = std::find_if(data_.categories.begin(), data_.categories.end(),
+                                 [id](const Category& category) { return category.id == id; });
+    return it == data_.categories.end() ? nullptr : &*it;
+}
+
+std::int64_t VaultSession::next_credential_id() const { return next_free_id(data_.entries); }
+std::int64_t VaultSession::next_category_id() const { return next_free_id(data_.categories); }
+
+// ---------------------------------------------------------------------------------------------
+// Credentials
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::save_credential(const Entry& details, std::optional<std::string_view> new_password,
+                                     std::size_t new_position) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (details.id <= 0) {
+        return invalid("A credential id must be positive");
+    }
+    const auto found = credential_slots_.find(details.id);
+    const bool is_new = found == credential_slots_.end();
+    const bool set_password = new_password && !new_password->empty();
+    const bool clear_password = new_password && new_password->empty();
+
+    // The password's body first: if it can't be stored, nothing at all is changed.
+    std::optional<SecretBytes> secret_body;
+    if (set_password) {
+        secret_body = record::encode_password(*new_password);
+        if (!secret_body) {
+            return invalid("The password is too long or isn't valid text");
+        }
+    }
+
+    // What is stored: the details without any password text, and has_password as it will be.
+    // (`details` may even be an element of data_ itself: it is only read until the commit.)
+    Entry stored = details;
+    if (set_password || clear_password) {
+        stored.has_password = set_password;
+    } else {
+        stored.has_password = !is_new && find_credential(details.id)->has_password;
+    }
+
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        wipe_entry(stored);
+        return from_storage(status, "Could not start saving");
+    }
+    Slot slot;
+    std::size_t at = 0;
+    Status status;
+    if (!is_new) {
+        slot = found->second;  // same record, same place
+        status = put_credential(slot.record, stored, slot.position);
+    } else {
+        // A new credential goes in at `at`; everything below it moves down one place.
+        slot.record = fresh_record_id();
+        at = std::min(new_position, data_.entries.size());
+        status = write_positions(pointers(data_.entries, &stored, at), credential_slots_, &stored, slot.record,
+                                 [this](const storage::RecordId& record, const Entry& entry, std::int64_t position) {
+                                     return put_credential(record, entry, position);
+                                 });
+    }
+    if (status.ok() && set_password) {
+        status = from_crypto(vault_file::put_secret(db_, key_, slot.record, *secret_body), "Could not save a password");
+    }
+    if (status.ok() && clear_password) {
+        const storage::Status deleted = db_.delete_secret(slot.record);
+        if (!deleted.ok() && deleted.code() != storage::ErrorCode::NotFound) {  // none stored: fine
+            status = from_storage(deleted, "Could not delete a password");
+        }
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    if (!status.ok()) {
+        wipe_entry(stored);
+        return status;  // `transaction` rolls back if it wasn't committed
+    }
+
+    // Saved: now what data() shows.
+    if (!is_new) {
+        Entry* current = find_by_id(data_.entries, details.id);
+        wipe_entry(*current);
+        *current = std::move(stored);
+    } else {
+        credential_slots_[stored.id] = slot;
+        data_.entries.insert(data_.entries.begin() + static_cast<std::ptrdiff_t>(at), std::move(stored));
+        renumber(data_.entries, credential_slots_);
+    }
+    return Status();
+}
+
+Status VaultSession::delete_credential(std::int64_t id) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    const auto found = credential_slots_.find(id);
+    if (found == credential_slots_.end()) {
+        return Status(ErrorCode::NotFound, "No credential has that id");
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    // The foreign key (ON DELETE CASCADE) deletes the password with it; secure_delete overwrites
+    // both in the file.
+    if (storage::Status status = db_.delete_record(found->second.record); !status.ok()) {
+        return from_storage(status, "Could not delete a credential");
+    }
+    if (Status status = from_storage(transaction.commit(), "Could not save the changes"); !status.ok()) {
+        return status;
+    }
+    credential_slots_.erase(found);
+    const auto it = std::find_if(data_.entries.begin(), data_.entries.end(),
+                                 [id](const Entry& entry) { return entry.id == id; });
+    wipe_entry(*it);
+    data_.entries.erase(it);  // the others keep their stored positions (gaps are fine)
+    return Status();
+}
+
+Status VaultSession::save_credential_order(const std::vector<std::int64_t>& ids) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (!is_rearrangement(ids, credential_slots_)) {
+        return invalid("The new order must list every credential exactly once");
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    const storage::RecordId none{};
+    Status status = write_positions(pointers_in_order(data_.entries, ids), credential_slots_,
+                                    static_cast<const Entry*>(nullptr), none,
+                                    [this](const storage::RecordId& record, const Entry& entry, std::int64_t position) {
+                                        return put_credential(record, entry, position);
+                                    });
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the new order");
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    rearrange(data_.entries, ids);
+    renumber(data_.entries, credential_slots_);
+    return Status();
+}
+
+Status VaultSession::password_of(std::int64_t id, SecretBytes& out) {
+    out.clear();
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    const Entry* entry = find_credential(id);
+    if (entry == nullptr) {
+        return Status(ErrorCode::NotFound, "No credential has that id");
+    }
+    if (!entry->has_password) {
+        return Status(ErrorCode::NoPassword, "That credential has no password");
+    }
+    SecretBytes body;
+    const crypto::Status status = vault_file::get_secret(db_, key_, credential_slots_.at(id).record, body);
+    if (status.code() == crypto::ErrorCode::Storage &&
+        status.storage_code() == static_cast<int>(storage::ErrorCode::NotFound)) {
+        return damaged("A password is missing from the vault file");
+    }
+    if (!status.ok()) {
+        return from_crypto(status, "Could not read a password");
+    }
+    if (!record::decode_password(body, out)) {
+        return damaged("A password in the vault file is damaged");
+    }
+    return Status();  // `body` (the padded plaintext) wipes itself here
+}
+
+// ---------------------------------------------------------------------------------------------
+// Categories
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::save_category(const Category& category, std::size_t new_position) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (category.id <= 0) {
+        return invalid("A category id must be positive");
+    }
+    const auto found = category_slots_.find(category.id);
+    const bool is_new = found == category_slots_.end();
+    Category stored = category;  // a copy: `category` may be an element of data_ itself
+
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    Slot slot;
+    std::size_t at = 0;
+    Status status;
+    if (!is_new) {
+        slot = found->second;
+        status = put_category(slot.record, stored, slot.position);
+    } else {
+        slot.record = fresh_record_id();
+        at = std::min(new_position, data_.categories.size());
+        status = write_positions(pointers(data_.categories, &stored, at), category_slots_, &stored, slot.record,
+                                 [this](const storage::RecordId& record, const Category& item, std::int64_t position) {
+                                     return put_category(record, item, position);
+                                 });
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    if (!status.ok()) {
+        wipe_category(stored);
+        return status;
+    }
+    if (!is_new) {
+        Category* current = find_by_id(data_.categories, category.id);
+        wipe_category(*current);
+        *current = std::move(stored);
+    } else {
+        category_slots_[stored.id] = slot;
+        data_.categories.insert(data_.categories.begin() + static_cast<std::ptrdiff_t>(at), std::move(stored));
+        renumber(data_.categories, category_slots_);
+    }
+    return Status();
+}
+
+Status VaultSession::delete_category(std::int64_t id, CategoryCredentials credentials) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    const auto found = category_slots_.find(id);
+    if (found == category_slots_.end()) {
+        return Status(ErrorCode::NotFound, "No category has that id");
+    }
+    const bool clear_default = settings_.default_category == id;
+    const storage::RecordId settings_record = settings_record_ ? *settings_record_ : fresh_record_id();
+    Settings next_settings = settings_;
+    next_settings.default_category.reset();
+
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    Status status = from_storage(db_.delete_record(found->second.record), "Could not delete a category");
+    for (const Entry& entry : data_.entries) {
+        if (!status.ok()) {
+            break;
+        }
+        if (entry.category_id != id) {
+            continue;
+        }
+        const Slot& slot = credential_slots_.at(entry.id);
+        if (credentials == CategoryCredentials::Delete) {
+            status = from_storage(db_.delete_record(slot.record), "Could not delete a credential");
+        } else {
+            Entry uncategorized = entry;
+            uncategorized.category_id.reset();
+            status = put_credential(slot.record, uncategorized, slot.position);
+            wipe_entry(uncategorized);
+        }
+    }
+    if (status.ok() && clear_default) {
+        status = put_settings(settings_record, next_settings);
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    if (!status.ok()) {
+        wipe_secret(next_settings.generator_preset);
+        return status;
+    }
+
+    // Saved: now what data() shows.
+    category_slots_.erase(found);
+    const auto it = std::find_if(data_.categories.begin(), data_.categories.end(),
+                                 [id](const Category& category) { return category.id == id; });
+    wipe_category(*it);
+    data_.categories.erase(it);
+    if (credentials == CategoryCredentials::Delete) {
+        // remove_if keeps the others in order; the removed ones are wiped first.
+        for (Entry& entry : data_.entries) {
+            if (entry.category_id == id) {
+                credential_slots_.erase(entry.id);
+                wipe_entry(entry);  // also resets category_id, so mark it for removal below
+                entry.id = 0;       // ids are always > 0 in a session: 0 marks "deleted"
+            }
+        }
+        data_.entries.erase(std::remove_if(data_.entries.begin(), data_.entries.end(),
+                                           [](const Entry& entry) { return entry.id == 0; }),
+                            data_.entries.end());
+    } else {
+        for (Entry& entry : data_.entries) {
+            if (entry.category_id == id) {
+                entry.category_id.reset();
+            }
+        }
+    }
+    if (clear_default) {
+        settings_.default_category.reset();
+        settings_record_ = settings_record;
+    }
+    wipe_secret(next_settings.generator_preset);
+    return Status();
+}
+
+Status VaultSession::save_category_order(const std::vector<std::int64_t>& ids) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (!is_rearrangement(ids, category_slots_)) {
+        return invalid("The new order must list every category exactly once");
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    const storage::RecordId none{};
+    Status status = write_positions(pointers_in_order(data_.categories, ids), category_slots_,
+                                    static_cast<const Category*>(nullptr), none,
+                                    [this](const storage::RecordId& record, const Category& item, std::int64_t position) {
+                                        return put_category(record, item, position);
+                                    });
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the new order");
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    rearrange(data_.categories, ids);
+    renumber(data_.categories, category_slots_);
+    return Status();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings and presets
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::save_settings(const Settings& settings) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    const Settings clean = sanitized(settings);
+    const storage::RecordId record = settings_record_ ? *settings_record_ : fresh_record_id();
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    Status status = put_settings(record, clean);
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the settings");
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    wipe_secret(settings_.generator_preset);
+    settings_ = clean;
+    settings_record_ = record;
+    return Status();
+}
+
+Status VaultSession::save_presets(const std::vector<GeneratorPreset>& presets) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    // Encode all first: one that can't be stored refuses the whole set, before any change.
+    std::vector<storage::Bytes> bodies;
+    bodies.reserve(presets.size());
+    for (const GeneratorPreset& preset : presets) {
+        std::optional<storage::Bytes> body = record::encode_generator_preset(preset);
+        if (!body) {
+            for (storage::Bytes& done : bodies) {
+                wipe_bytes(done);
+            }
+            return invalid("A generator rule has a value that is too long or out of range");
+        }
+        bodies.push_back(std::move(*body));
+    }
+    // Fresh ids for the new set: all distinct from each other and from every record kept.
+    std::vector<storage::RecordId> records;
+    records.reserve(presets.size());
+    while (records.size() < presets.size()) {
+        const storage::RecordId id = fresh_record_id();
+        if (std::find(records.begin(), records.end(), id) == records.end()) {
+            records.push_back(id);
+        }
+    }
+
+    Status status;
+    {
+        storage::Transaction transaction;
+        if (storage::Status begun = storage::Transaction::begin(db_, transaction); !begun.ok()) {
+            status = from_storage(begun, "Could not start saving");
+        }
+        for (const storage::RecordId& old : preset_records_) {
+            if (!status.ok()) {
+                break;
+            }
+            status = from_storage(db_.delete_record(old), "Could not delete a generator rule");
+        }
+        for (std::size_t i = 0; status.ok() && i < bodies.size(); ++i) {
+            status = from_crypto(vault_file::put_record(db_, key_, records[i], bodies[i]),
+                                 "Could not save a generator rule");
+        }
+        if (status.ok()) {
+            status = from_storage(transaction.commit(), "Could not save the generator rules");
+        }
+    }
+    for (storage::Bytes& body : bodies) {
+        wipe_bytes(body);
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    wipe_all(presets_, wipe_preset);
+    presets_ = presets;
+    std::stable_sort(presets_.begin(), presets_.end(),
+                     [](const GeneratorPreset& a, const GeneratorPreset& b) { return a.name < b.name; });
+    preset_records_ = std::move(records);
+    return Status();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Master password
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::change_master_password(std::string_view current, std::string_view next,
+                                            const crypto::KdfCost& cost) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    // Prove `current` the same way unlock does: derive its key and unwrap the stored vault key.
+    crypto::KdfParams params;
+    crypto::Bytes wrapped;
+    if (crypto::Status status = vault_file::read_key_header(db_, params, wrapped); !status.ok()) {
+        return from_crypto(status, "Could not read the vault's key settings");
+    }
+    {
+        crypto::SecureKey check;
+        if (crypto::Status status = crypto::unlock_vault_key(current, params, wrapped, check); !status.ok()) {
+            return from_crypto(status, "The current master password was not accepted");
+        }
+        if (!check.equals(key_)) {  // can't happen unless the file changed under the session
+            return damaged("The vault file's key doesn't match the open vault");
+        }
+    }  // `check` is wiped here
+    crypto::KdfParams new_params;
+    crypto::Bytes new_wrapped;
+    if (crypto::Status status = crypto::rewrap_vault_key(key_, next, cost, new_params, new_wrapped); !status.ok()) {
+        return from_crypto(status, "Could not protect the vault key with the new master password",
+                           ErrorCode::Invalid);
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    if (crypto::Status status = vault_file::write_key_header(db_, new_params, new_wrapped); !status.ok()) {
+        return from_crypto(status, "Could not save the new master password");
+    }
+    return from_storage(transaction.commit(), "Could not save the new master password");
+}
+
+}  // namespace vault::core

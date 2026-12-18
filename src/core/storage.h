@@ -182,6 +182,25 @@ public:
     [[nodiscard]] bool is_open() const { return db_ != nullptr; }
     void close();
 
+    // --- One owner at a time (M16) ---
+    // Takes an exclusive lock on the file and keeps it until close(), so no other connection
+    // (a second VAULT, another program, a second session in this one) can read or write the
+    // file meanwhile. Busy if another connection has the file open in a transaction or holds
+    // such a lock itself (after waiting up to the busy timeout, 2 s).
+    //
+    // How: SQLite's "PRAGMA locking_mode = EXCLUSIVE" makes this connection keep the locks it
+    // takes instead of releasing them after each transaction; an empty "BEGIN EXCLUSIVE;
+    // COMMIT" then takes the strongest lock (no other reader or writer) right away. The lock is
+    // the operating system's own file lock: it disappears with the connection, also when VAULT
+    // crashes, so there is never a stale lock to clean up (as there would be with a lock file).
+    //
+    // Side effect handled here: in exclusive mode SQLite keeps the rollback journal
+    // ("<file>-journal", old copies of changed pages) between transactions instead of deleting
+    // it. "PRAGMA journal_size_limit = 0" makes it truncate that file to zero bytes after every
+    // transaction, so no old page stays in it. (An empty journal file may remain next to the
+    // vault after closing; it holds nothing and SQLite ignores it.)
+    [[nodiscard]] Status lock_exclusively();
+
     // --- Records ---
     // Adds the record, or replaces the body of the one with that id (its secret is kept).
     [[nodiscard]] Status put_record(const RecordId& id, const Bytes& body);

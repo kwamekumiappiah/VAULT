@@ -90,6 +90,32 @@ const std::vector<std::string>& effShortWordList() {
     return words;
 }
 
+core::GeneratorPreset toPreset(const SavedRules& rules) {
+    core::GeneratorPreset preset;
+    preset.name = rules.name.toStdString();
+    preset.kind = rules.kind == SavedRules::Kind::Words ? core::GeneratorPreset::Kind::Words
+                  : rules.kind == SavedRules::Kind::Pin ? core::GeneratorPreset::Kind::Pin
+                                                        : core::GeneratorPreset::Kind::Characters;
+    preset.options = rules.options;
+    preset.passphrase = rules.passphrase;
+    preset.pin = rules.pin;
+    preset.word_list = rules.wordList;
+    return preset;
+}
+
+SavedRules fromPreset(const core::GeneratorPreset& preset) {
+    SavedRules rules;
+    rules.name = QString::fromStdString(preset.name);
+    rules.kind = preset.kind == core::GeneratorPreset::Kind::Words ? SavedRules::Kind::Words
+                 : preset.kind == core::GeneratorPreset::Kind::Pin ? SavedRules::Kind::Pin
+                                                                   : SavedRules::Kind::Characters;
+    rules.options = preset.options;
+    rules.passphrase = preset.passphrase;
+    rules.pin = preset.pin;
+    rules.wordList = preset.word_list;
+    return rules;
+}
+
 core::GeneratedPassword generateWith(const SavedRules& rules) {
     switch (rules.kind) {
     case SavedRules::Kind::Words:

@@ -43,6 +43,7 @@ public:
 
 signals:
     void settingsChanged(const vault::core::Settings& settings);
+    void changeMasterPasswordRequested();  // Security & Privacy → Master password → Change…
 
 private:
     enum class Section { General, Security, AutoLock, Generator, Backup, Appearance, Advanced, About };

@@ -26,8 +26,7 @@ Entry make(std::int64_t id, std::string title, std::string subtitle, std::string
     e.title = std::move(title);
     e.subtitle = std::move(subtitle);
     e.username = std::move(username);
-    // Synthetic password, e.g. "demo-Entry-007!". Never a real password.
-    e.password = "demo-Entry-" + std::string(id < 10 ? "00" : "0") + std::to_string(id) + "!";
+    e.has_password = true;  // demo entries only say they have one; no password is kept in memory
     e.url = std::move(url);
     e.category_id = category;
     e.favorite = favorite;

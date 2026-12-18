@@ -55,7 +55,7 @@ VaultOverview overview(const std::vector<Entry>& entries, std::size_t recent_lim
     result.recently_used = newest(entries, recent_limit, true, [](const Entry& e) { return e.last_used_at; });
     result.recently_changed = newest(entries, recent_limit, false, [](const Entry& e) { return e.updated_at; });
     for (const Entry& entry : entries) {
-        result.without_password += entry.password.empty() ? 1 : 0;
+        result.without_password += entry.has_password ? 0 : 1;
         result.without_website += entry.url.empty() ? 1 : 0;
         result.uncategorized += entry.category_id ? 0 : 1;
         for (const std::string& tag : entry.tags) {  // the same spelling = the same tag (as the tag filter)

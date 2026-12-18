@@ -77,6 +77,8 @@ add_library(vault_core STATIC
   src/core/crypto.cpp
   src/core/vault_file.h
   src/core/vault_file.cpp
+  src/core/vault_session.h
+  src/core/vault_session.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -163,6 +165,10 @@ add_executable(vault
   src/ui/screens/setup_screen.cpp
   src/ui/caps_lock.h
   src/ui/caps_lock.cpp
+  src/ui/master_input.h
+  src/ui/master_input.cpp
+  src/ui/dialogs/change_master_dialog.h
+  src/ui/dialogs/change_master_dialog.cpp
   src/ui/screens/vault_screen.h
   src/ui/screens/vault_screen.cpp
   src/ui/screens/generator_page.h

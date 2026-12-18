@@ -1,11 +1,17 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 
 #include "core/auto_lock.h"
 #include "core/entry.h"
 #include "core/settings.h"
+#include "core/vault_session.h"
+
+#include <atomic>
+#include <filesystem>
+#include <thread>
 
 class QStackedWidget;
 
@@ -40,7 +46,8 @@ private slots:
     void showVault();
     void lock();
     void onCopyRequested(const QString& text, bool sensitive, const QString& what);
-    void applySettings(const vault::core::Settings& settings);
+    void applySettings(const vault::core::Settings& settings);  // use them (not saved: see saveSettings)
+    void saveSettings(const vault::core::Settings& settings);   // the Settings page changed them
     void updateAutoLock();  // every 200 ms while unlocked: the status card, the warning, locking
 
 private:
@@ -52,8 +59,7 @@ private:
     TitleBar* titleBar_ = nullptr;
     QWidget* sidebarHost_ = nullptr;  // the vault's sidebar card; shown only while unlocked
     QStackedWidget* stack_ = nullptr;
-    SetupScreen* setupScreen_ = nullptr;  // TEMPORARY: shown first on every launch until M16
-    bool vaultCreated_ = false;           // TEMPORARY: Setup was completed in this run (M16: a vault file exists)
+    SetupScreen* setupScreen_ = nullptr;  // when there's no vault file yet
     UnlockScreen* unlockScreen_ = nullptr;
     VaultScreen* vaultScreen_ = nullptr;
     ClipboardGuard* clipboard_ = nullptr;
@@ -71,9 +77,25 @@ private:
     bool unlocked() const;
     void lockBecause(const QString& reason);  // locks, then says why on the Unlock screen
 
-    // TEMPORARY: the synthetic demo vault, kept in memory while VAULT runs so category
-    // changes survive lock/unlock. Lost on quit until real storage (M14); wiped on lock from M16.
+    // M16: the vault file. The session holds the key and the decrypted details while unlocked;
+    // vault_ is the screens' working copy of those details (never a password), wiped on lock.
+    std::filesystem::path vaultPath_;
+    core::VaultSession session_;
     core::VaultData vault_;
+    // Argon2id takes a moment, so it runs on a worker thread while the screen says so. The
+    // session is touched by one thread at a time: never by the UI while `working_`.
+    std::thread worker_;
+    bool working_ = false;
+    int failedAttempts_ = 0;  // wrong master passwords in a row (a growing wait after each)
+
+    void showStartScreen();   // Setup if there's no vault file, Unlock otherwise
+    void startUnlock();
+    void startCreate();
+    void finishOpen(core::session::Status status, bool created);
+    void wipeWorkingCopy();
+    void changeMasterPassword();
+    QPointer<QDialog> openDialog_;  // the change-password dialog while open (closed on lock)
+    void joinWorker();
 };
 
 }  // namespace vault::ui

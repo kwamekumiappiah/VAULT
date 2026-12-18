@@ -45,8 +45,8 @@ int main() {
     for (const auto& e : entries) {
         CHECK(entry_ids.insert(e.id).second);          // entry IDs are unique
         CHECK(!e.title.empty());
-        CHECK(!e.password.empty());
-        CHECK(e.password.rfind("demo-", 0) == 0);      // obviously synthetic
+        CHECK(e.has_password);
+        CHECK(e.has_password);                         // M16: the list only looks at this
         CHECK(e.updated_at >= e.created_at);
         CHECK(is_reserved_demo_host(vault::core::display_domain(e.url)));
         if (e.category_id) {

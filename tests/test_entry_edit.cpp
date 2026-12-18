@@ -16,7 +16,7 @@ Entry make_entry(std::int64_t id, const std::string& title) {
     e.id = id;
     e.title = title;
     e.username = "demo_user";
-    e.password = "not-a-real-pw-" + std::to_string(id);
+    e.has_password = true;
     e.url = "https://demo" + std::to_string(id) + ".example.com";
     e.category_id = 2;
     e.tags = {"Demo"};
@@ -137,6 +137,11 @@ int main() {
         CHECK((entries[0].tags == std::vector<std::string>{"Test", "Other"}));  // cleaned
         CHECK(entries[0].created_at == 5000 && entries[0].updated_at == 5000);
         CHECK(!entries[0].favorite && entries[0].last_used_at == 0);
+        CHECK(entries[0].has_password);                     // M16: from the draft's password
+        EntryDraft none = valid_draft();
+        none.password.clear();
+        add_entry(entries, none, 5100);
+        CHECK(!entries[0].has_password);
     }
 
     // --- Editing ---
@@ -158,10 +163,35 @@ int main() {
         CHECK(entries[1].last_used_at == 300);     // kept
         CHECK(entries[1].favorite);                // kept
         CHECK((ids(entries) == std::vector<std::int64_t>{1, 2}));  // order kept
-        // A password with spaces at the ends is kept exactly.
+        // M16: the password itself is stored apart; the editor says when it changed.
         d.password = "  spaced  ";
+        d.password_edited = true;
         CHECK(update_entry(entries, 2, d, 9100));
-        CHECK(entries[1].password == "  spaced  ");
+        CHECK(entries[1].has_password);
+        // Clearing the password clears has_password and counts as an edit.
+        d.password.clear();
+        CHECK(update_entry(entries, 2, d, 9200));
+        CHECK(!entries[1].has_password && entries[1].updated_at == 9200);
+        // Not edited: the password stays as it is, whatever the draft's text.
+        d.password_edited = false;
+        entries[1].has_password = true;
+        CHECK(update_entry(entries, 2, d, 9300));
+        CHECK(entries[1].has_password && entries[1].updated_at == 9200);  // nothing changed
+        d.password_edited = true;
+        // Entries loaded from the vault have no password in memory: the editor says when the
+        // password changed (password_edited), and that counts even if the text looks the same.
+        entries[1].has_password = true;
+        EntryDraft same_text = draft_from(entries[1]);
+        same_text.password = "not-a-real-pw-new";
+        same_text.password_edited = true;
+        CHECK(update_entry(entries, 2, same_text, 9300));
+        CHECK(entries[1].has_password && entries[1].updated_at == 9300);
+        // Only the favourite changes: no edit, has_password untouched.
+        EntryDraft star = draft_from(entries[1]);
+        star.password = "not-a-real-pw-new";  // the editor fills the draft with the real password
+        star.favorite = !star.favorite;
+        CHECK(update_entry(entries, 2, star, 9400));
+        CHECK(entries[1].updated_at == 9300 && entries[1].has_password);
         // Unknown id: nothing changes.
         CHECK(!update_entry(entries, 42, d, 9999));
     }

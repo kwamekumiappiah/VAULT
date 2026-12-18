@@ -12,6 +12,7 @@
 #include "core/entry_filter.h"
 #include "core/entry_list.h"
 #include "core/settings.h"
+#include "core/vault_session.h"
 #include "ui/widgets/command_palette.h"
 #include "ui/widgets/filter_bar.h"  // FilterBar::Chip: a slot parameter
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
@@ -57,7 +58,9 @@ public:
 
     // Shows this vault and edits it in place (category changes). The data stays owned by
     // the caller and must outlive the screen's use of it (until clearSensitiveData()).
-    void loadVault(core::VaultData* vault);
+    // Shows the unlocked vault. `vault` is the screen's working copy (what the list shows);
+    // every change is made there and then saved through `session`, the open vault file.
+    void loadVault(core::VaultData* vault, core::VaultSession* session);
 
     // Clear-on-lock rule: removes all vault data from this screen's widgets.
     void clearSensitiveData();
@@ -177,6 +180,15 @@ private:
     // Asks first (a 5 s countdown that can be cancelled), then deletes and offers Undo.
     void deleteEntry(std::int64_t id);
     void forgetUndo();  // drops the deleted item for good (the Undo time is over, or locked)
+    // Saving through the session. On a failure the change is undone on screen (the working copy
+    // is reloaded from the session, which never changes on a failed save) and a message says so.
+    bool saved(const core::session::Status& status);
+    void resyncFromSession();       // working copy = what the vault file holds (minus a pending delete)
+    bool saveCredential(std::int64_t id, std::optional<std::string_view> password, std::size_t position = 0);
+    void saveCredentialOrder();
+    void saveCategoryOrder();
+    void savePresets();
+    std::optional<std::string> passwordOf(std::int64_t id);  // decrypted on demand; caller wipes it
     void saveEditor();
     void cancelEditor(bool byEscape);
     void openEditor();   // shows the editor (it fades in over the details)
@@ -287,7 +299,8 @@ private:
     QList<QWidget*> dashboardCards_;
     void updateClock();
 
-    core::VaultData* vault_ = nullptr;  // not owned; nullptr while locked
+    core::VaultData* vault_ = nullptr;      // not owned; nullptr while locked
+    core::VaultSession* session_ = nullptr;  // not owned; the open vault file
     core::EntryFilter sidebarFilter_;   // from the sidebar (category, Favorites, Uncategorized) and search
     core::ListTab tab_ = core::ListTab::All;
     core::SortOrder sort_ = core::SortOrder::Custom;  // "My order"

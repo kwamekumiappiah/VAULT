@@ -25,7 +25,7 @@ bool matches(const Entry& entry, const EntryFilter& filter, const std::string& c
     if (filter.uncategorized_only && entry.category_id) {
         return false;
     }
-    if (filter.without_password && !entry.password.empty()) {
+    if (filter.without_password && entry.has_password) {
         return false;
     }
     if (filter.without_website && !entry.url.empty()) {

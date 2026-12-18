@@ -34,6 +34,10 @@ struct EntryDraft {
     std::optional<std::int64_t> category_id;
     std::vector<std::string> tags;
     bool favorite = false;  // changing only this doesn't count as an edit (see update_entry)
+    // The editor changed the password field. From M16 entries no longer hold their password
+    // (it stays encrypted in the vault file), so update_entry can't compare old and new itself:
+    // the editor, which saw both, says so here. A password change counts as an edit.
+    bool password_edited = false;
 };
 
 // Why a draft can't be saved (None = it can). Checked in this order.
@@ -79,7 +83,9 @@ std::int64_t add_entry(std::vector<Entry>& entries, const EntryDraft& draft, std
 
 // Applies a (valid) draft to item `id`. "Updated" becomes `now` only if something actually
 // changed; the favourite is applied but, like the list's star, doesn't count as a change.
-// Dates created and last used are kept. Returns false if no item has `id`.
+// Dates created and last used are kept. A password change counts (draft.password_edited, or a
+// different password or has_password). The entry's has_password comes from the draft's password.
+// Returns false if no item has `id`.
 bool update_entry(std::vector<Entry>& entries, std::int64_t id, const EntryDraft& draft, std::int64_t now);
 
 // Every tag the items use now, once each (ignoring upper/lower case; the first spelling

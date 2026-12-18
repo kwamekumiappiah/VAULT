@@ -353,6 +353,39 @@ Status Database::open(const std::filesystem::path& path, Database& out) {
     return Status();
 }
 
+Status Database::lock_exclusively() {
+    if (db_ == nullptr) {
+        return Status(ErrorCode::Invalid, "The vault file is not open");
+    }
+    // The journal limit first, so not even the first transaction leaves old pages behind.
+    std::int64_t limit = -1;
+    if (Status status = pragma_int("PRAGMA journal_size_limit = 0", limit); !status.ok()) {
+        return status;
+    }
+    std::string mode;
+    if (Status status = pragma_text("PRAGMA locking_mode = EXCLUSIVE", mode); !status.ok()) {
+        return status;
+    }
+    if (limit != 0 || mode != "exclusive") {
+        return Status(ErrorCode::Failed, "SQLite did not accept VAULT's locking settings");
+    }
+    // Take the lock now (not at the first write), so a second owner is turned away at once.
+    // With nothing to write, COMMIT ends the transaction but, in exclusive mode, keeps the lock.
+    Status status = run(db_, "BEGIN EXCLUSIVE", "Could not lock the vault file");
+    if (status.ok()) {
+        status = run(db_, "COMMIT", "Could not lock the vault file");
+    }
+    if (!status.ok()) {
+        if (sqlite3_get_autocommit(db_) == 0) {
+            static_cast<void>(run(db_, "ROLLBACK", "Could not undo the changes"));
+        }
+        // Back to normal locking, so a connection that failed to lock doesn't half-hold a lock.
+        static_cast<void>(pragma_text("PRAGMA locking_mode = NORMAL", mode));
+        return status;
+    }
+    return Status();
+}
+
 Status Database::configure() {
     // secure_delete: deleted data is overwritten with zeros in the file, not just marked free.
     // temp_store=MEMORY: SQLite's temporary data never goes to a temporary file on disk.

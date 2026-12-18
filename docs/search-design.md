@@ -28,6 +28,9 @@ The rules live in `src/core/search.*` with tests in `tests/test_search.cpp`.
 In memory, on the unlocked vault only. Nothing is indexed on disk. From M16, the searchable
 fields are decrypted once at unlock (the list and details need them anyway); searching never
 decrypts anything extra and never touches the database. Locking clears everything.
+Passwords are never part of this: a credential in memory only has `has_password` (for the
+"Missing password" filter, `no:password` and the welcome panel), and each password stays encrypted
+until a reveal, copy or edit decrypts that one (VaultSession::password_of).
 
 ## What the database stores (decided before M14, built in M14)
 Nothing a person typed can be read from the vault file without the key. The database only sees

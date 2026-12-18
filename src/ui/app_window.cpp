@@ -9,6 +9,8 @@
 #include <QKeyEvent>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <QDir>
+#include <QStandardPaths>
 #include <algorithm>
 
 #ifdef Q_OS_WIN
@@ -20,8 +22,10 @@
 #include <wtsapi32.h>  // WTSRegisterSessionNotification: hear when Windows locks
 #endif
 
-#include "core/demo_data.h"
+#include "core/crypto.h"
 #include "core/entry_list.h"
+#include "core/password_generator.h"
+#include "ui/dialogs/change_master_dialog.h"
 #include "ui/native_window.h"
 #include "ui/screens/setup_screen.h"
 #include "ui/screens/unlock_screen.h"
@@ -43,6 +47,25 @@ constexpr int kDesignWidth = 1600;   // default size, from docs/design/reference
 constexpr int kDesignHeight = 940;
 constexpr int kMinWidth = 1100;
 constexpr int kMinHeight = 700;
+
+// %LOCALAPPDATA%\VAULT\vault.db: this PC's own app data, which OneDrive doesn't sync.
+std::filesystem::path defaultVaultPath() {
+    QString base = qEnvironmentVariable("LOCALAPPDATA");
+    if (base.isEmpty()) {
+        base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    }
+    return std::filesystem::path(QDir(base).filePath("VAULT/vault.db").toStdWString());
+}
+
+// A new vault starts with these categories and no credentials.
+std::vector<core::Category> startingCategories() {
+    return {{1, "Personal", "user"}, {2, "Work", "briefcase"}, {3, "Finance", "wallet"}};
+}
+
+// After the nth wrong master password in a row: 1, 2, 4, 8, 16, then 30 s.
+int waitAfterWrong(int failures) {
+    return failures <= 0 ? 0 : std::min(30, 1 << std::min(failures - 1, 5));
+}
 }  // namespace
 
 AppWindow::AppWindow(QWidget* parent)
@@ -120,18 +143,9 @@ AppWindow::AppWindow(QWidget* parent)
 
     clipboard_ = new ClipboardGuard(this);
 
-    // TEMPORARY: demo data until real storage and unlock (M14/M16).
-    vault_.categories = core::demo_categories();
-    vault_.entries = core::demo_entries();
-    core::adopt_order(vault_.entries, core::SortOrder::NameAscending);  // "My order" starts A to Z
-
-    connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::showVault);
-    // TEMPORARY: there's no vault on disk until M16, so every launch starts with Setup; once
-    // "created", locking shows Unlock for the rest of the run.
-    connect(setupScreen_, &SetupScreen::createRequested, this, [this] {
-        vaultCreated_ = true;
-        showVault();
-    });
+    vaultPath_ = defaultVaultPath();
+    connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::startUnlock);
+    connect(setupScreen_, &SetupScreen::createRequested, this, &AppWindow::startCreate);
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
     connect(vaultScreen_, &VaultScreen::quitRequested, this, [this] {
         lock();   // wipe the clipboard and clear the screens first
@@ -182,7 +196,9 @@ AppWindow::AppWindow(QWidget* parent)
     });
 
     // Settings (M12): the page reports changes; auto-lock runs while the vault is unlocked.
-    connect(vaultScreen_->settingsPage(), &SettingsPage::settingsChanged, this, &AppWindow::applySettings);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::settingsChanged, this, &AppWindow::saveSettings);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::changeMasterPasswordRequested, this,
+            &AppWindow::changeMasterPassword);
     connect(lockWarning_, &Toast::actionTriggered, this, [this] {
         autoLock_.restart(core::AutoLock::Clock::now());  // "Stay unlocked": starts over in either mode
         updateAutoLock();
@@ -196,6 +212,11 @@ AppWindow::AppWindow(QWidget* parent)
 }
 
 AppWindow::~AppWindow() {
+    joinWorker();
+    if (unlocked()) {
+        lock();  // a pending delete is done, then the key and everything decrypted are wiped
+    }
+    session_.lock();
     qApp->removeEventFilter(this);
 #ifdef Q_OS_WIN
     if (sessionWatched_) {
@@ -206,6 +227,17 @@ AppWindow::~AppWindow() {
 
 bool AppWindow::unlocked() const {
     return stack_->currentWidget() == vaultScreen_;
+}
+
+void AppWindow::saveSettings(const core::Settings& settings) {
+    applySettings(settings);
+    if (session_.is_unlocked() && !working_) {
+        const core::session::Status status = session_.save_settings(settings_);
+        if (!status.ok()) {
+            toast_->showMessage(QString("Couldn't save your settings: %1").arg(QString::fromStdString(status.message())),
+                                6000);
+        }
+    }
 }
 
 void AppWindow::applySettings(const core::Settings& settings) {
@@ -260,8 +292,155 @@ void AppWindow::lockBecause(const QString& reason) {
     toast_->showMessage(reason, 6000);
 }
 
+// --- Opening the vault file (M16) ---
+
+void AppWindow::joinWorker() {
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+void AppWindow::showStartScreen() {
+    if (core::VaultSession::exists(vaultPath_)) {
+        unlockScreen_->reset();
+        stack_->setCurrentWidget(unlockScreen_);
+    } else {
+        setupScreen_->reset();
+        stack_->setCurrentWidget(setupScreen_);
+    }
+}
+
+void AppWindow::startUnlock() {
+    if (working_) {
+        return;
+    }
+    joinWorker();
+    std::string password = unlockScreen_->takePassword();  // the box is empty again now
+    if (password.empty()) {
+        return;
+    }
+    unlockScreen_->setBusy(true);
+    working_ = true;
+    worker_ = std::thread([this, password = std::move(password)]() mutable {
+        core::session::Status status = session_.unlock(vaultPath_, password);
+        core::wipe_secret(password);
+        QMetaObject::invokeMethod(this, [this, status] { finishOpen(status, false); }, Qt::QueuedConnection);
+    });
+}
+
+void AppWindow::startCreate() {
+    if (working_) {
+        return;
+    }
+    joinWorker();
+    std::string password = setupScreen_->takePassword();  // both boxes are empty again now
+    if (password.empty()) {
+        return;
+    }
+    setupScreen_->setBusy(true);
+    working_ = true;
+    worker_ = std::thread([this, password = std::move(password)]() mutable {
+        core::session::Status status = session_.create(vaultPath_, password, core::crypto::default_kdf_cost(),
+                                                        core::Settings{}, startingCategories());
+        core::wipe_secret(password);
+        QMetaObject::invokeMethod(this, [this, status] { finishOpen(status, true); }, Qt::QueuedConnection);
+    });
+}
+
+void AppWindow::finishOpen(core::session::Status status, bool created) {
+    joinWorker();
+    working_ = false;
+    using core::session::ErrorCode;
+    if (status.ok()) {
+        failedAttempts_ = 0;
+        applySettings(session_.settings());
+        showVault();
+        if (created) {
+            toast_->showMessage("Your vault is ready. Everything you add is encrypted on this PC.", 6000);
+        }
+        return;
+    }
+    const QString path = QDir::toNativeSeparators(QString::fromStdWString(vaultPath_.wstring()));
+    QString problem;
+    switch (status.code()) {
+    case ErrorCode::WrongPasswordOrDamaged:
+        ++failedAttempts_;
+        unlockScreen_->showWrongPassword(waitAfterWrong(failedAttempts_));
+        return;
+    case ErrorCode::FileMissing:
+        showStartScreen();  // the file is gone: start a new vault
+        return;
+    case ErrorCode::InUse:
+        problem = "VAULT is already open in another window. Use that one, or close it first.";
+        break;
+    case ErrorCode::Damaged:
+        problem = QString("The vault file looks damaged, so VAULT can't open it. It was left exactly as it "
+                          "is:\n%1").arg(path);
+        break;
+    case ErrorCode::NewerVersion:
+        problem = "This vault was made by a newer version of VAULT. Update VAULT to open it.";
+        break;
+    case ErrorCode::AlreadyExists:
+        problem = QString("There is already a vault at %1.").arg(path);
+        break;
+    case ErrorCode::OutOfMemory:
+        problem = "There isn't enough memory to open the vault. Close some programs and try again.";
+        break;
+    default:
+        problem = QString("VAULT couldn't open the vault file (%1).").arg(QString::fromStdString(status.message()));
+        break;
+    }
+    if (created) {
+        setupScreen_->showProblem(problem);
+        if (status.code() == ErrorCode::AlreadyExists) {
+            showStartScreen();
+            unlockScreen_->showProblem("A vault already exists here: unlock it with its master password.");
+        }
+    } else {
+        unlockScreen_->showProblem(problem);
+    }
+}
+
+void AppWindow::changeMasterPassword() {
+    if (!session_.is_unlocked() || working_) {
+        return;
+    }
+    ChangeMasterDialog dialog(
+        [this](const std::string& current, const std::string& next) {
+            if (!session_.is_unlocked()) {
+                return core::session::Status(core::session::ErrorCode::NotUnlocked, "The vault is locked");
+            }
+            return session_.change_master_password(current, next, core::crypto::default_kdf_cost());
+        },
+        this);
+    openDialog_ = &dialog;
+    const bool changed = dialog.exec() == QDialog::Accepted;
+    openDialog_ = nullptr;
+    if (changed) {
+        toast_->showMessage("Master password changed. Use the new one next time you unlock.", 6000);
+    }
+}
+
+void AppWindow::wipeWorkingCopy() {
+    for (core::Entry& entry : vault_.entries) {
+        core::wipe_secret(entry.title);
+        core::wipe_secret(entry.subtitle);
+        core::wipe_secret(entry.username);
+        core::wipe_secret(entry.url);
+        core::wipe_secret(entry.notes);
+        for (std::string& tag : entry.tags) {
+            core::wipe_secret(tag);
+        }
+    }
+    for (core::Category& category : vault_.categories) {
+        core::wipe_secret(category.name);
+    }
+    vault_ = core::VaultData{};
+}
+
 void AppWindow::showVault() {
-    vaultScreen_->loadVault(&vault_);
+    vault_ = session_.data();  // the screens' working copy (details only)
+    vaultScreen_->loadVault(&vault_, &session_);
     autoLock_.set_times(std::chrono::minutes(settings_.auto_lock_minutes),
                         std::chrono::seconds(settings_.lock_warning_seconds), core::AutoLock::Clock::now());
     autoLockTick_.start();
@@ -285,6 +464,9 @@ void AppWindow::placeBanner() {
 }
 
 void AppWindow::lock() {
+    if (openDialog_ != nullptr) {
+        openDialog_->reject();  // nothing stays open over the Unlock screen
+    }
     autoLockTick_.stop();
     warningShown_ = false;
     if (lockWarning_ != nullptr) {
@@ -293,15 +475,13 @@ void AppWindow::lock() {
     clipboard_->clearNow();              // wipe a pending password first
     palette_->clear();                   // its lines hold item titles
     titleBar_->setSearchEnabled(false);  // hide and clear the vault search
-    vaultScreen_->clearSensitiveData();  // clear first, then hide
-    sidebarHost_->hide();
-    if (vaultCreated_) {
-        unlockScreen_->reset();
-        stack_->setCurrentWidget(unlockScreen_);
-    } else {
-        setupScreen_->reset();  // TEMPORARY: no vault yet in this run, so it's Setup (M16: no vault file)
-        stack_->setCurrentWidget(setupScreen_);
+    vaultScreen_->clearSensitiveData();  // clear first (a pending delete is done), then hide
+    wipeWorkingCopy();
+    if (!working_) {
+        session_.lock();                 // wipes the key and everything decrypted; closes the file
     }
+    sidebarHost_->hide();
+    showStartScreen();
     placeBanner();  // no banner while locked
 }
 

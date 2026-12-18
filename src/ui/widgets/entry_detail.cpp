@@ -466,7 +466,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
         hidePassword();  // a newly selected entry always starts hidden
     }
     shownId_ = entry.id;
-    hasPassword_ = !entry.password.empty();
+    hasPassword_ = entry.has_password;
     if (!revealed_) {
         password_->setText(hasPassword_ ? QString(kPasswordMask) : QString("(none)"));
     }

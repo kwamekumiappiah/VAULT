@@ -510,7 +510,7 @@ std::vector<SearchGroup> group_by_field(const std::vector<RankedEntry>& ranked) 
 SearchResult search_entry(const Entry& entry, const SearchQuery& query, const std::string& category_name) {
     SearchResult result;
     // Filters first: all must hold.
-    if ((query.favorites_only && !entry.favorite) || (query.without_password && !entry.password.empty()) ||
+    if ((query.favorites_only && !entry.favorite) || (query.without_password && entry.has_password) ||
         (query.without_website && !entry.url.empty()) || (query.without_category && entry.category_id)) {
         return result;
     }

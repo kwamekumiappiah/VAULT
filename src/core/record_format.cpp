@@ -3,6 +3,7 @@
 #include <sodium.h>
 
 #include <array>
+#include <cstring>
 #include <limits>
 
 namespace vault::core::record {
@@ -83,7 +84,10 @@ constexpr std::uint8_t kCreated = 10;
 constexpr std::uint8_t kUpdated = 11;
 constexpr std::uint8_t kLastUsed = 12;
 constexpr std::uint8_t kPosition = 13;   // place in "My order", 0 = top
-constexpr std::array<Spec, 13> kSpecs = {{
+// M16: whether the credential has a password (in the `secrets` table). Kept in the details so the
+// list, search and filters can show "no password" without decrypting any password.
+constexpr std::uint8_t kHasPassword = 14;
+constexpr std::array<Spec, 14> kSpecs = {{
     any_int(kId),
     text(kTitle, kMaxTitleBytes),
     text(kSubtitle, kMaxSubtitleBytes),
@@ -97,6 +101,7 @@ constexpr std::array<Spec, 13> kSpecs = {{
     any_int(kUpdated),
     any_int(kLastUsed),
     position_int(kPosition),
+    boolean(kHasPassword),
 }};
 }  // namespace credential
 
@@ -686,6 +691,7 @@ std::optional<Bytes> encode_credential(const Entry& entry, std::int64_t position
     w.integer(c::kUpdated, entry.updated_at);
     w.integer(c::kLastUsed, entry.last_used_at);
     w.integer(c::kPosition, position);
+    w.flag(c::kHasPassword, entry.has_password);
     return finish(std::move(body), w);
 }
 
@@ -824,6 +830,7 @@ std::optional<CredentialRecord> decode_credential(const Bytes& body) {
     e.updated_at = f.integer(c::kUpdated);
     e.last_used_at = f.integer(c::kLastUsed);
     record.position = f.integer(c::kPosition);
+    e.has_password = f.flag(c::kHasPassword);
     return record;
 }
 
@@ -837,6 +844,22 @@ bool decode_password(const SecretBytes& body, std::string& out) {
     // reserve() first, so assign() fills the string in place and never leaves a copy behind.
     out.reserve(view.size);
     out.assign(reinterpret_cast<const char*>(view.data), view.size);
+    return true;
+}
+
+bool decode_password(const SecretBytes& body, SecretBytes& out) {
+    out.clear();
+    Fields f;
+    if (!parse_fields(body.data(), body.size(), Kind::Password, table_of(password::kSpecs), f)) {
+        return false;
+    }
+    const FieldView& view = f.views[password::kPassword];
+    // Sized once and filled in place: the bytes only ever sit in memory that wipes itself.
+    SecretBytes value(view.size);
+    if (view.size > 0) {
+        std::memcpy(value.data(), view.data, view.size);
+    }
+    out = std::move(value);
     return true;
 }
 

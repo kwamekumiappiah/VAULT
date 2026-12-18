@@ -15,7 +15,7 @@ Entry make(std::int64_t id, std::string title, std::int64_t created, std::int64_
     e.id = id;
     e.title = std::move(title);
     e.username = "demo_user";
-    e.password = "synthetic-Secret-" + std::to_string(id);
+    e.has_password = true;
     e.url = "https://example.com";
     e.created_at = created;
     e.updated_at = updated;
@@ -113,7 +113,7 @@ int main() {
     CHECK(!move_entry(mine, 99, 1, false));       // unknown entry
     CHECK(!move_entry(mine, 1, 99, true));        // unknown neighbour
     CHECK(ids(mine, arrange(mine, all, ListTab::All, SortOrder::Custom)) == (Ids{4, 1, 2, 3}));  // unchanged
-    CHECK(mine.size() == 4 && mine[1].password == "synthetic-Secret-1");  // nothing lost or mixed up
+    CHECK(mine.size() == 4 && mine[1].id == 1);  // nothing lost or mixed up
     // Moving within a filtered view: the entry lands next to its visible neighbour.
     mine[0].favorite = true;  // 4
     mine[3].favorite = true;  // 3

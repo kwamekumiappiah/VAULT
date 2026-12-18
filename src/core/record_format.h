@@ -107,6 +107,8 @@ enum class Kind : std::uint8_t {
 
 // A credential's details and its place in "My order" (0 = top). `entry.password` is never part of
 // this record: it has its own body (encode_password) and is left empty by decode_credential.
+// `entry.has_password` is (M16): it says whether that password body exists, so nothing has to
+// decrypt a password just to know.
 struct CredentialRecord {
     Entry entry;
     std::int64_t position = 0;
@@ -140,6 +142,9 @@ struct CategoryRecord {
 // is left empty. A string rather than SecretBytes because that is what Entry::password is;
 // the caller wipes it (wipe_secret) when done.
 [[nodiscard]] bool decode_password(const SecretBytes& body, std::string& password);
+// The same into a SecretBytes (M16, VaultSession::password_of): the password's UTF-8 bytes, never
+// passing through a std::string. `password` is wiped first and left empty on failure.
+[[nodiscard]] bool decode_password(const SecretBytes& body, SecretBytes& password);
 [[nodiscard]] std::optional<CategoryRecord> decode_category(const Bytes& body);
 // Returns sanitized() settings, so values read from disk are always in range.
 [[nodiscard]] std::optional<Settings> decode_settings(const Bytes& body);

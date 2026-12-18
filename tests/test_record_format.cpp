@@ -1,5 +1,6 @@
 // Record format (M14): round trips of every kind, padding, and hostile input.
 // All data is synthetic.
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <random>
@@ -88,7 +89,7 @@ Entry sample_entry() {
     e.title = "Synthflix";
     e.subtitle = "Streaming service";
     e.username = "demo_user";
-    e.password = "Velvet-Orbit-Lantern-Quill-47";  // must NOT end up in the details body
+    e.has_password = true;                           // but the fact that it has one does
     e.url = "https://synthflix.example";
     e.notes = "Line one\nLine two\twith a tab";
     e.category_id = 3;
@@ -104,7 +105,7 @@ bool same_details(const Entry& a, const Entry& b) {
     return a.id == b.id && a.title == b.title && a.subtitle == b.subtitle && a.username == b.username &&
            a.url == b.url && a.notes == b.notes && a.category_id == b.category_id && a.favorite == b.favorite &&
            a.tags == b.tags && a.created_at == b.created_at && a.updated_at == b.updated_at &&
-           a.last_used_at == b.last_used_at;
+           a.last_used_at == b.last_used_at && a.has_password == b.has_password;
 }
 
 bool same_settings(const Settings& a, const Settings& b) {
@@ -221,7 +222,25 @@ int main() {
         CHECK(back.has_value());
         CHECK(same_details(back->entry, e));
         CHECK(back->position == 5);
-        CHECK(back->entry.password.empty());  // the password is never part of the details
+        CHECK(back->entry.has_password);       // only whether there is one (M16)
+
+        // has_password false survives too, and is the only difference in the bytes.
+        Entry bare = e;
+        bare.has_password = false;
+        const auto bare_back = decode_credential(encode_credential(bare, 5).value_or(Bytes{}));
+        CHECK(bare_back.has_value() && !bare_back->entry.has_password && same_details(bare_back->entry, bare));
+        CHECK(encode_credential(bare, 5) != body);
+
+        // has_password is required: a details body without it (tag 14, the last field) is refused.
+        {
+            Bytes content = content_of(*body);
+            CHECK(content.size() >= 6 && content[content.size() - 6] == 14);
+            content.resize(content.size() - 6);  // drop tag 14: 1 tag byte + 4 length bytes + 1 value
+            CHECK(!decode_credential(padded(content)));
+            Bytes two = content_of(*body);
+            two.back() = 2;  // a bool must be 0 or 1
+            CHECK(!decode_credential(padded(two)));
+        }
 
         // The password's bytes appear nowhere in the details body.
         const std::string body_text(body->begin(), body->end());
@@ -343,6 +362,18 @@ int main() {
         out = "stale";
         CHECK(!decode_password(wrong, out));
         CHECK(out.empty());  // on failure the output is emptied, not left with old contents
+
+        // The SecretBytes form (M16): the same bytes, never through a std::string.
+        SecretBytes secret_out(3);
+        CHECK(decode_password(*body, secret_out));
+        const std::string expected = "Velvet-Orbit-Lantern-Quill-47";
+        CHECK(secret_out.size() == expected.size() &&
+              std::equal(expected.begin(), expected.end(), secret_out.data()));
+        CHECK(decode_password(encode_password(uni).value(), secret_out) && secret_out.size() == uni.size());
+        CHECK(decode_password(*empty, secret_out) && secret_out.empty());
+        secret_out = SecretBytes(4);
+        CHECK(!decode_password(wrong, secret_out));
+        CHECK(secret_out.empty());
     }
 
     // --- Categories ---

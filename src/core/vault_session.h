@@ -1,0 +1,262 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/crypto.h"
+#include "core/entry.h"
+#include "core/password_generator.h"
+#include "core/secret_bytes.h"
+#include "core/settings.h"
+#include "core/storage.h"
+
+// An open, unlocked vault (M16): the one object the app talks to for everything that is stored.
+//
+// It ties the lower layers together:
+//   storage.h      the SQLite file (records, secrets, header)
+//   crypto.h       Argon2id + XChaCha20-Poly1305 (the vault key, encrypting each body)
+//   vault_file.h   encrypted bodies in and out of the tables
+//   record_format  a credential, category, settings or preset <-> the bytes of a body
+//
+// What it holds while unlocked:
+//   - the open database, with an exclusive lock on the file (see "One owner at a time");
+//   - the vault key, in protected memory (crypto::SecureKey);
+//   - everything decoded from the file except passwords: the categories and credentials (in
+//     sidebar order and "My order"), the settings and the saved generator presets;
+//   - for each credential and category, the random 16-byte record id it has in the file and its
+//     stored position. The app only ever sees its own small numbers (Entry::id, Category::id);
+//     the session translates.
+//
+// Passwords are NOT held. A loaded Entry has `password` empty and `has_password` telling whether
+// one is stored. password_of() decrypts a single password into a SecretBytes, on request.
+//
+// Saving: every save_* / delete_* call is one transaction, written to disk before it returns
+// (SQLite's synchronous=FULL). It either happens completely or not at all: on any error, the
+// file and what data() shows are both left exactly as they were.
+//
+// One owner at a time: unlock() and create() take an exclusive lock on the file
+// (storage::Database::lock_exclusively), held until lock(). A second session, in this VAULT or
+// another one, is refused with ErrorCode::InUse. The lock is the operating system's, so it goes
+// away by itself if VAULT crashes; there is no lock file that could be left behind.
+//
+// Errors never contain data: the messages are fixed texts (see session::Status).
+//
+// Use from one thread at a time (the UI thread).
+namespace vault::core {
+
+namespace session {
+
+enum class ErrorCode {
+    None,
+    FileMissing,             // unlock(): there is no vault file at that path
+    AlreadyExists,           // create(): something is already at that path
+    WrongPasswordOrDamaged,  // the master password is wrong, or the file's key data is damaged.
+                             // One code on purpose: VAULT can't tell them apart (and shouldn't say).
+    Damaged,                 // the file isn't a VAULT file, or something in it is damaged
+    NewerVersion,            // the file was made by a newer version of VAULT
+    InUse,                   // another VAULT (or another session) has the file open
+    NotUnlocked,             // the session is locked: unlock() or create() first
+    AlreadyUnlocked,         // create()/unlock() on a session that is already open: lock() first
+    NotFound,                // no credential or category with that id
+    NoPassword,              // password_of(): that credential has no password
+    Invalid,                 // a bad argument: a value too long or not UTF-8, an empty master
+                             // password, an id <= 0, a list that isn't the current one reordered
+    OutOfMemory,             // not enough memory (e.g. for Argon2id)
+    StorageFailed,           // the disk or the database failed (disk full, no permission, I/O)
+    Failed,                  // anything else (a bug, libsodium not initialized, ...)
+};
+
+// The outcome of a session operation, in the style of storage::Status and crypto::Status.
+// The message is for logs and developers: a fixed text, never a password, a key or any data.
+class [[nodiscard]] Status {
+public:
+    Status() = default;  // ok
+    Status(ErrorCode code, std::string message) : code_(code), message_(std::move(message)) {}
+
+    [[nodiscard]] bool ok() const { return code_ == ErrorCode::None; }
+    [[nodiscard]] ErrorCode code() const { return code_; }
+    [[nodiscard]] const std::string& message() const { return message_; }
+
+private:
+    ErrorCode code_ = ErrorCode::None;
+    std::string message_;
+};
+
+}  // namespace session
+
+// What delete_category() does with the credentials in that category.
+enum class CategoryCredentials {
+    KeepUncategorized,  // they stay, without a category (core::delete_category)
+    Delete,             // they are deleted too, with their passwords (core::delete_category_and_entries)
+};
+
+class VaultSession {
+public:
+    // "At the end of the list", for the `new_position` arguments below.
+    static constexpr std::size_t kAtEnd = std::numeric_limits<std::size_t>::max();
+
+    VaultSession() = default;
+    ~VaultSession();  // lock()
+    // One session owns one open file and one key: no copies. Not movable either, so the address
+    // the UI holds stays valid; keep it as a member (or in a std::unique_ptr).
+    VaultSession(const VaultSession&) = delete;
+    VaultSession& operator=(const VaultSession&) = delete;
+    VaultSession(VaultSession&&) = delete;
+    VaultSession& operator=(VaultSession&&) = delete;
+
+    // True if something (a vault, or anything else) is at `path`: the UI's choice between the
+    // first-run setup screen and the unlock screen.
+    [[nodiscard]] static bool exists(const std::filesystem::path& path);
+
+    // --- Opening and closing ---
+
+    // Makes a new vault at `path` and leaves the session unlocked on it. Refused (AlreadyExists)
+    // if anything is already there. Missing parent folders are created. The file gets: the key
+    // header (a fresh vault key wrapped with Argon2id(`master_password`) at `cost`), the
+    // settings record and one record per category (in the given order). On any failure nothing
+    // is left behind. Category ids must be > 0 and unique (Invalid otherwise).
+    // `master_password` is read in place; the caller wipes its own copy right after.
+    [[nodiscard]] session::Status create(const std::filesystem::path& path, std::string_view master_password,
+                                         const crypto::KdfCost& cost, const Settings& initial_settings,
+                                         const std::vector<Category>& initial_categories);
+
+    // Opens the vault at `path` with `master_password` and loads it: categories, credential
+    // details (never passwords), settings (defaults if none are stored), presets. Errors:
+    // FileMissing, InUse, WrongPasswordOrDamaged, Damaged (a record that doesn't decrypt or
+    // decode, two records claiming one id, ...), NewerVersion, StorageFailed, OutOfMemory.
+    // On failure the session stays locked and holds nothing.
+    [[nodiscard]] session::Status unlock(const std::filesystem::path& path, std::string_view master_password);
+
+    // Wipes the vault key, overwrites and drops every decoded string held (titles, usernames,
+    // websites, notes, tags, names), closes the file (releasing the exclusive lock). Safe to
+    // call any number of times.
+    //
+    // Limits (C++ can't promise more): copies the caller made (e.g. Qt strings in the UI) are
+    // the caller's to drop; a std::string that grew or shrank earlier may have left old bytes in
+    // memory it already gave back. The database's own cache only ever saw ciphertext.
+    void lock();
+
+    [[nodiscard]] bool is_unlocked() const { return db_.is_open() && !key_.empty(); }
+    // For checks and tests: whether the vault key is still in memory.
+    [[nodiscard]] bool holds_key() const { return !key_.empty(); }
+    [[nodiscard]] const std::filesystem::path& path() const { return path_; }
+
+    // --- What is stored (empty while locked) ---
+
+    // Categories in sidebar order; entries in "My order". Every entry has `password` empty.
+    [[nodiscard]] const VaultData& data() const { return data_; }
+    [[nodiscard]] const Settings& settings() const { return settings_; }
+    // Saved generator rules, sorted by name (bytewise): presets have no stored order.
+    [[nodiscard]] const std::vector<GeneratorPreset>& presets() const { return presets_; }
+
+    [[nodiscard]] const Entry* find_credential(std::int64_t id) const;
+    [[nodiscard]] const Category* find_category(std::int64_t id) const;
+    // The next unused id (largest + 1, at least 1), for a new credential or category.
+    [[nodiscard]] std::int64_t next_credential_id() const;
+    [[nodiscard]] std::int64_t next_category_id() const;
+
+    // --- Credentials ---
+
+    // Adds or updates the credential `details.id` (must be > 0). An existing one keeps its place
+    // in "My order"; a new one goes in at `new_position` (0 = top, as core::add_entry does; past
+    // the end = last).
+    //
+    // The password:
+    //   std::nullopt     keep whatever is stored (a new credential then has none);
+    //   an empty view    delete the stored password: has_password becomes false;
+    //   anything else    store (or replace) it: has_password becomes true.
+    // `details.password` and `details.has_password` are ignored: the session decides
+    // has_password from what it actually stores. The new password is read in place and encoded
+    // straight into self-wiping memory; the caller wipes its own copy.
+    // Invalid if a value is over the record format's caps or isn't valid UTF-8.
+    [[nodiscard]] session::Status save_credential(const Entry& details,
+                                                  std::optional<std::string_view> new_password,
+                                                  std::size_t new_position = 0);
+    // Deletes the credential and its password. NotFound if there is no such credential.
+    [[nodiscard]] session::Status delete_credential(std::int64_t id);
+    // Saves a new "My order": `ids` must be exactly the current credential ids, rearranged
+    // (Invalid otherwise). Only credentials whose position changed are rewritten.
+    [[nodiscard]] session::Status save_credential_order(const std::vector<std::int64_t>& ids);
+
+    // Decrypts the password of credential `id` into `out` (its old contents wiped first; empty on
+    // failure): the password's UTF-8 bytes, in memory that wipes itself. Keep `out` only as long
+    // as needed (e.g. while copying to the clipboard). NotFound for an unknown id, NoPassword if
+    // it has none, Damaged if it doesn't decrypt.
+    [[nodiscard]] session::Status password_of(std::int64_t id, SecretBytes& out);
+
+    // --- Categories ---
+
+    // Adds or updates the category `category.id` (must be > 0). An existing one keeps its place;
+    // a new one goes in at `new_position` (default: last, as core::add_category does).
+    // Name rules (validate_category_name) are the caller's to check; the session only refuses
+    // what the record format can't store (Invalid).
+    [[nodiscard]] session::Status save_category(const Category& category, std::size_t new_position = kAtEnd);
+    // Deletes the category and, in the same transaction, either makes its credentials
+    // uncategorized (rewriting them; their "updated" date stays, as in core::delete_category) or
+    // deletes them with their passwords. If it was the default category for new credentials,
+    // that setting is cleared too. NotFound if there is no such category.
+    [[nodiscard]] session::Status delete_category(std::int64_t id, CategoryCredentials credentials);
+    // Saves a new sidebar order: `ids` must be exactly the current category ids, rearranged.
+    [[nodiscard]] session::Status save_category_order(const std::vector<std::int64_t>& ids);
+
+    // --- Settings and presets ---
+
+    // Stores sanitized(settings) (that is also what settings() then returns).
+    [[nodiscard]] session::Status save_settings(const Settings& settings);
+    // Replaces the whole set of saved generator rules with `presets`.
+    [[nodiscard]] session::Status save_presets(const std::vector<GeneratorPreset>& presets);
+
+    // --- Master password ---
+
+    // Checks `current` by unwrapping the vault key with it (WrongPasswordOrDamaged if wrong), then
+    // wraps the same key with Argon2id(`next`) under a fresh salt at `cost` and writes the new
+    // header in one transaction. The data itself isn't re-encrypted (it uses the vault key, which
+    // doesn't change). The strength rules for `next` (master_password.h) are the caller's.
+    // Both passwords are read in place; the caller wipes its copies.
+    [[nodiscard]] session::Status change_master_password(std::string_view current, std::string_view next,
+                                                         const crypto::KdfCost& cost);
+
+private:
+    // Where an item lives in the file: its random record id and its stored position.
+    struct Slot {
+        storage::RecordId record{};
+        std::int64_t position = 0;
+    };
+
+    [[nodiscard]] session::Status require_unlocked() const;
+    // A record id not used by any record this session knows of.
+    [[nodiscard]] storage::RecordId fresh_record_id() const;
+    // Encrypts and stores one credential / category body (in an open transaction). The padded
+    // plaintext body is wiped afterwards.
+    [[nodiscard]] session::Status put_credential(const storage::RecordId& record, const Entry& entry,
+                                                 std::int64_t position);
+    [[nodiscard]] session::Status put_category(const storage::RecordId& record, const Category& category,
+                                               std::int64_t position);
+    [[nodiscard]] session::Status put_settings(const storage::RecordId& record, const Settings& settings);
+    // Decodes every record into the members (unlock).
+    [[nodiscard]] session::Status load(std::vector<storage::StoredRecord>& records);
+    // Drops everything decoded, wiping the strings first.
+    void clear_contents();
+
+    storage::Database db_;
+    crypto::SecureKey key_;
+    std::filesystem::path path_;
+
+    VaultData data_;
+    Settings settings_;
+    std::vector<GeneratorPreset> presets_;
+
+    std::map<std::int64_t, Slot> credential_slots_;  // by Entry::id
+    std::map<std::int64_t, Slot> category_slots_;    // by Category::id
+    std::optional<storage::RecordId> settings_record_;
+    std::vector<storage::RecordId> preset_records_;
+};
+
+}  // namespace vault::core

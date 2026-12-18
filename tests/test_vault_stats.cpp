@@ -58,8 +58,8 @@ int main() {
         entries[2].last_used_at = 900;  entries[2].updated_at = 40;  // same "updated" as #2: vault order
         entries[3].last_used_at = 700;  entries[3].updated_at = 30;
         entries[4].last_used_at = 100;  entries[4].updated_at = 20;
-        entries[0].password = "synthetic";  entries[0].url = "https://a.example.com";
-        entries[2].password = "synthetic";
+        entries[0].has_password = true;  entries[0].url = "https://a.example.com";
+        entries[2].has_password = true;   // M16: has_password counts, the password field isn't used
         entries[0].tags = {"Work", "Streaming"};
         entries[2].tags = {"Streaming"};
         entries[3].tags = {"Streaming", "Games"};

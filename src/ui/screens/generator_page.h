@@ -68,6 +68,7 @@ public:
 
     // The saved presets as plain rules, for the editor's 🎲 popover (never a password).
     std::vector<SavedRules> savedRules() const;
+    void setSavedRules(const std::vector<SavedRules>& rules);  // the presets of the vault just unlocked
 
     // A password the editor's 🎲 made and used: it joins Recent Generations, saying
     // "In “X”, not saved yet" until it is saved or dropped.
@@ -84,6 +85,7 @@ signals:
     void updateRequested(const QString& password);  // "Update an existing item..."
     void pickUsed(const QString& password);  // "Use Password" while picking for a credential
     void pickCancelled();                    // "Back" while picking (nothing changes)
+    void savedRulesChanged();                // a preset was saved, renamed or deleted (to store it)
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

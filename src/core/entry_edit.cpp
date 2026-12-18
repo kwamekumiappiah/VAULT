@@ -28,7 +28,7 @@ void apply(Entry& entry, const EntryDraft& draft) {
     entry.title = trim(draft.title);
     entry.subtitle = trim(draft.subtitle);
     entry.username = draft.username;  // kept exactly: spaces can matter in a username
-    entry.password = draft.password;  // and in a password
+    entry.has_password = !draft.password.empty();  // the password itself is stored apart (VaultSession)
     entry.url = normalize_website(draft.url);
     entry.notes = draft.notes;
     entry.category_id = draft.category_id;
@@ -47,8 +47,9 @@ std::int64_t next_id(const std::vector<Entry>& entries) {
 }  // namespace
 
 EntryDraft draft_from(const Entry& entry) {
-    return EntryDraft{entry.title, entry.subtitle,    entry.username, entry.password, entry.url,
-                      entry.notes, entry.category_id, entry.tags,     entry.favorite};
+    // The password isn't in the entry: the caller fills it in (VaultSession::password_of) if needed.
+    return EntryDraft{entry.title, entry.subtitle,    entry.username, std::string(), entry.url,
+                      entry.notes, entry.category_id, entry.tags,     entry.favorite, false};
 }
 
 std::string normalize_website(const std::string& url) {
@@ -148,8 +149,12 @@ bool update_entry(std::vector<Entry>& entries, std::int64_t id, const EntryDraft
     }
     Entry changed = *it;
     apply(changed, draft);
+    if (!draft.password_edited) {
+        changed.has_password = it->has_password;  // the password wasn't touched: it is still there (or not)
+    }
     const bool same = changed.title == it->title && changed.subtitle == it->subtitle
-                      && changed.username == it->username && changed.password == it->password
+                      && changed.username == it->username && !draft.password_edited
+                      && changed.has_password == it->has_password
                       && changed.url == it->url && changed.notes == it->notes
                       && changed.category_id == it->category_id && changed.tags == it->tags;
     if (!same) {

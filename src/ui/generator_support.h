@@ -44,6 +44,9 @@ struct SavedRules {
     int wordList = 0;  // 0: EFF Large, 1: EFF Short
 };
 core::GeneratedPassword generateWith(const SavedRules& rules);
+// The same rules as stored in the vault file (core::GeneratorPreset) and back.
+core::GeneratorPreset toPreset(const SavedRules& rules);
+SavedRules fromPreset(const core::GeneratorPreset& preset);
 
 // A number you can type or change with − / + next to it: digits only, within a range. A number
 // over the top is shown as the top at once; one under the bottom (or an empty box) goes back to

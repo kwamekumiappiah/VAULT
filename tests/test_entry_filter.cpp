@@ -14,7 +14,7 @@ Entry make_entry() {  // synthetic test data only
     e.id = 1;
     e.title = "Example Mail";
     e.username = "demo_user";
-    e.password = "synthetic-Secret-42";
+    e.has_password = true;
     e.url = "https://mail.example.com";
     e.notes = "remember this";
     e.category_id = 2;
@@ -86,7 +86,7 @@ int main() {
     missing.without_password = true;
     CHECK(!matches(make_entry(), missing));
     Entry noPassword = make_entry();
-    noPassword.password.clear();
+    noPassword.has_password = false;
     CHECK(matches(noPassword, missing));
     missing.without_password = false;
     missing.without_website = true;
@@ -96,7 +96,7 @@ int main() {
     CHECK(matches(noWebsite, missing));
     missing.without_password = true;  // both: only an entry missing both
     CHECK(!matches(noWebsite, missing));
-    noWebsite.password.clear();
+    noWebsite.has_password = false;
     CHECK(matches(noWebsite, missing));
 
     return vault::test::result();

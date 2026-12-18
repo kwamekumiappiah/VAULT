@@ -19,6 +19,7 @@
 #include "core/password_generator.h"
 #include "core/strength.h"
 #include "ui/caps_lock.h"
+#include "ui/master_input.h"
 #include "ui/generator_support.h"
 #include "ui/glass.h"
 #include "ui/icons.h"
@@ -125,8 +126,10 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     createButton_->setCursor(Qt::PointingHandCursor);
     createButton_->setEnabled(false);
 
-    auto* notice = text("Temporary: nothing is saved yet. Real vault creation arrives in M16.", "hint", card);
-    notice->setAlignment(Qt::AlignCenter);
+    problem_ = text(QString(), "setupNote", card);
+    problem_->setProperty("warning", true);
+    problem_->setAlignment(Qt::AlignCenter);
+    problem_->hide();
 
     auto* column = new QVBoxLayout(card);
     column->setContentsMargins(36, 32, 36, 28);
@@ -148,9 +151,8 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     column->addSpacing(4);
     column->addWidget(warning);
     column->addSpacing(8);
+    column->addWidget(problem_);
     column->addWidget(createButton_);
-    column->addSpacing(4);
-    column->addWidget(notice);
 
     // Centred; on a short window the card scrolls instead of being cut off.
     auto* holder = new QWidget;
@@ -253,15 +255,19 @@ void SetupScreen::setVisible(QLineEdit* box, QAction* eye, bool visible) {
     eye->setToolTip(visible ? "Hide password" : "Show password");
 }
 
-// TEMPORARY: setup UI only, nothing is stored. Real vault creation in M16.
-// The password is scored through a temporary copy that is wiped at once; only its length,
-// strength and whether the boxes match are kept, never any part of it.
+// The password is scored through a temporary copy (normalized exactly as it will be used) that
+// is wiped at once; only its length, strength and whether the boxes match are kept.
 void SetupScreen::update() {
-    std::string typed = password_->text().toStdString();
+    if (busy_) {
+        return;
+    }
+    std::string typed = masterPasswordBytes(password_);
     const std::size_t length = core::password_basics(typed).length;
     const core::StrengthReport report = passwordScorer().score(typed);
+    std::string again = masterPasswordBytes(confirm_);
+    const bool same = !again.empty() && again == typed;
+    core::wipe_secret(again);
     core::wipe_secret(typed);
-    const bool same = !confirm_->text().isEmpty() && password_->text() == confirm_->text();
     const core::MasterCheck check = core::check_master_password(length, report.strength, same);
 
     const QColor colour = strengthColor(report.strength);
@@ -331,17 +337,43 @@ bool SetupScreen::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-// TEMPORARY: setup UI only, nothing is stored. Real vault creation in M16.
-// Both boxes are cleared at once; nothing typed is copied anywhere that outlives this call.
 void SetupScreen::create() {
-    if (!createButton_->isEnabled()) {
+    if (!createButton_->isEnabled() || busy_) {
         return;
     }
-    reset();
-    emit createRequested();
+    problem_->hide();
+    emit createRequested();  // AppWindow takes the password (takePassword), which empties the boxes
+}
+
+std::string SetupScreen::takePassword() {
+    std::string password = takeMasterPassword(password_);
+    confirm_->clear();
+    return password;
+}
+
+void SetupScreen::setBusy(bool busy) {
+    busy_ = busy;
+    password_->setEnabled(!busy);
+    confirm_->setEnabled(!busy);
+    understood_->setEnabled(!busy);
+    if (busy) {
+        createButton_->setText("Creating your vault…");
+        createButton_->setEnabled(false);
+    } else {
+        createButton_->setText("Create vault");
+        update();  // enables Create again when everything is met
+    }
+}
+
+void SetupScreen::showProblem(const QString& text) {
+    setBusy(false);
+    problem_->setText(text);
+    problem_->show();
+    fitCard();
 }
 
 void SetupScreen::reset() {
+    problem_->hide();
     password_->clear();
     confirm_->clear();
     setVisible(password_, passwordEye_, false);

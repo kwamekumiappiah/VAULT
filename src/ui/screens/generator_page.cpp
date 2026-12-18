@@ -1097,6 +1097,32 @@ std::vector<SavedRules> GeneratorPage::savedRules() const {
     return rules;
 }
 
+void GeneratorPage::setSavedRules(const std::vector<SavedRules>& rules) {
+    static const std::vector<std::string> standardSeparators = {"-", ".", "_", " ", ""};
+    saved_.clear();
+    for (const SavedRules& rule : rules) {
+        if (static_cast<int>(saved_.size()) >= kMaxSavedPresets) {
+            break;
+        }
+        SavedPreset preset;
+        preset.name = rule.name.left(kMaxPresetName);
+        preset.mode = rule.kind == SavedRules::Kind::Words ? Mode::Passphrase
+                      : rule.kind == SavedRules::Kind::Pin ? Mode::Pin
+                                                           : Mode::Password;
+        preset.options = rule.options;
+        preset.passphrase = rule.passphrase;
+        preset.pin = rule.pin;
+        preset.wordList = rule.wordList;
+        preset.customSeparator = !rule.passphrase.random_separator
+                                 && std::find(standardSeparators.begin(), standardSeparators.end(),
+                                              rule.passphrase.separator) == standardSeparators.end();
+        saved_.push_back(std::move(preset));
+    }
+    savedActive_ = -1;
+    cancelNaming();
+    rebuildSaved();
+}
+
 void GeneratorPage::showModePage() {
     modeOptions_->setCurrentIndex(static_cast<int>(mode_));  // the stack then measures only this page
 }
@@ -1332,6 +1358,7 @@ void GeneratorPage::finishNaming() {
     }
     cancelNaming();
     rebuildSaved(appeared);
+    emit savedRulesChanged();
 }
 
 void GeneratorPage::applySaved(int index) {
@@ -1362,6 +1389,7 @@ void GeneratorPage::deleteSaved(int index) {
         }
         cancelNaming();
         rebuildSaved();
+        emit savedRulesChanged();
     };
     if (chip == nullptr || !motion::enabled()) {
         remove();
