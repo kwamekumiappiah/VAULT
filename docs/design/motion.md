@@ -58,6 +58,8 @@ opened); they never decorate or slow a task down.
 | Settings: sections | The chosen section's content cross-fades in | `kFast` |
 | Settings: toggle switch | The knob slides across and the track blends to blue | `kFast` |
 | Status card: auto-lock | The bar drains with the time left; amber in the warning seconds | (follows the clock) |
+| Setup: requirements | Each grey circle fades into a green tick (and back) | `kFast` cross-fade |
+| Setup: notes | "Matches" / "Doesn't match yet" and the strength advice fade from one sentence to the next | `kFast` cross-fade |
 | Generator: preset tile | The chosen tile lights up cyan, then settles back to its cyan border | `kEmphasis` (fade out) |
 | Generator: Recent Generations row | Showing or hiding a row's password grows or shrinks the row to fit the whole password | `kNormal` |
 | Generator: Recent Generations time bar | Each row's thin bar drains over its 5 minutes, amber in the last minute | linear, the time left |

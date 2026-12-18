@@ -1,12 +1,14 @@
 #include "ui/screens/unlock_screen.h"
 
 #include <QColor>
+#include <QEvent>
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include "ui/caps_lock.h"
 #include "ui/glass.h"
 #include "ui/icons.h"
 #include "ui/palette.h"
@@ -41,6 +43,12 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     passwordEdit_->setPlaceholderText("Master password");
     passwordEdit_->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
 
+    capsNote_ = new QLabel("Caps Lock is on.", card);
+    capsNote_->setObjectName("setupNote");
+    capsNote_->setProperty("warning", true);
+    capsNote_->hide();
+    passwordEdit_->installEventFilter(this);
+
     unlockButton_ = new QPushButton("Unlock", card);
     unlockButton_->setObjectName("primaryButton");
     unlockButton_->setEnabled(false);
@@ -60,6 +68,7 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     column->addSpacing(20);
     column->addWidget(prompt);
     column->addWidget(passwordEdit_);
+    column->addWidget(capsNote_);
     column->addWidget(unlockButton_);
     column->addSpacing(6);
     column->addWidget(notice);
@@ -74,6 +83,17 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
             [this](const QString& text) { unlockButton_->setEnabled(!text.isEmpty()); });
     connect(unlockButton_, &QPushButton::clicked, this, &UnlockScreen::onUnlockClicked);
     connect(passwordEdit_, &QLineEdit::returnPressed, this, &UnlockScreen::onUnlockClicked);
+}
+
+bool UnlockScreen::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == passwordEdit_) {
+        const QEvent::Type type = event->type();
+        if (type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::FocusIn ||
+            type == QEvent::FocusOut) {
+            capsNote_->setVisible(passwordEdit_->hasFocus() && capsLockOn());
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void UnlockScreen::reset() {

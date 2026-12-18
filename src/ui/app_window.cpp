@@ -23,6 +23,7 @@
 #include "core/demo_data.h"
 #include "core/entry_list.h"
 #include "ui/native_window.h"
+#include "ui/screens/setup_screen.h"
 #include "ui/screens/unlock_screen.h"
 #include "ui/glass.h"
 #include "ui/layout_metrics.h"
@@ -62,8 +63,10 @@ AppWindow::AppWindow(QWidget* parent)
 
     titleBar_ = new TitleBar(this, root);
     stack_ = new QStackedWidget(root);
+    setupScreen_ = new SetupScreen(stack_);
     unlockScreen_ = new UnlockScreen(stack_);
     vaultScreen_ = new VaultScreen(stack_);
+    stack_->addWidget(setupScreen_);
     stack_->addWidget(unlockScreen_);
     stack_->addWidget(vaultScreen_);
 
@@ -123,6 +126,12 @@ AppWindow::AppWindow(QWidget* parent)
     core::adopt_order(vault_.entries, core::SortOrder::NameAscending);  // "My order" starts A to Z
 
     connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::showVault);
+    // TEMPORARY: there's no vault on disk until M16, so every launch starts with Setup; once
+    // "created", locking shows Unlock for the rest of the run.
+    connect(setupScreen_, &SetupScreen::createRequested, this, [this] {
+        vaultCreated_ = true;
+        showVault();
+    });
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
     connect(vaultScreen_, &VaultScreen::quitRequested, this, [this] {
         lock();   // wipe the clipboard and clear the screens first
@@ -286,8 +295,13 @@ void AppWindow::lock() {
     titleBar_->setSearchEnabled(false);  // hide and clear the vault search
     vaultScreen_->clearSensitiveData();  // clear first, then hide
     sidebarHost_->hide();
-    unlockScreen_->reset();
-    stack_->setCurrentWidget(unlockScreen_);
+    if (vaultCreated_) {
+        unlockScreen_->reset();
+        stack_->setCurrentWidget(unlockScreen_);
+    } else {
+        setupScreen_->reset();  // TEMPORARY: no vault yet in this run, so it's Setup (M16: no vault file)
+        stack_->setCurrentWidget(setupScreen_);
+    }
     placeBanner();  // no banner while locked
 }
 

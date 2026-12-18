@@ -59,6 +59,8 @@ add_library(vault_core STATIC
   src/core/strength.cpp
   src/core/settings.h
   src/core/settings.cpp
+  src/core/master_password.h
+  src/core/master_password.cpp
   src/core/auto_lock.h
   src/core/auto_lock.cpp
   src/core/text_rules.h
@@ -147,6 +149,10 @@ add_executable(vault
   src/ui/services/clipboard_guard.cpp
   src/ui/screens/unlock_screen.h
   src/ui/screens/unlock_screen.cpp
+  src/ui/screens/setup_screen.h
+  src/ui/screens/setup_screen.cpp
+  src/ui/caps_lock.h
+  src/ui/caps_lock.cpp
   src/ui/screens/vault_screen.h
   src/ui/screens/vault_screen.cpp
   src/ui/screens/generator_page.h

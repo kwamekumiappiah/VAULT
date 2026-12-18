@@ -398,6 +398,18 @@ QPushButton#dataRow           { background-color: @glass-inner; border: 1px soli
 QPushButton#dataRow QLabel    { background: transparent; }
 QLabel#dataRowTitle           { color: @text-disabled; font-size: @size-body; font-weight: @weight-body; }
 QFrame#statusCard QLabel#hint[warning="true"] { color: @warning; }
+
+/* First-run setup (M13) */
+QLabel#setupTitle        { color: @text-primary; font-size: @size-section; font-weight: @weight-section; }
+QLabel#setupNote         { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
+QLabel#setupNote[warning="true"] { color: @warning; }
+QLabel#setupNote[met="true"]     { color: @success; }
+QFrame#setupNeeds        { background-color: @glass-inner; border: 1px solid @border-subtle; border-radius: 12px; }
+QLabel#setupNeed         { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#setupNeed[met="true"] { color: @success; }
+QFrame#setupWarning      { background-color: @glass-inner; border: 1px solid @warning; border-radius: 12px; }
+QFrame#setupWarning QLabel { background: transparent; }
+QLabel#setupWarningText  { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
 QFrame#settingsGroup QLabel#keycap { background-color: @bg-elevated; font-family: @font-mono; }
 QFrame#settingsConfirm        { background-color: @glass-inner; border: 1px solid @danger; border-radius: 12px; }
 QFrame#settingsConfirm QLabel { background: transparent; }

@@ -8,6 +8,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QStyleOptionComboBox>
+#include <QStylePainter>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QStackedWidget>
@@ -213,11 +215,65 @@ QWidget* settingRow(const QString& iconName, const QString& title, const QString
     return new SettingRow(iconName, title, hint, control, parent);
 }
 
+// A settings dropdown as wide as its longest choice (between `minWidth` and kMaxComboWidth). A
+// choice too long for that (e.g. a 32-character category) ends in "…" in the closed box, with the
+// full name as a tooltip; the open list is always wide enough to show every choice in full.
+class FittedCombo : public QComboBox {
+public:
+    FittedCombo(QWidget* parent, int minWidth) : QComboBox(parent), minWidth_(minWidth) {}
+
+    QSize sizeHint() const override { return {std::clamp(fullWidth(), minWidth_, kMaxComboWidth), 40}; }
+    QSize minimumSizeHint() const override { return {minWidth_, 40}; }
+
+    void showPopup() override {
+        view()->setMinimumWidth(std::max(width(), fullWidth()));
+        QComboBox::showPopup();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        QStylePainter painter(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        const QRect field = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
+        const int room = field.width() - (option.currentIcon.isNull() ? 0 : option.iconSize.width() + 6);
+        const QString full = option.currentText;
+        option.currentText = fontMetrics().elidedText(full, Qt::ElideRight, room);
+        // The full name as a tooltip while it's cut short; a tooltip set elsewhere is left alone.
+        const QString tip = option.currentText == full ? QString() : full;
+        if (toolTip() == shownTip_ && tip != shownTip_) {
+            setToolTip(tip);
+            shownTip_ = tip;
+        }
+        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+    }
+
+private:
+    static constexpr int kMaxComboWidth = 260;
+
+    // The width that shows the longest choice in full: text, icon, the 12 px padding on each side,
+    // the 30 px arrow area, and a little air.
+    int fullWidth() const {
+        int longest = 0;
+        for (int i = 0; i < count(); ++i) {
+            int width = fontMetrics().horizontalAdvance(itemText(i));
+            if (!itemIcon(i).isNull()) {
+                width += iconSize().width() + 6;
+            }
+            longest = std::max(longest, width);
+        }
+        return longest + 2 * 12 + 30 + 8;
+    }
+
+    int minWidth_;
+    QString shownTip_;  // the name tooltip this box set itself
+};
+
 QComboBox* combo(QWidget* parent, int minWidth = 170) {
-    auto* box = new QComboBox(parent);
+    auto* box = new FittedCombo(parent, minWidth);
     box->setObjectName("editorCombo");
-    box->setMinimumWidth(minWidth);
-    box->setMaximumWidth(220);
+    box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     box->setFixedHeight(40);
     box->setCursor(Qt::PointingHandCursor);
     box->view()->setCursor(Qt::PointingHandCursor);
@@ -388,8 +444,6 @@ QWidget* SettingsPage::buildGeneral() {
     layout->addSpacing(8);
     layout->addWidget(groupTitle("Language", body));
     auto* language = combo(body);
-    language->setMinimumWidth(230);
-    language->setMaximumWidth(240);
     language->addItem(icon("globe", QColor(palette::kTextSecondary), 16), "English (United States)");
     language->setEnabled(false);
     language->setToolTip("VAULT is in English only for now");

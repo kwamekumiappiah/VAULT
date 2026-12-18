@@ -19,7 +19,7 @@ int main() {
         CHECK(defaults.lock_warning_seconds == 15);
         CHECK(defaults.clipboard_seconds == 20);
         CHECK(defaults.lock_with_windows);
-        CHECK(!defaults.lock_from_unlock);
+        CHECK(defaults.lock_from_unlock);  // counts from unlocking unless changed
         CHECK(!defaults.default_category.has_value());
         CHECK(defaults.reveal_hide_seconds == 30);
         CHECK(!defaults.lock_on_minimize);

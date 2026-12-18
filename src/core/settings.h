@@ -12,7 +12,7 @@ namespace vault::core {
 struct Settings {
     int auto_lock_minutes = 5;        // 0 = never
     int lock_warning_seconds = 15;    // how long before locking the warning shows (0 = no warning)
-    bool lock_from_unlock = false;    // count from unlocking (a fixed session) instead of from the last use
+    bool lock_from_unlock = true;     // count from unlocking (a fixed session) instead of from the last use
     bool lock_with_windows = true;    // lock when Windows locks, switches user or the PC sleeps
     int clipboard_seconds = 20;       // a copied password is wiped from the clipboard after this
     std::optional<std::int64_t> default_category;  // new credentials start here (empty = Uncategorized)

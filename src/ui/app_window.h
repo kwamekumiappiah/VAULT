@@ -15,6 +15,7 @@ class ClipboardGuard;
 class CommandPalette;
 class TitleBar;
 class Toast;
+class SetupScreen;
 class UnlockScreen;
 class VaultScreen;
 
@@ -51,6 +52,8 @@ private:
     TitleBar* titleBar_ = nullptr;
     QWidget* sidebarHost_ = nullptr;  // the vault's sidebar card; shown only while unlocked
     QStackedWidget* stack_ = nullptr;
+    SetupScreen* setupScreen_ = nullptr;  // TEMPORARY: shown first on every launch until M16
+    bool vaultCreated_ = false;           // TEMPORARY: Setup was completed in this run (M16: a vault file exists)
     UnlockScreen* unlockScreen_ = nullptr;
     VaultScreen* vaultScreen_ = nullptr;
     ClipboardGuard* clipboard_ = nullptr;
