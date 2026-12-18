@@ -68,17 +68,54 @@ every body as hostile.
 - M14 builds all of this but stores the bodies unencrypted (tests and synthetic data only; VAULT
   itself still runs on the in-memory demo data).
 
-### Plans for M15/M16
-- **Two-level key.** Argon2id turns the master password (and the salt) into a key-encryption
-  key; that key unwraps a random 256-bit **vault key**, and the vault key encrypts the data. A
-  wrong password simply fails to unwrap (the authentication tag doesn't match), so **no password
-  hash is stored**. Changing the master password only re-wraps the vault key.
-- **Every ciphertext is bound to its place.** The record id and the blob kind (details or
-  password) are the AEAD's associated data, so a blob copied to another row, or a password blob
-  swapped into a details slot, fails to decrypt instead of being misread.
-- **Keys in protected memory.** The vault key and derived keys live in `sodium_malloc` memory
-  (guard pages, `mlock`: never swapped to disk) and are wiped (`sodium_memzero`) on lock.
-- **Wrong unlock attempts** get a growing delay.
+### Encryption (built in M15, used by the app from M16)
+The code is `src/core/crypto.*` (no SQLite) and `src/core/vault_file.*` (puts its results into
+the tables). libsodium only; nothing home-made.
+
+- **Two-level key.** Argon2id (`crypto_pwhash`, `ALG_ARGON2ID13`) turns the master password and
+  a random 16-byte salt into a 32-byte key-encryption key (KEK). The KEK only wraps (encrypts,
+  XChaCha20-Poly1305) a random 256-bit **vault key**, and the vault key encrypts the data. The
+  KEK is wiped right after wrapping or unwrapping. A wrong password simply fails to unwrap (the
+  authentication tag doesn't match), so **no password hash is stored**. Changing the master
+  password (`rewrap_vault_key`) draws a new salt and re-wraps the same vault key: no data is
+  re-encrypted, only the header changes.
+- **Argon2id cost.** New vaults use libsodium's **MODERATE** preset: 3 passes over 256 MiB,
+  about **0.33 s** per unlock on the development machine (libsodium 1.0.22). INTERACTIVE
+  (64 MiB, ~0.05 s) makes each guess about 6× cheaper for someone who has stolen the file;
+  SENSITIVE (1 GiB, ~2 s) is slow and can fail on a laptop short of free RAM. A vault is unlocked
+  a few times a day, so a third of a second is the best trade. The settings are stored, so a
+  later VAULT can raise them (re-wrap) without breaking old files.
+- **Settings read from a file are checked first** (`validate_kdf_params`), before any work:
+  algorithm must be Argon2id 1.3; 1–10 passes; 8 KiB–1 GiB memory, in whole KiB (Argon2 counts
+  KiB, so 8192 and 8193 bytes would be two header values giving one key). The lower bounds are
+  libsodium's minimums; the upper ones stop a damaged or hostile file from making one unlock
+  attempt take minutes or gigabytes. Tests use the minimum cost so they stay fast.
+- **The master password** is read in place as bytes (UTF-8), never copied by the crypto code;
+  the caller wipes its buffer straight after. An empty one is refused (the setup screen requires
+  12+ characters), and so is one over 4096 bytes.
+- **Wrapped key** (`header.wrapped_key`), exactly 73 bytes:
+  `version (1) | nonce (24) | encrypted vault key (32) | tag (16)`.
+  Its associated data (covered by the tag, not stored) is
+  `"VAULTKEY" | wrap version (1) | algorithm (8) | ops limit (8) | mem limit (8) | salt (16)`,
+  integers little-endian. So any change to the KDF settings or salt in the file makes unlocking
+  fail, even where the derived key would come out the same. A wrong password, a changed byte,
+  and a wrapped key of the wrong size or version all give the same error,
+  `WrongPasswordOrDamaged`: VAULT never tells which.
+- **Every ciphertext is bound to its place.** Each padded body is encrypted on its own with the
+  vault key and a fresh random 24-byte nonce (XChaCha20's long nonce makes random nonces safe; no
+  counter that a restored backup could rewind). Stored blob:
+  `version (1) | nonce (24) | encrypted padded body | tag (16)` (41 bytes over the body).
+  Associated data: `"VAULTREC" | blob version (1) | slot (1) | record id (16)`, where slot 1 is
+  `records.body` (details, categories, settings, presets) and 2 is `secrets.body` (a password).
+  A blob copied to another row, or a password blob swapped into a details slot, fails to decrypt
+  instead of being misread. The two prefixes keep the wrapped key and record blobs apart.
+- **Keys in protected memory** (`SecureKey`). The vault key and the KEK live in `sodium_malloc`
+  memory (guard pages; locked in RAM, never in the page file), set to no-access while idle and
+  read-only only inside a scoped `SecureKey::Access`; `wipe()` and the destructor free it with
+  `sodium_free`, which zeroes it. Not copyable, movable. A decrypted password goes into a
+  self-wiping `SecretBytes`.
+- Still for M16: wiring setup/unlock to this, wiping the in-memory model on lock, and a
+  **growing delay** after wrong unlock attempts.
 
 
 ## What results show
