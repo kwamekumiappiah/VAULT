@@ -67,6 +67,12 @@ add_library(vault_core STATIC
   src/core/text_rules.cpp
   src/core/entry_edit.h
   src/core/entry_edit.cpp
+  src/core/secret_bytes.h
+  src/core/secret_bytes.cpp
+  src/core/record_format.h
+  src/core/record_format.cpp
+  src/core/storage.h
+  src/core/storage.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})

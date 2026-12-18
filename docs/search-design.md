@@ -25,9 +25,61 @@ Filters can be typed with words: `tag:` `cat:` (or `category:`) `site:` `is:fav`
 The rules live in `src/core/search.*` with tests in `tests/test_search.cpp`.
 
 ## Where it runs
-In memory, on the unlocked vault only. Nothing is indexed on disk. After M15, entries are
-decrypted once at unlock (as the rest of the app needs anyway); searching never decrypts
-anything extra and never touches the database. Locking clears everything.
+In memory, on the unlocked vault only. Nothing is indexed on disk. From M16, the searchable
+fields are decrypted once at unlock (the list and details need them anyway); searching never
+decrypts anything extra and never touches the database. Locking clears everything.
+
+## What the database stores (decided before M14, built in M14)
+Nothing a person typed can be read from the vault file without the key. The database only sees
+what it needs to find a row and to start unlocking.
+
+| Stored in plain form | Why it's safe |
+|---|---|
+| Record ids: 16 random bytes each (`randombytes_buf`), never a counter | Say nothing about content, order, age or count; tables are `WITHOUT ROWID`, so there is no hidden counter either |
+| The size of each blob, in 256-byte steps (padding) | Only "about how big", never the exact length of a title or a password |
+| The header: format version, Argon2id settings and salt, the wrapped vault key (M15) | Needed before anything can be decrypted; useless without the master password |
+
+| Encrypted (XChaCha20-Poly1305, from M16) | Decrypted |
+|---|---|
+| A credential's **details**: title, description, website, username, notes, tags, category link, favourite flag, created/updated/last used times, "My order" position | Once at unlock, for the list, details and search |
+| A credential's **password**, in its **own** blob (`secrets` table) | Only when you reveal, copy or edit that one password, then wiped |
+| Categories (name, icon, sidebar position), settings, saved generator presets | At unlock |
+| Each record's **kind** (credential, category, settings, preset) | At unlock; it is inside the body, so the file doesn't even say how many credentials it holds |
+
+The tables (`src/core/storage.*`): `header` (one row), `records (id, body)` and
+`secrets (record_id, body)`, nothing else. Bodies use VAULT's own record format
+(`src/core/record_format.*`): a version byte, the kind, then tagged fields; the parser treats
+every body as hostile.
+
+- **Passwords are never decrypted for the list or for search.** Keeping each password apart from
+  its details is what lets search work on everything else without touching a single password.
+- Timestamps, the favourite flag and the order are encrypted too: plain columns would show when
+  each item was made or used and which ones matter most.
+- **No search index is written to disk.** A plain-text index would give back what encryption
+  hides.
+- **Padding:** every body is padded (`sodium_pad`) to a multiple of 256 bytes before it is
+  stored (and, from M16, encrypted). Every password up to ~240 bytes gives the same 256-byte
+  blob; most items' details fit in one or two blocks.
+- SQLite runs with `secure_delete` (deleted rows are overwritten in the file, not just marked
+  free), `temp_store=MEMORY` (no temporary files), `journal_mode=DELETE` (no WAL file keeping
+  old pages) and `foreign_keys` (deleting an item deletes its password). Every SQL statement is a
+  fixed string; values go in only through `sqlite3_bind_*`. A file that isn't a VAULT file, or is
+  from a newer VAULT, is refused.
+- M14 builds all of this but stores the bodies unencrypted (tests and synthetic data only; VAULT
+  itself still runs on the in-memory demo data).
+
+### Plans for M15/M16
+- **Two-level key.** Argon2id turns the master password (and the salt) into a key-encryption
+  key; that key unwraps a random 256-bit **vault key**, and the vault key encrypts the data. A
+  wrong password simply fails to unwrap (the authentication tag doesn't match), so **no password
+  hash is stored**. Changing the master password only re-wraps the vault key.
+- **Every ciphertext is bound to its place.** The record id and the blob kind (details or
+  password) are the AEAD's associated data, so a blob copied to another row, or a password blob
+  swapped into a details slot, fails to decrypt instead of being misread.
+- **Keys in protected memory.** The vault key and derived keys live in `sodium_malloc` memory
+  (guard pages, `mlock`: never swapped to disk) and are wiped (`sodium_memzero`) on lock.
+- **Wrong unlock attempts** get a growing delay.
+
 
 ## What results show
 - The matched letters of the title and the row's second line are highlighted.

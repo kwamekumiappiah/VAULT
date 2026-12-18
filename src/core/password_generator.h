@@ -94,6 +94,19 @@ struct PinOptions {
     bool no_patterns = false;          // no runs like 123 / 321, no 1111, no repeated blocks (1212, 123123)
 };
 
+// A saved generator preset ("Save Rules" on the Generator page): the rules only, never a password.
+// The plain-C++ twin of the UI's SavedRules (src/ui/generator_support.h), so storage (M14) can
+// save it; it keeps all three option sets, like SavedRules, and `kind` says which one is used.
+struct GeneratorPreset {
+    enum class Kind { Characters, Words, Pin };
+    std::string name;                 // UTF-8, at most kMaxPresetNameLength bytes (settings.h)
+    Kind kind = Kind::Characters;
+    GeneratorOptions options;         // Characters
+    PassphraseOptions passphrase;     // Words
+    PinOptions pin;                   // Pin
+    int word_list = 0;                // 0: EFF Large, 1: EFF Short
+};
+
 enum class GeneratorError {
     None,
     LengthOutOfRange,
