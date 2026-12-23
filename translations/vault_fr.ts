@@ -6980,10 +6980,6 @@ Cliquez sur l'étoile d'un identifiant pour l'ajouter.</translation>
         <translation>Avec quoi VAULT est construit.</translation>
     </message>
     <message>
-        <source>Backups, restore, export and import arrive after your vault is saved to disk (M14 storage).</source>
-        <translation>Les sauvegardes, la restauration, l'export et l'import arrivent une fois votre coffre enregistré sur disque (stockage M14).</translation>
-    </message>
-    <message>
         <source>Default Actions</source>
         <translation>Actions par défaut</translation>
     </message>
@@ -7342,6 +7338,46 @@ Cliquez sur l'étoile d'un identifiant pour l'ajouter.</translation>
     <message>
         <source>Reset every setting to its default?</source>
         <translation>Réinitialiser tous les paramètres à leur valeur par défaut ?</translation>
+    </message>
+    <message>
+        <source>Save an encrypted copy, e.g. on a USB stick. It opens with the master password (or recovery key) the vault has now.</source>
+        <translation>Enregistrez une copie chiffrée, par exemple sur une clé USB. Elle s'ouvre avec le mot de passe principal (ou la clé de récupération) actuel du coffre.</translation>
+    </message>
+    <message>
+        <source>Back up…</source>
+        <translation>Sauvegarder…</translation>
+    </message>
+    <message>
+        <source>Replace this vault with a backup. Your current vault is kept next to it as a safety copy.</source>
+        <translation>Remplace ce coffre par une sauvegarde. Votre coffre actuel est conservé à côté comme copie de sécurité.</translation>
+    </message>
+    <message>
+        <source>Restore…</source>
+        <translation>Restaurer…</translation>
+    </message>
+    <message>
+        <source>Open…</source>
+        <translation>Ouvrir…</translation>
+    </message>
+    <message>
+        <source>Moving to or from another app</source>
+        <translation>Passer à une autre application, ou en venir</translation>
+    </message>
+    <message>
+        <source>A CSV file for another password manager. Its passwords are NOT encrypted.</source>
+        <translation>Un fichier CSV pour un autre gestionnaire de mots de passe. Ses mots de passe ne sont PAS chiffrés.</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Exporter…</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Importer…</translation>
+    </message>
+    <message>
+        <source>VAULT keeps your vault on this PC only and never sends it online, so there is no automatic sync. To use it on another PC, back it up here and restore the backup there.</source>
+        <translation>VAULT garde votre coffre sur ce PC uniquement et ne l'envoie jamais en ligne : il n'y a donc pas de synchronisation automatique. Pour l'utiliser sur un autre PC, sauvegardez-le ici et restaurez la sauvegarde là-bas.</translation>
     </message>
     <message>
         <source>Theme</source>

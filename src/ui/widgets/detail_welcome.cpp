@@ -406,9 +406,12 @@ QWidget* DetailWelcome::makeAttention() {
         rowLayout->addWidget(iconLabel);
         rowLayout->addWidget(text, 1);
         if (line.count == 0) {
-            iconLabel->setPixmap(iconPixmap("circle-check", QColor(palette::kSuccess), 16));
+            // All good: a blue check and the normal text colour. Not disabled (Qt would grey it
+            // out), just not clickable, as there is nothing to show.
+            iconLabel->setPixmap(iconPixmap("circle-check", QColor(palette::kColorPrimary), 16));
             text->setText(line.fine);
-            row->setEnabled(false);  // nothing to show
+            row->setAttribute(Qt::WA_TransparentForMouseEvents);
+            row->setFocusPolicy(Qt::NoFocus);
             row->setProperty("fine", true);
         } else {
             iconLabel->setPixmap(iconPixmap(line.iconName, QColor(palette::kWarning), 16));

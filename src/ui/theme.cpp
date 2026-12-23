@@ -360,7 +360,7 @@ QPushButton#welcomeRow:focus, QPushButton#attentionRow:focus { outline: none; }
 QLabel#welcomeRowTitle       { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QLabel#welcomeRowDetail      { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#attentionText         { color: @text-primary; font-size: @size-secondary; font-weight: @weight-body; }
-QPushButton#attentionRow[fine="true"] QLabel#attentionText { color: @text-muted; }
+QPushButton#attentionRow[fine="true"] QLabel#attentionText { color: @text-primary; }
 QPushButton#welcomeTag       { background-color: @bg-elevated; color: @color-sky; border: 1px solid @border-default;
                                border-radius: 13px; padding: 0 12px; font-size: @size-label; font-weight: @weight-label; }
 QPushButton#welcomeTag:hover { background-color: @bg-card; border-color: @color-sky; }

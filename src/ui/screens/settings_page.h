@@ -96,7 +96,7 @@ private:
     QWidget* buildGenerator();
     QWidget* buildAdvanced();
     void fillPresetChoices();
-    QWidget* buildComingLater(const QString& text);
+    QWidget* buildBackup();
     QWidget* buildAppearance();
     QWidget* buildAbout();
     void showSection(int index, bool animate);

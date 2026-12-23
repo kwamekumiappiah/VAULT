@@ -6980,10 +6980,6 @@ Klicken Sie auf den Stern eines Zugangs, um ihn hinzuzufügen.</translation>
         <translation>Womit VAULT gebaut ist.</translation>
     </message>
     <message>
-        <source>Backups, restore, export and import arrive after your vault is saved to disk (M14 storage).</source>
-        <translation>Sicherungen, Wiederherstellung, Export und Import kommen, sobald Ihr Tresor auf dem Laufwerk gespeichert wird (M14-Speicher).</translation>
-    </message>
-    <message>
         <source>Default Actions</source>
         <translation>Standardaktionen</translation>
     </message>
@@ -7342,6 +7338,46 @@ Klicken Sie auf den Stern eines Zugangs, um ihn hinzuzufügen.</translation>
     <message>
         <source>Reset every setting to its default?</source>
         <translation>Alle Einstellungen auf ihren Standard zurücksetzen?</translation>
+    </message>
+    <message>
+        <source>Save an encrypted copy, e.g. on a USB stick. It opens with the master password (or recovery key) the vault has now.</source>
+        <translation>Speichern Sie eine verschlüsselte Kopie, z. B. auf einem USB-Stick. Sie öffnet sich mit dem Master-Passwort (oder Wiederherstellungsschlüssel), den der Tresor jetzt hat.</translation>
+    </message>
+    <message>
+        <source>Back up…</source>
+        <translation>Sichern…</translation>
+    </message>
+    <message>
+        <source>Replace this vault with a backup. Your current vault is kept next to it as a safety copy.</source>
+        <translation>Ersetzt diesen Tresor durch eine Sicherung. Ihr aktueller Tresor bleibt daneben als Sicherheitskopie erhalten.</translation>
+    </message>
+    <message>
+        <source>Restore…</source>
+        <translation>Wiederherstellen…</translation>
+    </message>
+    <message>
+        <source>Open…</source>
+        <translation>Öffnen…</translation>
+    </message>
+    <message>
+        <source>Moving to or from another app</source>
+        <translation>Zu einer anderen App wechseln oder von ihr</translation>
+    </message>
+    <message>
+        <source>A CSV file for another password manager. Its passwords are NOT encrypted.</source>
+        <translation>Eine CSV-Datei für einen anderen Passwort-Manager. Ihre Passwörter sind NICHT verschlüsselt.</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Exportieren…</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Importieren…</translation>
+    </message>
+    <message>
+        <source>VAULT keeps your vault on this PC only and never sends it online, so there is no automatic sync. To use it on another PC, back it up here and restore the backup there.</source>
+        <translation>VAULT speichert Ihren Tresor nur auf diesem PC und sendet ihn nie ins Internet, daher gibt es keine automatische Synchronisierung. Um ihn auf einem anderen PC zu nutzen, sichern Sie ihn hier und stellen Sie die Sicherung dort wieder her.</translation>
     </message>
     <message>
         <source>Theme</source>

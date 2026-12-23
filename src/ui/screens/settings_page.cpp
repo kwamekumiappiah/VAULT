@@ -26,6 +26,7 @@
 #include <QVariantAnimation>
 #include <QtGlobal>
 #include <algorithm>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 
@@ -433,8 +434,7 @@ QFrame* SettingsPage::buildContentCard() {
     pages_->addWidget(scrolling(buildSecurity(), card));
     pages_->addWidget(scrolling(buildAutoLock(), card));
     pages_->addWidget(scrolling(buildGenerator(), card));
-    pages_->addWidget(buildComingLater(
-        Text::tr("Backups, restore, export and import arrive after your vault is saved to disk (M14 storage).")));
+    pages_->addWidget(scrolling(buildBackup(), card));
     pages_->addWidget(scrolling(buildAppearance(), card));
     pages_->addWidget(scrolling(buildAdvanced(), card));
     pages_->addWidget(scrolling(buildAbout(), card));
@@ -807,11 +807,53 @@ QWidget* SettingsPage::buildAdvanced() {
     return body;
 }
 
-QWidget* SettingsPage::buildComingLater(const QString& text) {
+// Backup & Sync: the same actions as the Data & Maintenance card (B1, B2), where people look for
+// them first. Ctrl+K already lists them as actions, so these rows aren't search targets too.
+QWidget* SettingsPage::buildBackup() {
     auto* body = new QWidget;
     auto* layout = new QVBoxLayout(body);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(note(text, body));
+    layout->setContentsMargins(0, 0, 6, 4);
+    layout->setSpacing(10);
+    struct Action {
+        const char* icon;
+        QString title;
+        QString hint;
+        QString button;
+        void (SettingsPage::*signal)();
+    };
+    const auto addGroup = [&](const QString& title, std::initializer_list<Action> actions) {
+        layout->addWidget(groupTitle(title, body));
+        auto* group = new Group(body);
+        for (const Action& action : actions) {
+            auto* button = new QPushButton(action.button, group);
+            button->setCursor(Qt::PointingHandCursor);
+            connect(button, &QPushButton::clicked, this, action.signal);
+            QWidget* row = settingRow(action.icon, action.title, action.hint, button, group);
+            row->setProperty("searchTitle", QString());
+            group->add(row);
+        }
+        layout->addWidget(group);
+    };
+    addGroup(Text::tr("Backups"),
+             {{"hard-drive", Text::tr("Backup Vault"),
+               Text::tr("Save an encrypted copy, e.g. on a USB stick. It opens with the master password (or recovery "
+                        "key) the vault has now."),
+               Text::tr("Back up…"), &SettingsPage::backupRequested},
+              {"cloud-upload", Text::tr("Restore Backup"),
+               Text::tr("Replace this vault with a backup. Your current vault is kept next to it as a safety copy."),
+               Text::tr("Restore…"), &SettingsPage::restoreRequested},
+              {"archive", Text::tr("Manage Backups"), Text::tr("Your backups, and undo a restore"), Text::tr("Open…"),
+               &SettingsPage::manageBackupsRequested}});
+    addGroup(Text::tr("Moving to or from another app"),
+             {{"external-link", Text::tr("Export Vault"),
+               Text::tr("A CSV file for another password manager. Its passwords are NOT encrypted."), Text::tr("Export…"),
+               &SettingsPage::exportRequested},
+              {"import", Text::tr("Import Data"), Text::tr("From Chrome, Bitwarden, 1Password and others"),
+               Text::tr("Import…"), &SettingsPage::importRequested}});
+    layout->addWidget(note(Text::tr("VAULT keeps your vault on this PC only and never sends it online, so there is no "
+                                    "automatic sync. To use it on another PC, back it up here and restore the backup "
+                                    "there."),
+                           body));
     layout->addStretch(1);
     return body;
 }
