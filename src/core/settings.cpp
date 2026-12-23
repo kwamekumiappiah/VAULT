@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
+
+#include "core/record_format.h"
 
 namespace vault::core {
 
@@ -58,7 +61,20 @@ Settings sanitized(Settings settings) {
     if (settings.generator_preset.empty() || settings.generator_preset.size() > kMaxPresetNameLength) {
         settings.generator_preset = "Strong";
     }
-    return settings;
-}
+    // Backups: only usable entries, newest first, each path once, at most kMaxBackupHistory.
+    std::vector<BackupRecord> kept;
+    std::stable_sort(settings.backups.begin(), settings.backups.end(),
+                     [](const BackupRecord& a, const BackupRecord& b) { return a.at > b.at; });
+    for (BackupRecord& backup : settings.backups) {
+        const bool usable = backup.at > 0 && !backup.path.empty() && backup.path.size() <= kMaxBackupPathBytes &&
+                            backup.path.find('\0') == std::string::npos && record::is_valid_utf8(backup.path);
+        const bool seen = std::any_of(kept.begin(), kept.end(),
+                                      [&backup](const BackupRecord& k) { return k.path == backup.path; });
+        if (usable && !seen && kept.size() < kMaxBackupHistory) {
+            kept.push_back(std::move(backup));
+        }
+    }
+    settings.backups = std::move(kept);
+    return settings;}
 
 }  // namespace vault::core

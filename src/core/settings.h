@@ -4,8 +4,17 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace vault::core {
+
+// B1: one backup made with Backup Vault, remembered so the Backups dialog can list it.
+struct BackupRecord {
+    std::int64_t at = 0;  // when it was made (seconds since 1970)
+    std::string path;     // where it was saved, UTF-8 (the user's own choice of folder; not secret)
+};
+inline constexpr std::size_t kMaxBackupHistory = 20;      // the newest ones are kept
+inline constexpr std::size_t kMaxBackupPathBytes = 1024;  // a longer path isn't remembered
 
 // VAULT's settings (M12). Kept in memory while VAULT runs; saved to disk with storage (M14).
 // None of them is secret.
@@ -35,6 +44,11 @@ struct Settings {
     // Website icons (W2): on by default. While off, VAULT never goes online (the saved icons are
     // kept, just not shown).
     bool show_website_icons = true;
+
+    // Backup (B1): when the last backup was made (Unix seconds), 0 = never. Set by
+    // VaultSession::make_backup, shown in Settings and the Security Center.
+    std::int64_t last_backup_at = 0;
+    std::vector<BackupRecord> backups;  // B1: newest first, at most kMaxBackupHistory, one per path
 };
 
 // The choices the Settings page offers.

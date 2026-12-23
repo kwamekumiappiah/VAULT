@@ -286,6 +286,50 @@ public:
     // is the vault's owner who decides, not just anyone at an unlocked PC.
     [[nodiscard]] session::Status remove_recovery_key(std::string_view master_password);
 
+    // --- Backup and restore (B1) ---
+
+    // Writes a copy of the open vault to `target` (a file the person chose; one already there is
+    // replaced). The copy is the vault file itself: the same encryption, opened with the master
+    // password (or recovery key) the vault has now. It is written to "<target>.part" first and
+    // renamed only once it is complete and reads back correctly, so a failed backup never leaves
+    // a file that looks like one. Settings::last_backup_at becomes `now` (in the copy too).
+    [[nodiscard]] session::Status make_backup(const std::filesystem::path& target, std::int64_t now);
+
+    // Where restore_backup() keeps the vault it replaced: "<name>-before-restore<ext>" next to it.
+    [[nodiscard]] static std::filesystem::path before_restore_path(const std::filesystem::path& vault);
+    // Removes the safety copy (before_restore_path) of `vault`; true if none is left. "Switch
+    // back" is restore_backup(before_restore_path(vault), vault, ...): the two files swap places,
+    // so switching twice comes back to where it started.
+    [[nodiscard]] static bool discard_before_restore(const std::filesystem::path& vault);
+    // Takes a backup off settings().backups (the file itself stays). Needs the vault unlocked.
+    [[nodiscard]] session::Status forget_backup(std::string_view path);
+
+    // What opens the backup: its master password, or its recovery code plus a new master password
+    // (Argon2id at cost) that the restored vault gets.
+    struct RestoreSecret {
+        std::string_view backup_password;
+        std::string_view recovery_code;     // used instead of backup_password when not empty
+        std::string_view new_master_password;
+        crypto::KdfCost cost;
+    };
+    struct RestoreResult {
+        std::size_t items = 0;               // credentials in the restored vault
+        bool current_password_wrong = false;  // the current master password was wrong (not the backup's)
+    };
+
+    // Replaces the vault at `vault` with the backup at `backup`, then leaves this session unlocked
+    // on the restored vault. Unlocked now: `vault` must be this session's file and
+    // current_master_password its master password (WrongPasswordOrDamaged otherwise, and
+    // nothing changes). Locked now (Unlock or Setup screen): no current password is asked for.
+    // Steps: the backup is copied next to the vault ("<vault>.restore"; the backup file itself is
+    // never changed) and opened with secret there; only if that works is the current vault (if
+    // any) moved to before_restore_path() (replacing an older one) and the copy put in its place.
+    // If anything fails after that, the old vault is put back. `result` says how many credentials
+    // were restored, or (WrongPasswordOrDamaged) which password was wrong.
+    [[nodiscard]] session::Status restore_backup(const std::filesystem::path& backup, const std::filesystem::path& vault,
+                                                 std::string_view current_master_password, const RestoreSecret& secret,
+                                                 RestoreResult& result);
+
 private:
     // Where an item lives in the file: its random record id and its stored position.
     struct Slot {

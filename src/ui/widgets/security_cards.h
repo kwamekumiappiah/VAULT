@@ -43,6 +43,7 @@ struct SecurityState {
     std::optional<core::Strength> master;  // scored at unlock; empty if not known
     int autoLockMinutes = 0;               // 0 = off
     bool recoveryKey = false;              // a recovery key is set up (R6)
+    std::int64_t lastBackupAt = 0;         // B1: Unix seconds, 0 = never
 };
 
 // The Security Score card: the gauge (R4's HealthRing) and a sentence about it.
@@ -80,7 +81,7 @@ private:
         QString shown;              // what it shows now (to see a change)
     };
     void setRow(Row& row, core::CheckState state, const QString& word);
-    std::array<Row, 6> rows_;
+    std::array<Row, 7> rows_;
 };
 
 // Quick Actions: Fix Top Issue, Change Master Password, Password Generator, and Set Up (or Replace)

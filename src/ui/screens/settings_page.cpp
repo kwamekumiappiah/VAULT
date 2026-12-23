@@ -3,10 +3,13 @@
 #include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QDateTime>
+#include <QLocale>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
 #include <QPushButton>
 #include <QStyleOptionComboBox>
 #include <QStylePainter>
@@ -21,6 +24,7 @@
 #include <vector>
 
 #include "core/init.h"
+#include "core/vault_stats.h"  // time_ago
 #include "ui/glass.h"
 #include "ui/icons.h"
 #include "ui/painting.h"
@@ -35,6 +39,27 @@
 namespace vault::ui {
 
 namespace {
+
+// A Data & Maintenance row: a button whose contents (icon, title, wrapping hint) are laid out
+// inside it. An ordinary QPushButton sizes itself from its own text, which it has none of, so a
+// hint wrapping onto a second line would be cut off. This one asks its layout instead: it is as
+// tall as its contents need at the width it gets ("height for width").
+class DataRowButton : public QPushButton {
+public:
+    using QPushButton::QPushButton;
+
+    [[nodiscard]] bool hasHeightForWidth() const override { return layout() != nullptr; }
+    [[nodiscard]] int heightForWidth(int width) const override {
+        return layout() == nullptr ? QPushButton::heightForWidth(width)
+                                   : std::max(minimumHeight(), layout()->totalHeightForWidth(width));
+    }
+    [[nodiscard]] QSize sizeHint() const override {
+        return layout() == nullptr ? QPushButton::sizeHint() : layout()->totalSizeHint().expandedTo(minimumSize());
+    }
+    [[nodiscard]] QSize minimumSizeHint() const override {
+        return layout() == nullptr ? QPushButton::minimumSizeHint() : layout()->totalMinimumSize();
+    }
+};
 
 constexpr int kRightColumnWidth = 320;  // the vault's dashboard column
 
@@ -853,24 +878,43 @@ QWidget* SettingsPage::buildRightColumn() {
     dataLayout->setSpacing(8);
     dataLayout->addLayout(heading("database", "Data & Maintenance", "Manage your vault data and storage.", data));
     dataLayout->addSpacing(4);
-    for (const auto& [iconName, title, hint] :
-         {std::tuple{"hard-drive", "Backup Vault", "Create an encrypted backup"},
-          std::tuple{"cloud-upload", "Restore Backup", "Restore from a backup"},
-          std::tuple{"external-link", "Export Vault", "Export your data"},
-          std::tuple{"import", "Import Data", "From another password manager"}}) {
-        auto* row = new QPushButton(data);
+    // B1: Backup and Restore work; Export and Import come in B2.
+    for (const auto& [iconName, title, hint, which] :
+         {std::tuple{"hard-drive", "Backup Vault", "Save an encrypted copy, e.g. on a USB stick", 0},
+          std::tuple{"cloud-upload", "Restore Backup", "Replace this vault with a backup", 1},
+          std::tuple{"archive", "Manage Backups", "Your backups, and undo a restore", 4},
+          std::tuple{"external-link", "Export Vault", "Export your data", 2},
+          std::tuple{"import", "Import Data", "From another password manager", 3}}) {
+        const bool works = which < 2 || which == 4;
+        auto* row = new DataRowButton(data);
         row->setObjectName("dataRow");
-        row->setEnabled(false);
-        row->setToolTip("Coming after M14 (storage)");
+        QSizePolicy grows(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        grows.setHeightForWidth(true);  // taller when the hint wraps
+        row->setSizePolicy(grows);
+        row->setEnabled(works);
         row->setMinimumHeight(54);
+        if (works) {
+            row->setCursor(Qt::PointingHandCursor);
+            row->setToolTip(which == 0   ? QString("The copy is your vault itself, still encrypted: it opens with the "
+                                                   "master password (or recovery key) the vault has now.")
+                            : which == 1 ? QString("Pick a backup file. Your current vault is kept next to it as a "
+                                                   "safety copy.")
+                                         : QString("See the backups you made, restore one, or switch back to the vault "
+                                                   "from before your last restore."));
+        } else {
+            row->setToolTip("Coming in B2");
+        }
+        const QColor tint(works ? palette::kColorSky : palette::kTextDisabled);
         auto* rowIcon = new QLabel(row);
-        rowIcon->setPixmap(iconPixmap(iconName, QColor(palette::kTextDisabled), 20));
+        rowIcon->setPixmap(iconPixmap(iconName, tint, 20));
         auto* words = new QVBoxLayout;
         words->setSpacing(1);
         words->addWidget(label(title, "dataRowTitle", row));
-        words->addWidget(label(hint, "settingsRowHint", row));
+        auto* hintLabel = label(hint, "dataRowHint", row);
+        hintLabel->setWordWrap(true);  // a long hint wraps; the row grows to fit it
+        words->addWidget(hintLabel);
         auto* chevron = new QLabel(row);
-        chevron->setPixmap(iconPixmap("chevron-right", QColor(palette::kTextDisabled), 16));
+        chevron->setPixmap(iconPixmap("chevron-right", QColor(works ? palette::kTextMuted : palette::kTextDisabled), 16));
         auto* rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(12, 6, 10, 6);
         rowLayout->setSpacing(10);
@@ -878,8 +922,28 @@ QWidget* SettingsPage::buildRightColumn() {
         rowLayout->addLayout(words, 1);
         rowLayout->addWidget(chevron);
         dataLayout->addWidget(row);
+        if (which == 0) {
+            connect(row, &QPushButton::clicked, this, &SettingsPage::backupRequested);
+        } else if (which == 1) {
+            connect(row, &QPushButton::clicked, this, &SettingsPage::restoreRequested);
+        } else if (which == 4) {
+            connect(row, &QPushButton::clicked, this, &SettingsPage::manageBackupsRequested);
+        }
     }
-    dataLayout->addWidget(note("These need your vault saved to disk: they arrive after M14.", data));
+    lastBackup_ = new QWidget(data);
+    {
+        lastBackupIcon_ = new QLabel(lastBackup_);
+        lastBackupText_ = label(QString(), "settingsRowHint", lastBackup_);
+        auto* row = new QHBoxLayout(lastBackup_);
+        row->setContentsMargins(4, 4, 0, 0);
+        row->setSpacing(6);
+        lastBackupText_->setWordWrap(true);  // a long line wraps instead of being cut off
+        lastBackupIcon_->setAlignment(Qt::AlignTop);
+        row->addWidget(lastBackupIcon_, 0, Qt::AlignTop);
+        row->addWidget(lastBackupText_, 1);
+    }
+    dataLayout->addWidget(lastBackup_);
+    showLastBackup(false);
     dataLayout->addStretch(1);
 
     layout->addWidget(theme);
@@ -956,7 +1020,9 @@ void SettingsPage::fillCategoryChoices() {
 }
 
 void SettingsPage::setSettings(const core::Settings& settings) {
+    const bool backupChanged = settings_.last_backup_at != core::sanitized(settings).last_backup_at;
     settings_ = core::sanitized(settings);
+    showLastBackup(backupChanged && isVisible());
     filling_ = true;
     autoLock_->setCurrentIndex(std::max(0, autoLock_->findData(settings_.auto_lock_minutes)));
     warning_->setCurrentIndex(std::max(0, warning_->findData(settings_.lock_warning_seconds)));
@@ -1057,4 +1123,24 @@ void SettingsPage::setRightColumnVisible(bool visible) {
     rightColumn_->setVisible(visible);
 }
 
+void SettingsPage::showLastBackup(bool animate) {
+    if (lastBackup_ == nullptr) {
+        return;
+    }
+    const std::int64_t at = settings_.last_backup_at;
+    if (animate) {
+        crossFade(lastBackup_);  // a new backup: the line fades to its new text
+    }
+    const bool done = at > 0;
+    lastBackupIcon_->setPixmap(iconPixmap(done ? "circle-check" : "info",
+                                          QColor(done ? palette::kSuccess : palette::kTextMuted), 14));
+    if (!done) {
+        lastBackupText_->setText("No backup yet. Keep one away from this PC, in case the disk fails.");
+        return;
+    }
+    const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+    lastBackupText_->setText(QString("Last backup: %1 (%2)")
+                                 .arg(QString::fromStdString(core::time_ago(at, now)),
+                                      QLocale().toString(QDateTime::fromSecsSinceEpoch(at), "d MMM yyyy, HH:mm")));
+}
 }  // namespace vault::ui

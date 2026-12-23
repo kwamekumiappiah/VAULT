@@ -323,6 +323,14 @@ int main() {
         CHECK(c.integrity == CheckState::Pass);
         CHECK(c.recovery == CheckState::Warn);  // no recovery key (R6)
         CHECK(security_checks(done, std::nullopt, 5, true).recovery == CheckState::Pass);
+        // B1: a backup in the last 30 days.
+        const std::int64_t now = 1'800'000'000;
+        const std::int64_t day = 24 * 60 * 60;
+        CHECK(backup_check(0, now) == CheckState::Warn);
+        CHECK(backup_check(now - day, now) == CheckState::Pass);
+        CHECK(backup_check(now - 29 * day, now) == CheckState::Pass);
+        CHECK(backup_check(now - 30 * day, now) == CheckState::Warn);
+        CHECK(backup_check(now + day, now) == CheckState::Pass);  // a clock set back: not nagged
         CHECK(security_checks(done, Strength::Strong, 5).master == CheckState::Pass);
         CHECK(security_checks(done, Strength::Excellent, 5).master == CheckState::Pass);
         CHECK(security_checks(done, Strength::Good, 5).master == CheckState::Warn);

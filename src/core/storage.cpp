@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
@@ -164,6 +165,39 @@ Status open_connection(const std::filesystem::path& path, bool create, sqlite3*&
 bool valid_id_size(std::size_t size) { return size == kRecordIdSize; }
 
 }  // namespace
+
+FileKind peek_file_kind(const std::filesystem::path& path) {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error))) {
+        return FileKind::Missing;
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return FileKind::Missing;
+    }
+    // The header layout is fixed by SQLite (sqlite.org/fileformat.html): 16 bytes of magic text,
+    // then big-endian numbers, among them user_version at 60 and application_id at 68.
+    std::array<unsigned char, 100> header{};
+    file.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(header.size()));
+    if (file.gcount() != static_cast<std::streamsize>(header.size())) {
+        return FileKind::NotSqlite;  // too short to be a database
+    }
+    static constexpr char kMagic[] = "SQLite format 3";  // 15 letters and the closing 0: 16 bytes
+    if (std::memcmp(header.data(), kMagic, sizeof kMagic) != 0) {
+        return FileKind::NotSqlite;
+    }
+    const auto big_endian = [&header](std::size_t at) {
+        return static_cast<std::uint32_t>(header[at]) << 24 | static_cast<std::uint32_t>(header[at + 1]) << 16 |
+               static_cast<std::uint32_t>(header[at + 2]) << 8 | static_cast<std::uint32_t>(header[at + 3]);
+    };
+    if (big_endian(68) != static_cast<std::uint32_t>(kApplicationId)) {
+        return FileKind::NotVault;
+    }
+    if (big_endian(60) > static_cast<std::uint32_t>(kSchemaVersion)) {
+        return FileKind::NewerVault;
+    }
+    return FileKind::Vault;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Record ids
@@ -332,6 +366,49 @@ Status Database::create(const std::filesystem::path& path, Database& out) {
     }
     out = std::move(db);
     return Status();
+}
+
+Status Database::backup_to(const std::filesystem::path& target) {
+    if (db_ == nullptr) {
+        return Status(ErrorCode::Invalid, "The vault file isn't open");
+    }
+    std::error_code error;
+    if (std::filesystem::exists(std::filesystem::symlink_status(target, error))) {
+        return Status(ErrorCode::AlreadyExists, "Something already exists at the backup's path");
+    }
+    sqlite3* copy = nullptr;
+    if (Status status = open_connection(target, true, copy); !status.ok()) {
+        return status;
+    }
+    Status status;
+    sqlite3_backup* backup = sqlite3_backup_init(copy, "main", db_, "main");
+    if (backup == nullptr) {
+        status = sqlite_error(sqlite3_extended_errcode(copy), "Could not start the backup");
+    } else {
+        const int stepped = sqlite3_backup_step(backup, -1);  // every page at once
+        const int finished = sqlite3_backup_finish(backup);
+        if (stepped != SQLITE_DONE) {
+            status = sqlite_error(stepped, "Could not write the backup");
+        } else if (finished != SQLITE_OK) {
+            status = sqlite_error(finished, "Could not write the backup");
+        }
+    }
+    if (status.ok()) {
+        Database written(copy);
+        copy = nullptr;
+        std::string result;
+        status = written.pragma_text("PRAGMA quick_check", result);
+        if (status.ok() && result != "ok") {
+            status = Status(ErrorCode::Corrupt, "The backup didn't read back correctly");
+        }
+        written.close();
+    } else {
+        sqlite3_close_v2(copy);
+    }
+    if (!status.ok()) {
+        remove_file_and_journal(target);
+    }
+    return status;
 }
 
 Status Database::open(const std::filesystem::path& path, Database& out) {

@@ -1228,6 +1228,9 @@ void VaultScreen::setMasterStrength(std::optional<core::Strength> strength) {
 
 void VaultScreen::applySettings(const core::Settings& settings) {
     autoLockMinutes_ = settings.auto_lock_minutes;
+    if (pages_ != nullptr && pages_->currentWidget() == security_) {
+        QTimer::singleShot(0, this, [this] { showSecurityState(); });  // e.g. a new backup time
+    }
     if (SiteIconService* icons = SiteIconService::instance(); icons != nullptr && icons->enabled() != settings.show_website_icons) {
         const bool unlocked = session_ != nullptr && session_->is_unlocked();
         icons->setEnabled(settings.show_website_icons);  // off: hidden, nothing downloaded; the saved ones are kept
@@ -2845,6 +2848,7 @@ void VaultScreen::showSecurityState() {
     state.master = masterStrength_;
     state.autoLockMinutes = autoLockMinutes_;
     state.recoveryKey = session_ != nullptr && session_->has_recovery_key();
+    state.lastBackupAt = session_ != nullptr && session_->is_unlocked() ? session_->settings().last_backup_at : 0;
     security_->setState(state);
 }
 

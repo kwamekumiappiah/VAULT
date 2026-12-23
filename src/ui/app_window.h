@@ -48,7 +48,9 @@ private slots:
     void showVault();
     void lock();
     void onCopyRequested(const QString& text, bool sensitive, const QString& what);
-    void applySettings(const vault::core::Settings& settings);  // use them (not saved: see saveSettings)
+    // Uses them (not saved: see saveSettings). `fromPage`: they came from the Settings page, which
+    // already shows them; otherwise the page is given them too (unlock, a backup, a restore).
+    void applySettings(const vault::core::Settings& settings, bool fromPage = false);
     void saveSettings(const vault::core::Settings& settings);   // the Settings page changed them
     void updateAutoLock();  // every 200 ms while unlocked: the status card, the warning, locking
 
@@ -88,6 +90,7 @@ private:
     // session is touched by one thread at a time: never by the UI while `working_`.
     std::thread worker_;
     bool working_ = false;
+    bool toastUndoesRestore_ = false;  // the toast's Undo switches back instead of undoing a delete
     // The master password's strength level (only the level), scored as it is typed in; handed to
     // the Vault Health card once the vault opens.
     std::optional<core::Strength> pendingMasterStrength_;
@@ -103,6 +106,13 @@ private:
     void recoverMasterPassword();
     void setUpRecoveryKey();
     void removeRecoveryKey();
+    void backupVault();    // B1: Settings → Backup Vault
+    void restoreBackup();  // B1: Settings → Restore Backup, or from the Unlock / Setup screen
+    void manageBackups();  // B1: Settings → Manage Backups
+    void switchBack();     // B1: the safety copy back in place (Undo after a restore)
+    // Restores chosen (already checked to look like a VAULT file); switchingBack: it is the
+    // safety copy, and the dialog says so.
+    void restoreFrom(const QString& chosen, bool switchingBack);
     QPointer<QDialog> openDialog_;  // the change-password dialog while open (closed on lock)
     void joinWorker();
 };

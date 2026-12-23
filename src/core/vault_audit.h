@@ -140,6 +140,11 @@ struct SecurityChecks {
 [[nodiscard]] SecurityChecks security_checks(const AuditReport& report, std::optional<Strength> master,
                                              int auto_lock_minutes, bool has_recovery_key = false);
 
+// B1: Pass if the last backup (Unix seconds, 0 = never) is less than kBackupDueDays old;
+// Warn otherwise (none yet, or an old one).
+inline constexpr int kBackupDueDays = 30;
+[[nodiscard]] CheckState backup_check(std::int64_t last_backup_at, std::int64_t now);
+
 // The ids for is:weak, is:fair and is:reused (see core/search.h).
 [[nodiscard]] PasswordFlags password_flags(const AuditReport& report);
 

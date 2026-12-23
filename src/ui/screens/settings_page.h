@@ -50,6 +50,9 @@ signals:
     void changeMasterPasswordRequested();  // Security & Privacy → Master password → Change…
     void recoveryKeyRequested();           // Security & Privacy → Recovery key → Set up… / Replace…
     void removeRecoveryKeyRequested();     // Security & Privacy → Recovery key → Remove
+    void backupRequested();                // Data & Maintenance → Backup Vault (B1)
+    void restoreRequested();
+    void manageBackupsRequested();  // B1: the Backups dialog               // Data & Maintenance → Restore Backup (B1)
 
 private:
     enum class Section { General, Security, AutoLock, Generator, Backup, Appearance, Advanced, About };
@@ -104,6 +107,10 @@ private:
     QPushButton* setUpRecovery_ = nullptr;   // "Set up…" or "Replace…"
     QPushButton* removeRecovery_ = nullptr;  // shown only while there is one
     QLabel* recoveryHint_ = nullptr;
+    QWidget* lastBackup_ = nullptr;  // B1: "Last backup: 3 days ago" under the data rows
+    QLabel* lastBackupIcon_ = nullptr;
+    QLabel* lastBackupText_ = nullptr;
+    void showLastBackup(bool animate);
     QStringList presetNames_;
     bool filling_ = false;  // setSettings is filling the controls: don't report changes
 };

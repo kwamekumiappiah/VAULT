@@ -40,6 +40,7 @@ protected:
 signals:
     void unlockRequested();
     void forgotPasswordRequested();  // "Forgot master password?"
+    void restoreRequested();         // B1: "Restore from a backup"
 
 private:
     void onUnlockClicked();

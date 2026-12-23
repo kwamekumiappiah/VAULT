@@ -10,7 +10,13 @@
 #include <QStackedWidget>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QDate>
+#include <QDateTime>
 #include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLocale>
+#include <QTimer>
 #include <QStandardPaths>
 #include <algorithm>
 
@@ -26,8 +32,12 @@
 #include "core/crypto.h"
 #include "core/entry_list.h"
 #include "core/password_generator.h"
+#include "core/storage.h"
+#include "ui/dialogs/backups_dialog.h"
 #include "ui/dialogs/change_master_dialog.h"
+#include "ui/dialogs/confirm_dialog.h"
 #include "ui/dialogs/recovery_key_dialog.h"
+#include "ui/dialogs/restore_backup_dialog.h"
 #include "ui/services/site_icon_service.h"
 #include "ui/native_window.h"
 #include "ui/screens/setup_screen.h"
@@ -162,9 +172,24 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_, &VaultScreen::copyRequested, this, &AppWindow::onCopyRequested);
     connect(vaultScreen_, &VaultScreen::notify, this, [this](const QString& message) { toast_->showMessage(message); });
     connect(vaultScreen_, &VaultScreen::undoOffered, this,
-            [this](const QString& message, int durationMs) { toast_->showAction(message, "Undo", durationMs); });
-    connect(vaultScreen_, &VaultScreen::undoClosed, toast_, &Toast::dismissAction);
-    connect(toast_, &Toast::actionTriggered, vaultScreen_, &VaultScreen::undoDelete);
+            [this](const QString& message, int durationMs) {
+                toastUndoesRestore_ = false;
+                toast_->showAction(message, "Undo", durationMs);
+            });
+    connect(vaultScreen_, &VaultScreen::undoClosed, this, [this] {
+        if (!toastUndoesRestore_) {
+            toast_->dismissAction();  // only a delete's Undo; a restore's stays
+        }
+    });
+    // The toast's Undo: a delete's (the vault screen), or a restore's (switch back).
+    connect(toast_, &Toast::actionTriggered, this, [this] {
+        if (toastUndoesRestore_) {
+            toastUndoesRestore_ = false;
+            switchBack();
+        } else {
+            vaultScreen_->undoDelete();
+        }
+    });
     // The top search box opens the command palette (it no longer filters the list as you type;
     // the palette's "Show all results" does that).
     connect(titleBar_, &TitleBar::searchTextChanged, this, [this] { updatePalette(); });
@@ -212,6 +237,11 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_->settingsPage(), &SettingsPage::recoveryKeyRequested, this, &AppWindow::setUpRecoveryKey);
     connect(vaultScreen_->settingsPage(), &SettingsPage::removeRecoveryKeyRequested, this,
             &AppWindow::removeRecoveryKey);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::backupRequested, this, &AppWindow::backupVault);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::restoreRequested, this, &AppWindow::restoreBackup);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::manageBackupsRequested, this, &AppWindow::manageBackups);
+    connect(unlockScreen_, &UnlockScreen::restoreRequested, this, &AppWindow::restoreBackup);
+    connect(setupScreen_, &SetupScreen::restoreRequested, this, &AppWindow::restoreBackup);
     connect(lockWarning_, &Toast::actionTriggered, this, [this] {
         autoLock_.restart(core::AutoLock::Clock::now());  // "Stay unlocked": starts over in either mode
         updateAutoLock();
@@ -243,7 +273,7 @@ bool AppWindow::unlocked() const {
 }
 
 void AppWindow::saveSettings(const core::Settings& settings) {
-    applySettings(settings);
+    applySettings(settings, true);
     if (session_.is_unlocked() && !working_) {
         const core::session::Status status = session_.save_settings(settings_);
         if (!status.ok()) {
@@ -253,8 +283,13 @@ void AppWindow::saveSettings(const core::Settings& settings) {
     }
 }
 
-void AppWindow::applySettings(const core::Settings& settings) {
+void AppWindow::applySettings(const core::Settings& settings, bool fromPage) {
     settings_ = core::sanitized(settings);
+    if (!fromPage) {
+        // The page shows (and saves back) the vault's real settings, last backup time included:
+        // without this it kept its defaults, and changing one setting there saved those.
+        vaultScreen_->settingsPage()->setSettings(settings_);
+    }
     // Show tooltips: with them off, the "point here to read more" cursor goes too (widgets made
     // later read the application's flag; see setHelpCursor in security_cards.cpp).
     if (qApp->property("vaultTooltipsOff").toBool() == settings_.show_tooltips) {
@@ -536,6 +571,202 @@ void AppWindow::removeRecoveryKey() {
     }
 }
 
+// --- Backup and restore (B1) ---
+
+void AppWindow::backupVault() {
+    if (!session_.is_unlocked() || working_) {
+        return;
+    }
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString name = QString("VAULT backup %1.vault").arg(QDate::currentDate().toString("yyyy-MM-dd"));
+    const QString chosen = QFileDialog::getSaveFileName(this, "Back up your vault", QDir(folder).filePath(name),
+                                                        "VAULT backups (*.vault)");
+    if (chosen.isEmpty() || !session_.is_unlocked()) {
+        return;  // cancelled, or VAULT locked while the window was open
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const core::session::Status status =
+        session_.make_backup(std::filesystem::path(chosen.toStdWString()), QDateTime::currentSecsSinceEpoch());
+    QApplication::restoreOverrideCursor();
+    if (!status.ok()) {
+        toast_->showMessage(QString("The backup wasn't saved (%1).").arg(QString::fromStdString(status.message())),
+                            7000);
+        return;
+    }
+    applySettings(session_.settings());  // the new "last backup" time, everywhere
+    toast_->showMessage(QString("Backup saved: %1").arg(QFileInfo(chosen).fileName()), 5000);
+}
+
+namespace {
+
+// Why a file can't be restored, from a quick look at its first bytes; empty if it looks right.
+QString notABackup(const QString& file) {
+    const QString name = QFileInfo(file).fileName();
+    switch (core::storage::peek_file_kind(std::filesystem::path(file.toStdWString()))) {
+        case core::storage::FileKind::Vault:
+            return QString();
+        case core::storage::FileKind::Missing:
+            return QString("VAULT can't read \"%1\". It may have been moved, or be open in another program.").arg(name);
+        case core::storage::FileKind::NewerVault:
+            return QString("\"%1\" was made by a newer version of VAULT. Update VAULT to restore it.").arg(name);
+        default:
+            return QString("\"%1\" isn't a VAULT backup. Pick a file made with Backup Vault; its name ends in .vault.")
+                .arg(name);
+    }
+}
+
+}  // namespace
+
+void AppWindow::restoreBackup() {
+    if (working_) {
+        return;
+    }
+    joinWorker();
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    for (;;) {
+        const QString chosen =
+            QFileDialog::getOpenFileName(this, "Restore a backup", folder, "VAULT backups (*.vault);;All files (*)");
+        if (chosen.isEmpty()) {
+            return;
+        }
+        // A quick look at the file's first bytes, so a wrong file is reported before any password.
+        const QString why = notABackup(chosen);
+        if (why.isEmpty()) {
+            restoreFrom(chosen, false);
+            return;
+        }
+        ConfirmDialog wrong("Not a VAULT backup", why, "Choose another file", this, "Cancel", false);
+        if (wrong.exec() != QDialog::Accepted) {
+            return;
+        }
+        folder = QFileInfo(chosen).absolutePath();  // the picker opens where they looked last
+    }
+}
+
+void AppWindow::manageBackups() {
+    if (working_ || !session_.is_unlocked()) {
+        return;
+    }
+    joinWorker();
+    const std::filesystem::path safety = core::VaultSession::before_restore_path(vaultPath_);
+    const QString safetyCopy =
+        core::VaultSession::exists(safety) ? QString::fromStdWString(safety.wstring()) : QString();
+    BackupsDialog dialog(
+        session_.settings().backups, safetyCopy,
+        [this](const std::string& storedPath) {
+            if (!session_.forget_backup(storedPath).ok()) {
+                return false;
+            }
+            applySettings(session_.settings());
+            return true;
+        },
+        [this] { return core::VaultSession::discard_before_restore(vaultPath_); }, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const BackupsDialog::Choice choice = dialog.choice();
+    switch (choice.action) {
+        case BackupsDialog::Action::Restore:
+            if (const QString why = notABackup(choice.path); !why.isEmpty()) {
+                ConfirmDialog wrong("Can't restore this file", why, "Choose another file", this, "Cancel", false);
+                if (wrong.exec() == QDialog::Accepted) {
+                    restoreBackup();
+                }
+                return;
+            }
+            restoreFrom(choice.path, false);
+            return;
+        case BackupsDialog::Action::SwitchBack:
+            switchBack();
+            return;
+        case BackupsDialog::Action::PickFile:
+            restoreBackup();
+            return;
+        case BackupsDialog::Action::None:
+            return;
+    }
+}
+
+void AppWindow::switchBack() {
+    const std::filesystem::path safety = core::VaultSession::before_restore_path(vaultPath_);
+    if (working_ || !core::VaultSession::exists(safety)) {
+        return;
+    }
+    restoreFrom(QString::fromStdWString(safety.wstring()), true);
+}
+
+void AppWindow::restoreFrom(const QString& chosen, bool switchingBack) {
+    if (working_) {
+        return;
+    }
+    joinWorker();
+    const bool wasUnlocked = session_.is_unlocked();
+    const bool replacing = core::VaultSession::exists(vaultPath_);
+    const QFileInfo info(chosen);
+    const QString changed = QLocale().toString(info.lastModified(), "d MMM yyyy, HH:mm");
+    const QString about = switchingBack
+                              ? QString("Switch back to your vault from before the restore (last changed %1). Use "
+                                        "the master password it had then.")
+                                    .arg(changed)
+                              : QString("%1, saved %2.").arg(info.fileName(), changed);
+    const std::filesystem::path backup(chosen.toStdWString());
+
+    RestoreBackupDialog dialog(
+        [this, backup, wasUnlocked](const RestoreBackupDialog::Input& input,
+                                    core::VaultSession::RestoreResult& result) {
+            if (wasUnlocked != session_.is_unlocked()) {
+                return core::session::Status(core::session::ErrorCode::NotUnlocked, "VAULT locked meanwhile");
+            }
+            if (wasUnlocked) {
+                vaultScreen_->clearSensitiveData();  // nothing of the old vault stays on screen
+                wipeWorkingCopy();
+            }
+            core::VaultSession::RestoreSecret secret;
+            secret.backup_password = input.password;
+            secret.recovery_code = input.code;
+            secret.new_master_password = input.newMaster;
+            secret.cost = core::crypto::default_kdf_cost();
+            const core::session::Status status =
+                session_.restore_backup(backup, vaultPath_, input.current, secret, result);
+            if (status.ok()) {
+                const std::string& opened = input.code.empty() ? input.password : input.newMaster;
+                pendingMasterStrength_ = passwordScorer().score(opened).strength;  // only the level is kept
+            } else if (wasUnlocked && session_.is_unlocked()) {
+                showVault();  // nothing changed: the vault comes back as it was
+            } else if (wasUnlocked) {
+                // It failed after the vault was closed (it was put back): unlock it again.
+                QTimer::singleShot(0, this, [this] {
+                    if (openDialog_ != nullptr) {
+                        openDialog_->reject();
+                    }
+                });
+            }
+            return status;
+        },
+        about, wasUnlocked, replacing, this);
+    openDialog_ = &dialog;
+    const bool restored = dialog.exec() == QDialog::Accepted;
+    openDialog_ = nullptr;
+    if (restored && session_.is_unlocked()) {
+        const std::size_t items = dialog.restoredItems();
+        finishOpen(core::session::Status(), false);
+        // Undo puts the vault from before back (it is the safety copy now): the same as Switch back.
+        const QString count = QString("%1 %2").arg(items).arg(items == 1 ? "item" : "items");
+        if (replacing) {
+            toastUndoesRestore_ = true;
+            toast_->showAction(switchingBack ? QString("Switched back: %1.").arg(count)
+                                             : QString("Backup restored: %1.").arg(count),
+                               "Undo", 8000);
+        } else {
+            toast_->showMessage(QString("Backup restored: %1.").arg(count), 6000);
+        }
+        return;
+    }
+    if (wasUnlocked && !session_.is_unlocked()) {
+        lock();
+        unlockScreen_->showProblem("The backup wasn't restored. Your vault is as it was: unlock it again.");
+    }
+}
 void AppWindow::wipeWorkingCopy() {
     for (core::Entry& entry : vault_.entries) {
         core::wipe_secret(entry.title);

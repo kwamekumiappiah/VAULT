@@ -1,6 +1,7 @@
 #include "ui/widgets/security_cards.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -14,6 +15,7 @@
 #include <iterator>
 #include <tuple>
 
+#include "core/vault_stats.h"  // time_ago
 #include "ui/glass.h"
 #include "ui/icons.h"
 #include "ui/motion.h"
@@ -257,7 +259,7 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
     layout->addSpacing(10);
 
     const char* const icons[] = {"lock-keyhole", "shield-keyhole", "lock", "fingerprint-pattern", "database",
-                                 "life-buoy"};
+                                 "life-buoy", "hard-drive"};
     const char* const tips[] = {
         "The password that opens VAULT. It was scored as you unlocked; only the level is kept, never the password.\n"
         "Green: Strong or better. Amber: it could be guessed more easily; use Change Master Password.",
@@ -273,6 +275,9 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
         "A long code, shown once, that opens your vault if you ever forget the master password. Without it, a\n"
         "forgotten master password means the vault can't be opened by anyone, you included.\n"
         "Amber: none is set up yet. Use Set Up Recovery Key, then keep the code somewhere safe, away from this PC.",
+        "A copy of your vault kept away from this PC (a USB stick, another disk), in case the disk fails or the file\n"
+        "is lost. It stays encrypted and opens with the master password the vault had when it was made.\n"
+        "Amber: no backup in the last 30 days. Use Settings → Data & Maintenance → Backup Vault.",
     };
     static_assert(std::size(icons) == std::tuple_size_v<decltype(rows_)>);
     static_assert(std::size(tips) == std::tuple_size_v<decltype(rows_)>);
@@ -360,6 +365,12 @@ void SecurityChecksCard::setState(const SecurityState& state) {
     rows_[5].name->setText("Recovery key");
     setRow(rows_[5], checks.recovery,
            checks.recovery == core::CheckState::Pass ? QString("Set up") : QString("Not set up"));
+
+    rows_[6].name->setText("Backup");
+    const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+    setRow(rows_[6], core::backup_check(state.lastBackupAt, now),
+           state.lastBackupAt > 0 ? QString::fromStdString(core::time_ago(state.lastBackupAt, now))
+                                  : QString("None yet"));
 }
 
 void SecurityChecksCard::clear() {

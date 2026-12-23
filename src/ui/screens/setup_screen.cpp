@@ -151,6 +151,16 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     column->addSpacing(8);
     column->addWidget(problem_);
     column->addWidget(createButton_);
+    // B1: moving to a new PC, or the vault file was lost: start from a backup instead.
+    auto* restore = new QPushButton("Have a backup? Restore it", card);
+    restore->setObjectName("securityLink");
+    restore->setCursor(Qt::PointingHandCursor);
+    column->addWidget(restore, 0, Qt::AlignHCenter);
+    connect(restore, &QPushButton::clicked, this, [this] {
+        if (!busy_) {
+            emit restoreRequested();
+        }
+    });
 
     // Centred; on a short window the card scrolls instead of being cut off.
     auto* holder = new QWidget;

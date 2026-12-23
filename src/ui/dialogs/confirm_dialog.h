@@ -10,9 +10,10 @@ class ConfirmDialog : public VaultDialog {
     Q_OBJECT
 
 public:
-    // `cancelText`: the safe choice's label ("Cancel", or e.g. "Keep editing").
+    // `cancelText`: the safe choice's label ("Cancel", or e.g. "Keep editing"). `danger` false: the
+    // confirm button is the ordinary blue one, for a choice that removes nothing.
     ConfirmDialog(const QString& title, const QString& message, const QString& confirmText, QWidget* parent,
-                  const QString& cancelText = QStringLiteral("Cancel"));
+                  const QString& cancelText = QStringLiteral("Cancel"), bool danger = true);
 };
 
 }  // namespace vault::ui

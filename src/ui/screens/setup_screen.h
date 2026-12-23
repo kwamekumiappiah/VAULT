@@ -34,6 +34,7 @@ public:
 
 signals:
     void createRequested();
+    void restoreRequested();  // B1: "Restore from a backup" (a new PC, or a lost vault file)
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

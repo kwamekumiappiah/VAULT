@@ -95,6 +95,19 @@ private:
 // 16 random bytes from libsodium (randombytes_buf). Call vault::core::initialize() first.
 [[nodiscard]] RecordId new_record_id();
 
+// What a file is, judged only from the first 100 bytes (the SQLite file header): a quick check
+// before restoring, so a wrong file is reported at once. It only reads, never opens the file as
+// a database, so the file can't be changed. A file that passes can still be damaged further in:
+// restoring checks it fully.
+enum class FileKind {
+    Missing,     // nothing there, not a regular file, or it can't be read
+    NotSqlite,   // not a SQLite database at all (a photo, a text file, ...)
+    NotVault,    // a SQLite database, but not one VAULT made (no "VALT" application id)
+    NewerVault,  // a VAULT file from a newer VAULT (schema version too high)
+    Vault,       // looks like a VAULT file
+};
+[[nodiscard]] FileKind peek_file_kind(const std::filesystem::path& path);
+
 struct StoredRecord {
     RecordId id{};
     Bytes body;
@@ -246,6 +259,14 @@ public:
     [[nodiscard]] Status write_recovery(const RecoveryWrap& recovery);
     // Removes it. Fine if there was none.
     [[nodiscard]] Status delete_recovery();
+
+    // --- Backup (B1) ---
+    // Writes a complete copy of this vault file to `target`, which must not exist yet (the
+    // caller writes to a temporary name and renames it when this succeeded). Made with SQLite's
+    // online backup API on this connection, so it works while the exclusive lock is held and
+    // copies the file exactly: the same encryption, header and recovery key. The copy is then
+    // checked (quick_check). On failure the half-written copy is removed.
+    [[nodiscard]] Status backup_to(const std::filesystem::path& target);
 
     // --- Inspection (for checks and tests) ---
     [[nodiscard]] Status read_pragmas(Pragmas& out);

@@ -109,6 +109,18 @@ bool same_details(const Entry& a, const Entry& b) {
            a.password_changed_at == b.password_changed_at;
 }
 
+bool same_backups(const std::vector<BackupRecord>& a, const std::vector<BackupRecord>& b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].at != b[i].at || a[i].path != b[i].path) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool same_settings(const Settings& a, const Settings& b) {
     return a.auto_lock_minutes == b.auto_lock_minutes && a.lock_warning_seconds == b.lock_warning_seconds &&
            a.lock_from_unlock == b.lock_from_unlock && a.lock_with_windows == b.lock_with_windows &&
@@ -117,7 +129,8 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.remember_searches == b.remember_searches && a.recent_generations == b.recent_generations &&
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
            a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
-           a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons;
+           a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons &&
+           a.last_backup_at == b.last_backup_at && same_backups(a.backups, b.backups);
 }
 
 bool same_preset(const GeneratorPreset& a, const GeneratorPreset& b) {
@@ -442,6 +455,9 @@ int main() {
         custom.passphrase_words = 3;
         custom.show_tooltips = false;
         custom.show_website_icons = false;
+        custom.last_backup_at = 1'800'000'000;
+        custom.backups = {BackupRecord{1'800'000'000, "D:\\Backups\\VAULT backup \xE2\x82\xAC.vault"},
+                          BackupRecord{1'700'000'000, "C:\\Users\\Demo\\Documents\\old.vault"}};
         const auto custom_back = decode_settings(encode_settings(custom).value_or(Bytes{}));
         CHECK(custom_back.has_value() && same_settings(*custom_back, custom));
 
@@ -451,6 +467,20 @@ int main() {
         odd.password_length = 500;
         const auto odd_back = decode_settings(encode_settings(odd).value_or(Bytes{}));
         CHECK(odd_back.has_value() && same_settings(*odd_back, sanitized(odd)));
+
+        // Backups are sanitized too: newest first, each path once, no empty or timeless entries,
+        // at most kMaxBackupHistory.
+        Settings many;
+        many.backups = {BackupRecord{5, "a.vault"}, BackupRecord{9, "b.vault"}, BackupRecord{7, "a.vault"},
+                        BackupRecord{0, "never.vault"}, BackupRecord{8, ""}};
+        const Settings tidy = sanitized(many);
+        CHECK(same_backups(tidy.backups, {BackupRecord{9, "b.vault"}, BackupRecord{7, "a.vault"}}));
+        for (int i = 1; i <= 30; ++i) {
+            many.backups.push_back(BackupRecord{100 + i, "many-" + std::to_string(i) + ".vault"});
+        }
+        const auto many_back = decode_settings(encode_settings(many).value_or(Bytes{}));
+        CHECK(many_back.has_value() && many_back->backups.size() == kMaxBackupHistory);
+        CHECK(many_back.has_value() && many_back->backups.front().at == 130);
 
         // A hand-made settings body with a value inside the format's range but outside the app's
         // (9 minutes) is accepted and sanitized on reading.

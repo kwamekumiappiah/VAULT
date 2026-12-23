@@ -156,6 +156,18 @@ std::int64_t secrets_in_file(const fs::path& path) {
     return statement.column_int64(0);
 }
 
+bool same_backups(const std::vector<BackupRecord>& a, const std::vector<BackupRecord>& b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].at != b[i].at || a[i].path != b[i].path) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool same_settings(const Settings& a, const Settings& b) {
     return a.auto_lock_minutes == b.auto_lock_minutes && a.lock_warning_seconds == b.lock_warning_seconds &&
            a.lock_from_unlock == b.lock_from_unlock && a.lock_with_windows == b.lock_with_windows &&
@@ -164,7 +176,8 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.remember_searches == b.remember_searches && a.recent_generations == b.recent_generations &&
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
            a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
-           a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons;
+           a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons &&
+           a.last_backup_at == b.last_backup_at && same_backups(a.backups, b.backups);
 }
 
 GeneratorPreset preset(const std::string& name, GeneratorPreset::Kind kind, int length) {

@@ -127,6 +127,10 @@ add_executable(vault
   src/ui/dialogs/confirm_dialog.cpp
   src/ui/dialogs/recovery_key_dialog.h
   src/ui/dialogs/recovery_key_dialog.cpp
+  src/ui/dialogs/backups_dialog.h
+  src/ui/dialogs/backups_dialog.cpp
+  src/ui/dialogs/restore_backup_dialog.h
+  src/ui/dialogs/restore_backup_dialog.cpp
   src/ui/dialogs/delete_category_dialog.h
   src/ui/dialogs/delete_item_dialog.h
   src/ui/dialogs/delete_item_dialog.cpp

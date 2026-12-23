@@ -2,6 +2,7 @@
 
 #include <sodium.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -154,7 +155,13 @@ constexpr std::uint8_t kPassphraseWords = 14;
 constexpr std::uint8_t kShowTooltips = 15;
 // W2: show website icons. Optional: left out while on (the default), like settings saved before W2.
 constexpr std::uint8_t kShowWebsiteIcons = 16;
-constexpr std::array<Spec, 16> kSpecs = {{
+// B1: when the last backup was made. Optional: left out while 0 (never), like settings before B1.
+constexpr std::uint8_t kLastBackupAt = 17;
+// B1: the backups made, newest first. Each item is "<seconds>\t<UTF-8 path>". Optional: left out
+// while there are none, like settings saved before it.
+constexpr std::uint8_t kBackups = 18;
+constexpr std::size_t kMaxBackupItemBytes = 24 + kMaxBackupPathBytes;
+constexpr std::array<Spec, 18> kSpecs = {{
     small_int(kAutoLockMinutes),
     small_int(kLockWarningSeconds),
     boolean(kLockFromUnlock),
@@ -171,6 +178,8 @@ constexpr std::array<Spec, 16> kSpecs = {{
     small_int(kPassphraseWords),
     optional_boolean(kShowTooltips),
     optional_boolean(kShowWebsiteIcons),
+    optional_int(kLastBackupAt),
+    {kBackups, Type::List, false, kMaxBackupItemBytes, 0, static_cast<std::int64_t>(kMaxBackupHistory)},
 }};
 }  // namespace settings
 
@@ -809,6 +818,16 @@ std::optional<Bytes> encode_settings(const Settings& value) {
     if (!clean.show_website_icons) {
         w.flag(s::kShowWebsiteIcons, false);  // left out while on (the default), like records saved before W2
     }
+    if (clean.last_backup_at > 0) {
+        w.integer(s::kLastBackupAt, clean.last_backup_at);  // left out while never
+    }
+    if (!clean.backups.empty()) {
+        std::vector<std::string> items;
+        for (const BackupRecord& backup : clean.backups) {
+            items.push_back(std::to_string(backup.at) + '\t' + backup.path);
+        }
+        w.list(s::kBackups, items);  // left out while none
+    }
     return finish(std::move(body), w);
 }
 
@@ -971,6 +990,29 @@ std::optional<Settings> decode_settings(const Bytes& body) {
     value.passphrase_words = f.small(s::kPassphraseWords);
     value.show_tooltips = !f.has(s::kShowTooltips) || f.flag(s::kShowTooltips);  // left out: on
     value.show_website_icons = !f.has(s::kShowWebsiteIcons) || f.flag(s::kShowWebsiteIcons);  // left out: on
+    value.last_backup_at = f.has(s::kLastBackupAt) ? std::max<std::int64_t>(0, f.integer(s::kLastBackupAt)) : 0;
+    if (f.has(s::kBackups)) {
+        for (const std::string& item : f.list(*table_of(s::kSpecs).find(s::kBackups))) {
+            // "<seconds>\t<path>": an item that doesn't read that way is skipped, not an error.
+            const std::size_t tab = item.find('\t');
+            if (tab == std::string::npos || tab == 0 || tab > 19) {
+                continue;
+            }
+            std::int64_t at = 0;
+            bool digits = true;
+            for (std::size_t i = 0; i < tab; ++i) {
+                const char c = item[i];
+                if (c < '0' || c > '9' || at > (kInt64Max - (c - '0')) / 10) {
+                    digits = false;
+                    break;
+                }
+                at = at * 10 + (c - '0');
+            }
+            if (digits) {
+                value.backups.push_back(BackupRecord{at, item.substr(tab + 1)});
+            }
+        }
+    }
     return sanitized(value);  // values from disk are always brought into range
 }
 

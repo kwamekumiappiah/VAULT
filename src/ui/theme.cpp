@@ -457,7 +457,19 @@ QLabel#themeTileText          { background: transparent; color: @text-primary; f
 QLabel#themeTileTextOff       { background: transparent; color: @text-disabled; font-size: @size-label; font-weight: @weight-label; }
 QPushButton#dataRow           { background-color: @glass-inner; border: 1px solid @border-subtle; border-radius: 12px; padding: 0; text-align: left; }
 QPushButton#dataRow QLabel    { background: transparent; }
-QLabel#dataRowTitle           { color: @text-disabled; font-size: @size-body; font-weight: @weight-body; }
+QLabel#dataRowTitle           { color: @text-primary; font-size: @size-body; font-weight: @weight-label; }
+QLabel#dataRowTitle:disabled  { color: @text-disabled; font-weight: @weight-body; }
+QLabel#dataRowHint            { color: @text-primary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QLabel#dataRowHint:disabled   { color: @text-disabled; }
+/* Backups dialog (B1) */
+QLabel#backupSection          { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-label; }
+QFrame#backupRow              { background-color: @glass-inner; border: 1px solid @border-subtle; border-radius: 12px; }
+QFrame#backupRow QLabel       { background: transparent; }
+QLabel#backupMissing          { color: @warning; font-size: @size-secondary; font-weight: @weight-secondary; }
+QScrollArea#backupList, QWidget#backupListContent { background: transparent; }
+QPushButton#primaryButton[small="true"] { padding: 5px 14px; border-radius: 8px; }
+QPushButton#dataRow:hover:enabled   { background-color: @glass-hover; border-color: @color-sky; }
+QPushButton#dataRow:pressed:enabled { background-color: @bg-elevated; }
 QFrame#statusCard QLabel#hint[warning="true"] { color: @warning; }
 
 /* First-run setup (M13) */

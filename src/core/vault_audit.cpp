@@ -204,6 +204,11 @@ SecurityChecks security_checks(const AuditReport& report, std::optional<Strength
     return checks;
 }
 
+CheckState backup_check(std::int64_t last_backup_at, std::int64_t now) {
+    constexpr std::int64_t kDue = static_cast<std::int64_t>(kBackupDueDays) * 24 * 60 * 60;
+    return last_backup_at > 0 && now - last_backup_at < kDue ? CheckState::Pass : CheckState::Warn;
+}
+
 PasswordFlags password_flags(const AuditReport& report) {
     PasswordFlags flags;
     flags.weak.insert(report.weak.begin(), report.weak.end());

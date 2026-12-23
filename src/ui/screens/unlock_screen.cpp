@@ -90,6 +90,17 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     column->addWidget(message_);
     column->addWidget(unlockButton_);
     column->addWidget(forgotButton_, 0, Qt::AlignHCenter);
+    // B1: the vault won't open (forgotten password, a damaged file): start again from a backup.
+    auto* restore = new QPushButton("Restore from a backup", card);
+    restore->setObjectName("securityLink");
+    restore->setCursor(Qt::PointingHandCursor);
+    restore->setToolTip("Replaces this vault with a backup. The vault here is kept next to it as a safety copy.");
+    column->addWidget(restore, 0, Qt::AlignHCenter);
+    connect(restore, &QPushButton::clicked, this, [this] {
+        if (!busy_) {
+            emit restoreRequested();
+        }
+    });
     column->addSpacing(6);
     column->addWidget(notice);
 

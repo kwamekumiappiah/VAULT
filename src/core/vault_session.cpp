@@ -1441,4 +1441,210 @@ Status VaultSession::remove_recovery_key(std::string_view master_password) {
     return Status();
 }
 
+// ---------------------------------------------------------------------------------------------
+// Backup and restore (B1)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+std::filesystem::path with_suffix(const std::filesystem::path& path, const char* suffix) {
+    std::filesystem::path result = path;
+    result += suffix;
+    return result;
+}
+
+// Removes a file and its (empty) rollback journal; fine if neither is there.
+void remove_quietly(const std::filesystem::path& path) {
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    std::filesystem::remove(with_suffix(path, "-journal"), ignored);
+}
+
+bool same_file(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code error;
+    const bool same = std::filesystem::equivalent(a, b, error);
+    return !error && same;
+}
+
+}  // namespace
+
+std::filesystem::path VaultSession::before_restore_path(const std::filesystem::path& vault) {
+    std::filesystem::path name = vault.stem();
+    name += "-before-restore";
+    name += vault.extension();
+    return vault.parent_path() / name;
+}
+
+Status VaultSession::make_backup(const std::filesystem::path& target, std::int64_t now) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (target.empty() || same_file(target, path_)) {
+        return invalid("A backup can't replace the vault itself");
+    }
+    // The time goes into the vault first, so the copy carries it too (a restored vault then
+    // shows when that backup was made). Put back if the copy fails.
+    // The backup is also added to the list the Backups dialog shows (newest first, one per path).
+    const Settings previous = settings_;
+    Settings stamped = settings_;
+    stamped.last_backup_at = now;
+    std::error_code absolute_error;
+    const std::filesystem::path where = std::filesystem::absolute(target, absolute_error);
+    stamped.backups.insert(stamped.backups.begin(),
+                           BackupRecord{now, (absolute_error ? target : where).u8string()});
+    if (Status status = save_settings(stamped); !status.ok()) {
+        return status;
+    }
+    const std::filesystem::path part = with_suffix(target, ".part");
+    remove_quietly(part);  // left over from a backup that was interrupted
+    Status status = from_storage(db_.backup_to(part), "Could not write the backup");
+    if (status.ok()) {
+        std::error_code error;
+        std::filesystem::remove(target, error);  // the person chose to replace it
+        std::filesystem::rename(part, target, error);
+        if (error) {
+            status = Status(ErrorCode::StorageFailed, "Could not finish writing the backup");
+        }
+    }
+    remove_quietly(part);
+    if (!status.ok()) {
+        Settings back = settings_;
+        back.last_backup_at = previous.last_backup_at;
+        back.backups = previous.backups;
+        static_cast<void>(save_settings(back));
+    }
+    return status;
+}
+
+Status VaultSession::forget_backup(std::string_view path) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    Settings changed = settings_;
+    changed.backups.erase(std::remove_if(changed.backups.begin(), changed.backups.end(),
+                                         [path](const BackupRecord& b) { return b.path == path; }),
+                          changed.backups.end());
+    if (changed.backups.size() == settings_.backups.size()) {
+        return Status();  // not in the list: nothing to do
+    }
+    return save_settings(changed);
+}
+
+bool VaultSession::discard_before_restore(const std::filesystem::path& vault) {
+    const std::filesystem::path before = before_restore_path(vault);
+    remove_quietly(before);
+    return !exists(before);
+}
+
+Status VaultSession::restore_backup(const std::filesystem::path& backup, const std::filesystem::path& vault,
+                                    std::string_view current_master_password, const RestoreSecret& secret,
+                                    RestoreResult& result) {
+    result = RestoreResult{};
+    if (vault.empty()) {
+        return invalid("No vault path");
+    }
+    if (is_unlocked()) {
+        if (!same_file(vault, path_)) {
+            return invalid("Restore replaces this session's own vault");
+        }
+        if (Status status = check_master_password(current_master_password); !status.ok()) {
+            result.current_password_wrong = status.code() == ErrorCode::WrongPasswordOrDamaged;
+            return status;  // the current vault stays exactly as it is
+        }
+    } else if (db_.is_open() || !key_.empty()) {
+        return Status(ErrorCode::Failed, "The session is half open");
+    }
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(backup, error))) {
+        return Status(ErrorCode::FileMissing, "The backup file doesn't exist");
+    }
+    if (exists(vault) && same_file(backup, vault)) {
+        return invalid("That file is the vault itself");
+    }
+    const bool use_recovery = !secret.recovery_code.empty();
+    if (use_recovery && secret.new_master_password.empty()) {
+        return invalid("The new master password is empty");
+    }
+    if (!use_recovery && secret.backup_password.empty()) {
+        return invalid("The backup's master password is empty");
+    }
+
+    // 1. A working copy next to the vault; the backup file itself is never opened for writing.
+    const std::filesystem::path copy = with_suffix(vault, ".restore");
+    remove_quietly(copy);
+    std::filesystem::copy_file(backup, copy, error);
+    if (error) {
+        remove_quietly(copy);
+        return Status(ErrorCode::StorageFailed, "Could not copy the backup");
+    }
+
+    // 2. It must open with what the person typed (this also upgrades an older layout, on the copy).
+    std::size_t items = 0;
+    {
+        VaultSession check;
+        Status opened = use_recovery
+                            ? check.recover(copy, secret.recovery_code, secret.new_master_password, secret.cost)
+                            : check.unlock(copy, secret.backup_password);
+        if (!opened.ok()) {
+            check.lock();
+            remove_quietly(copy);
+            if (opened.code() == ErrorCode::FileMissing) {
+                return Status(ErrorCode::Damaged, "The backup isn't a VAULT file");
+            }
+            return opened;
+        }
+        items = check.data().entries.size();
+        check.lock();
+    }
+
+    // 3. The swap: the current vault (if any) aside, the copy in its place. The list of backups
+    //    made is the person's, not the backup's: it is carried over (step 5), so restoring an old
+    //    backup doesn't make the newer backups disappear from the Backups dialog.
+    const bool carry = is_unlocked();
+    const std::vector<BackupRecord> made = settings_.backups;
+    const std::int64_t last_made = settings_.last_backup_at;
+    lock();
+    const std::filesystem::path before = before_restore_path(vault);
+    const bool had_vault = exists(vault);
+    if (had_vault) {
+        remove_quietly(before);
+        std::filesystem::rename(vault, before, error);
+        if (error) {
+            remove_quietly(copy);
+            return Status(ErrorCode::StorageFailed, "Could not set the current vault aside");
+        }
+        std::error_code ignored;
+        std::filesystem::remove(with_suffix(vault, "-journal"), ignored);
+    }
+    auto put_back = [&] {
+        remove_quietly(vault);
+        if (had_vault) {
+            std::error_code ignored;
+            std::filesystem::rename(before, vault, ignored);
+        }
+    };
+    std::filesystem::rename(copy, vault, error);
+    if (error) {
+        remove_quietly(copy);
+        put_back();
+        return Status(ErrorCode::StorageFailed, "Could not put the backup in place");
+    }
+
+    // 4. Open the restored vault.
+    const std::string_view password = use_recovery ? secret.new_master_password : secret.backup_password;
+    if (Status opened = unlock(vault, password); !opened.ok()) {
+        lock();
+        put_back();
+        return opened;
+    }
+    // 5. The backups list and last-backup time of the vault that was open, merged in.
+    if (carry) {
+        Settings merged = settings_;
+        merged.backups.insert(merged.backups.end(), made.begin(), made.end());
+        merged.last_backup_at = std::max(merged.last_backup_at, last_made);
+        static_cast<void>(save_settings(merged));  // only the list: the restore itself worked
+    }
+    result.items = items;
+    return Status();
+}
 }  // namespace vault::core
