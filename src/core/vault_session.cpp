@@ -1,6 +1,7 @@
 #include "core/vault_session.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <set>
 #include <system_error>
@@ -18,6 +19,11 @@ using session::ErrorCode;
 using session::Status;
 
 namespace {
+
+// The time now, in Unix seconds (D1: when an activity event happened).
+std::int64_t now_seconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 
 // ---------------------------------------------------------------------------------------------
 // Errors. Every message is a fixed text saying what was being done, plus the lower layer's own
@@ -549,9 +555,31 @@ Status VaultSession::load(std::vector<storage::StoredRecord>& records) {
             site_banners_[host] = std::move(*decoded);
             break;
         }
+        case record::Kind::History: {
+            std::optional<record::HistoryRecord> decoded = record::decode_history(stored.body);
+            if (!decoded || history_.count(decoded->credential_id) != 0) {
+                return damaged("A credential's activity in the vault file is damaged");
+            }
+            history_[decoded->credential_id] = HistorySlot{stored.id, std::move(decoded->events)};
+            break;
+        }
+        case record::Kind::OldPassword: {
+            const std::optional<record::OldPasswordRecord> decoded = record::decode_old_password(stored.body);
+            if (!decoded) {
+                return damaged("A previous password in the vault file is damaged");
+            }
+            old_passwords_[decoded->credential_id].push_back(
+                OldPasswordSlot{stored.id, decoded->retired_at, decoded->sequence});
+            break;
+        }
         case record::Kind::Password:  // passwords belong in the secrets table, never here
             return damaged("A record in the vault file is damaged");
         }
+    }
+    for (auto& [id, kept] : old_passwords_) {  // newest first
+        std::sort(kept.begin(), kept.end(), [](const OldPasswordSlot& a, const OldPasswordSlot& b) {
+            return a.sequence > b.sequence;
+        });
     }
 
     // The stored order. Records come out of the database in random-id order; the positions
@@ -616,6 +644,8 @@ void VaultSession::clear_contents() {
     }
     site_banners_.clear();
     site_banner_records_.clear();
+    history_.clear();        // only kinds and times: nothing to wipe
+    old_passwords_.clear();  // only record ids and times; the passwords stay encrypted in the file
     has_recovery_ = false;
     pending_recovery_.reset();
 }
@@ -626,13 +656,22 @@ void VaultSession::clear_contents() {
 
 Status VaultSession::require_unlocked() const { return is_unlocked() ? Status() : not_unlocked(); }
 
-storage::RecordId VaultSession::fresh_record_id() const {
+storage::RecordId VaultSession::fresh_record_id(const std::vector<storage::RecordId>& also_taken) const {
     // 16 random bytes collide with probability ~2^-128 per pair: in practice never. Checking
     // anyway costs nothing, and an upsert onto another record's id would silently overwrite it.
     for (;;) {
         const storage::RecordId id = storage::new_record_id();
         bool taken = settings_record_ == id ||
-                     std::find(preset_records_.begin(), preset_records_.end(), id) != preset_records_.end();
+                     std::find(preset_records_.begin(), preset_records_.end(), id) != preset_records_.end() ||
+                     std::find(also_taken.begin(), also_taken.end(), id) != also_taken.end();
+        for (const auto& [app_id, slot] : history_) {
+            taken = taken || slot.record == id;
+        }
+        for (const auto& [app_id, kept] : old_passwords_) {
+            for (const OldPasswordSlot& old : kept) {
+                taken = taken || old.record == id;
+            }
+        }
         for (const auto& [app_id, slot] : credential_slots_) {
             taken = taken || slot.record == id;
         }
@@ -731,6 +770,25 @@ Status VaultSession::save_credential(const Entry& details, std::optional<std::st
         stored.has_password = !is_new && find_credential(details.id)->has_password;
     }
 
+    // D1: what this save changed, for the credential's activity, and whether the password it
+    // replaces is kept as a previous one.
+    const std::int64_t now = now_seconds();
+    const Entry* before = is_new ? nullptr : find_credential(details.id);
+    std::vector<history::Event> log;
+    bool log_changed = false;
+    if (before != nullptr) {
+        const history::PasswordChange change = set_password     ? history::PasswordChange::Set
+                                               : clear_password ? history::PasswordChange::Removed
+                                                                : history::PasswordChange::Kept;
+        const std::vector<history::Event> events = history::events_for_save(*before, stored, change, now);
+        if (!events.empty()) {
+            log = history_of(details.id);
+            history::add(log, events);
+            log_changed = true;
+        }
+    }
+    const bool keep_old = set_password && before != nullptr && before->has_password && settings_.keep_password_history;
+
     storage::Transaction transaction;
     if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
         wipe_entry(stored);
@@ -751,6 +809,11 @@ Status VaultSession::save_credential(const Entry& details, std::optional<std::st
                                      return put_credential(record, entry, position);
                                  });
     }
+    std::vector<storage::RecordId> picked{slot.record};
+    std::vector<OldPasswordSlot> kept;
+    if (status.ok() && keep_old) {  // before the new password replaces it
+        status = keep_old_password(details.id, slot.record, now, picked, kept);
+    }
     if (status.ok() && set_password) {
         status = from_crypto(vault_file::put_secret(db_, key_, slot.record, *secret_body), "Could not save a password");
     }
@@ -760,12 +823,30 @@ Status VaultSession::save_credential(const Entry& details, std::optional<std::st
             status = from_storage(deleted, "Could not delete a password");
         }
     }
+    storage::RecordId history_record{};
+    if (status.ok() && log_changed) {
+        const auto found_log = history_.find(details.id);
+        history_record = found_log != history_.end() ? found_log->second.record : fresh_record_id(picked);
+        status = put_history(history_record, details.id, log);
+    }
+    if (status.ok() && is_new) {
+        status = delete_extras(details.id);  // left by an earlier credential with this id, if any
+    }
     if (status.ok()) {
         status = from_storage(transaction.commit(), "Could not save the changes");
     }
     if (!status.ok()) {
         wipe_entry(stored);
         return status;  // `transaction` rolls back if it wasn't committed
+    }
+    if (is_new) {
+        forget_extras(details.id);
+    }
+    if (log_changed) {
+        history_[details.id] = HistorySlot{history_record, std::move(log)};
+    }
+    if (keep_old) {
+        old_passwords_[details.id] = std::move(kept);
     }
 
     // Saved: now what data() shows.
@@ -798,9 +879,13 @@ Status VaultSession::delete_credential(std::int64_t id) {
     if (storage::Status status = db_.delete_record(found->second.record); !status.ok()) {
         return from_storage(status, "Could not delete a credential");
     }
+    if (Status status = delete_extras(id); !status.ok()) {  // its activity and previous passwords
+        return status;
+    }
     if (Status status = from_storage(transaction.commit(), "Could not save the changes"); !status.ok()) {
         return status;
     }
+    forget_extras(id);
     credential_slots_.erase(found);
     const auto it = std::find_if(data_.entries.begin(), data_.entries.end(),
                                  [id](const Entry& entry) { return entry.id == id; });
@@ -851,12 +936,34 @@ Status VaultSession::save_credentials(const std::vector<Entry>& details) {
         return from_storage(status, "Could not start saving");
     }
     Status status;
+    const std::int64_t now = now_seconds();
+    std::map<std::int64_t, HistorySlot> logs;  // D1: the activity of those that changed
+    std::vector<storage::RecordId> picked;
     for (const Entry& entry : stored) {
         const Slot& slot = credential_slots_.at(entry.id);
         status = put_credential(slot.record, entry, slot.position);
         if (!status.ok()) {
             break;
         }
+        const std::vector<history::Event> events =
+            history::events_for_save(*find_credential(entry.id), entry, history::PasswordChange::Kept, now);
+        if (events.empty()) {
+            continue;
+        }
+        HistorySlot log;
+        const auto found_log = history_.find(entry.id);
+        if (found_log != history_.end()) {
+            log = found_log->second;
+        } else {
+            log.record = fresh_record_id(picked);
+            picked.push_back(log.record);
+        }
+        history::add(log.events, events);
+        status = put_history(log.record, entry.id, log.events);
+        if (!status.ok()) {
+            break;
+        }
+        logs[entry.id] = std::move(log);
     }
     if (status.ok()) {
         status = from_storage(transaction.commit(), "Could not save the changes");
@@ -864,6 +971,9 @@ Status VaultSession::save_credentials(const std::vector<Entry>& details) {
     if (!status.ok()) {
         wipe_all();
         return status;  // rolled back: nothing changed
+    }
+    for (auto& [id, log] : logs) {
+        history_[id] = std::move(log);
     }
     for (Entry& entry : stored) {
         Entry* current = find_by_id(data_.entries, entry.id);
@@ -893,11 +1003,15 @@ Status VaultSession::delete_credentials(const std::vector<std::int64_t>& ids) {
         if (storage::Status status = db_.delete_record(credential_slots_.at(id).record); !status.ok()) {
             return from_storage(status, "Could not delete a credential");  // rolled back
         }
+        if (Status status = delete_extras(id); !status.ok()) {
+            return status;  // rolled back
+        }
     }
     if (Status status = from_storage(transaction.commit(), "Could not save the changes"); !status.ok()) {
         return status;
     }
     for (const std::int64_t id : ids) {
+        forget_extras(id);
         credential_slots_.erase(id);
         const auto it = std::find_if(data_.entries.begin(), data_.entries.end(),
                                      [id](const Entry& entry) { return entry.id == id; });
@@ -960,6 +1074,207 @@ Status VaultSession::password_of(std::int64_t id, SecretBytes& out) {
         return damaged("A password in the vault file is damaged");
     }
     return Status();  // `body` (the padded plaintext) wipes itself here
+}
+
+// ---------------------------------------------------------------------------------------------
+// Activity and previous passwords (D1)
+// ---------------------------------------------------------------------------------------------
+
+const std::vector<history::Event>& VaultSession::history_of(std::int64_t id) const {
+    static const std::vector<history::Event> kNone;
+    const auto found = history_.find(id);
+    return found == history_.end() ? kNone : found->second.events;
+}
+
+std::vector<std::int64_t> VaultSession::old_password_dates(std::int64_t id) const {
+    std::vector<std::int64_t> dates;
+    const auto found = old_passwords_.find(id);
+    if (found != old_passwords_.end()) {
+        for (const OldPasswordSlot& old : found->second) {
+            dates.push_back(old.retired_at);
+        }
+    }
+    return dates;
+}
+
+Status VaultSession::old_password_of(std::int64_t id, std::size_t index, SecretBytes& out) {
+    out.clear();
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    const auto found = old_passwords_.find(id);
+    if (found == old_passwords_.end() || index >= found->second.size()) {
+        return Status(ErrorCode::NotFound, "No such previous password");
+    }
+    SecretBytes body;
+    const crypto::Status status = vault_file::get_secret(db_, key_, found->second[index].record, body);
+    if (!status.ok()) {
+        return from_crypto(status, "Could not read a previous password");
+    }
+    if (!record::decode_password(body, out)) {
+        return damaged("A previous password in the vault file is damaged");
+    }
+    return Status();
+}
+
+Status VaultSession::record_use(std::int64_t id, history::EventKind kind, std::int64_t now) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (!history::is_use(kind)) {
+        return invalid("Only a use can be recorded this way");
+    }
+    const auto found = credential_slots_.find(id);
+    if (found == credential_slots_.end()) {
+        return Status(ErrorCode::NotFound, "No credential has that id");
+    }
+    Entry stored = *find_credential(id);
+    stored.last_used_at = now;
+    HistorySlot log;
+    const auto found_log = history_.find(id);
+    if (found_log != history_.end()) {
+        log = found_log->second;
+    } else {
+        log.record = fresh_record_id();
+    }
+    history::add(log.events, {history::Event{now, kind, 0}});
+
+    storage::Transaction transaction;
+    Status status = from_storage(storage::Transaction::begin(db_, transaction), "Could not start saving");
+    if (status.ok()) {
+        status = put_credential(found->second.record, stored, found->second.position);
+    }
+    if (status.ok()) {
+        status = put_history(log.record, id, log.events);
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    wipe_entry(stored);
+    if (!status.ok()) {
+        return status;
+    }
+    find_by_id(data_.entries, id)->last_used_at = now;
+    history_[id] = std::move(log);
+    return Status();
+}
+
+Status VaultSession::clear_history(std::int64_t id) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (credential_slots_.count(id) == 0) {
+        return Status(ErrorCode::NotFound, "No credential has that id");
+    }
+    storage::Transaction transaction;
+    Status status = from_storage(storage::Transaction::begin(db_, transaction), "Could not start saving");
+    if (status.ok()) {
+        status = delete_extras(id);
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    if (status.ok()) {
+        forget_extras(id);
+    }
+    return status;
+}
+
+Status VaultSession::clear_password_history() {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    storage::Transaction transaction;
+    Status status = from_storage(storage::Transaction::begin(db_, transaction), "Could not start saving");
+    for (const auto& [id, kept] : old_passwords_) {
+        for (const OldPasswordSlot& old : kept) {
+            if (!status.ok()) {
+                break;
+            }
+            const storage::Status deleted = db_.delete_record(old.record);  // its secret goes with it
+            if (!deleted.ok() && deleted.code() != storage::ErrorCode::NotFound) {
+                status = from_storage(deleted, "Could not delete a previous password");
+            }
+        }
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the changes");
+    }
+    if (status.ok()) {
+        old_passwords_.clear();
+    }
+    return status;
+}
+
+Status VaultSession::delete_extras(std::int64_t id) {
+    std::vector<storage::RecordId> records;
+    if (const auto found = history_.find(id); found != history_.end()) {
+        records.push_back(found->second.record);
+    }
+    if (const auto found = old_passwords_.find(id); found != old_passwords_.end()) {
+        for (const OldPasswordSlot& old : found->second) {
+            records.push_back(old.record);
+        }
+    }
+    for (const storage::RecordId& record : records) {
+        const storage::Status deleted = db_.delete_record(record);  // a previous password's secret goes with it
+        if (!deleted.ok() && deleted.code() != storage::ErrorCode::NotFound) {
+            return from_storage(deleted, "Could not delete a credential's activity");
+        }
+    }
+    return Status();
+}
+
+void VaultSession::forget_extras(std::int64_t id) {
+    history_.erase(id);
+    old_passwords_.erase(id);
+}
+
+Status VaultSession::put_history(const storage::RecordId& record, std::int64_t id,
+                                 const std::vector<history::Event>& events) {
+    std::optional<storage::Bytes> body = record::encode_history(record::HistoryRecord{id, events});
+    if (!body) {
+        return invalid("A credential's activity could not be stored");
+    }
+    const crypto::Status status = vault_file::put_record(db_, key_, record, *body);
+    wipe_bytes(*body);
+    return from_crypto(status, "Could not save a credential's activity");
+}
+
+Status VaultSession::keep_old_password(std::int64_t id, const storage::RecordId& credential_record, std::int64_t now,
+                                       std::vector<storage::RecordId>& picked, std::vector<OldPasswordSlot>& kept) {
+    const auto found = old_passwords_.find(id);
+    kept = found != old_passwords_.end() ? found->second : std::vector<OldPasswordSlot>{};
+    SecretBytes body;
+    if (!vault_file::get_secret(db_, key_, credential_record, body).ok()) {
+        // The password being replaced can't be read (e.g. damaged): it can't be kept, but that
+        // mustn't stop the new one, which is just what a damaged password needs.
+        return Status();
+    }
+    const std::int64_t sequence = kept.empty() ? 0 : kept.front().sequence + 1;
+    std::optional<storage::Bytes> details = record::encode_old_password(record::OldPasswordRecord{id, now, sequence});
+    if (!details) {
+        return invalid("A previous password could not be kept");
+    }
+    const storage::RecordId record = fresh_record_id(picked);
+    picked.push_back(record);
+    Status status = from_crypto(vault_file::put_record(db_, key_, record, *details), "Could not keep a previous password");
+    if (status.ok()) {
+        // The same encrypted-by-record body format as a credential's password, bound to this record.
+        status = from_crypto(vault_file::put_secret(db_, key_, record, body), "Could not keep a previous password");
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    kept.insert(kept.begin(), OldPasswordSlot{record, now, sequence});
+    while (kept.size() > history::kMaxOldPasswords) {  // the oldest go, and their secrets with them
+        const storage::Status deleted = db_.delete_record(kept.back().record);
+        if (!deleted.ok() && deleted.code() != storage::ErrorCode::NotFound) {
+            return from_storage(deleted, "Could not delete an old previous password");
+        }
+        kept.pop_back();
+    }
+    return Status();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1042,6 +1357,9 @@ Status VaultSession::delete_category(std::int64_t id, CategoryCredentials creden
         const Slot& slot = credential_slots_.at(entry.id);
         if (credentials == CategoryCredentials::Delete) {
             status = from_storage(db_.delete_record(slot.record), "Could not delete a credential");
+            if (status.ok()) {
+                status = delete_extras(entry.id);
+            }
         } else {
             Entry uncategorized = entry;
             uncategorized.category_id.reset();
@@ -1070,6 +1388,7 @@ Status VaultSession::delete_category(std::int64_t id, CategoryCredentials creden
         // remove_if keeps the others in order; the removed ones are wiped first.
         for (Entry& entry : data_.entries) {
             if (entry.category_id == id) {
+                forget_extras(entry.id);
                 credential_slots_.erase(entry.id);
                 wipe_entry(entry);  // also resets category_id, so mark it for removal below
                 entry.id = 0;       // ids are always > 0 in a session: 0 marks "deleted"
@@ -1145,6 +1464,9 @@ Status VaultSession::save_settings(const Settings& settings) {
     wipe_secret(settings_.generator_preset);
     settings_ = clean;
     settings_record_ = record;
+    if (!clean.keep_password_history && !old_passwords_.empty()) {
+        return clear_password_history();  // D1: off means none are kept, the earlier ones included
+    }
     return Status();
 }
 

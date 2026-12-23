@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -151,6 +152,37 @@ inline constexpr int kBackupDueDays = 30;
 // Empty while nothing is checked (like AuditReport::score).
 [[nodiscard]] std::optional<int> overall_score(const AuditReport& report, const SecurityChecks& checks,
                                                CheckState backup);
+
+// --- One credential's Security tab (D1) ---
+
+// How its website address is reached.
+enum class SiteSafety {
+    None,       // no website
+    Secure,     // https://
+    NotSecure,  // http://: what is typed there can be read on the way
+    Unknown,    // something else (no scheme, another kind of address)
+};
+[[nodiscard]] SiteSafety site_safety(const std::string& url);
+
+struct CredentialSecurity {
+    bool has_password = false;
+    bool unreadable = false;  // its password could not be decrypted
+    bool checked = false;     // its strength is known (has a PasswordCheck)
+    Strength strength = Strength::Weak;
+    std::vector<std::int64_t> reused_with;  // the other credentials with the same password, in the entries' order
+    bool old = false;                       // password_is_old
+    std::int64_t password_set_at = 0;       // password_date
+    SiteSafety site = SiteSafety::None;
+
+    // Nothing to do: a checked, strong-enough (Good or better), unique, recent password, and a
+    // secure or no website.
+    [[nodiscard]] bool fine() const;
+};
+// What VAULT knows about `entry`'s password and website, from the vault's audit (`report`) and
+// the checks behind it.
+[[nodiscard]] CredentialSecurity credential_security(const Entry& entry, const AuditReport& report,
+                                                     const std::unordered_map<std::int64_t, PasswordCheck>& checks,
+                                                     std::int64_t now);
 
 // The ids for is:weak, is:fair and is:reused (see core/search.h).
 [[nodiscard]] PasswordFlags password_flags(const AuditReport& report);

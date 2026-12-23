@@ -12,6 +12,7 @@
 
 #include "core/crypto.h"
 #include "core/entry.h"
+#include "core/history.h"
 #include "core/password_generator.h"
 #include "core/secret_bytes.h"
 #include "core/settings.h"
@@ -216,6 +217,30 @@ public:
     // it has none, Damaged if it doesn't decrypt.
     [[nodiscard]] session::Status password_of(std::int64_t id, SecretBytes& out);
 
+    // --- Activity and previous passwords (D1) ---
+    //
+    // Each credential's activity (core/history.h) is recorded by the saves above (what changed,
+    // never a value) and by record_use. Its previous passwords are kept, encrypted, when a save
+    // replaces a password and settings().keep_password_history is on (the newest
+    // history::kMaxOldPasswords). Deleting a credential deletes both.
+
+    // Newest first; empty if nothing is known.
+    [[nodiscard]] const std::vector<history::Event>& history_of(std::int64_t id) const;
+    // When each kept previous password was replaced, newest first (index 0 = the last one).
+    [[nodiscard]] std::vector<std::int64_t> old_password_dates(std::int64_t id) const;
+    // Decrypts previous password `index` (as old_password_dates lists them) into `out`, like
+    // password_of. NotFound for an unknown id or index.
+    [[nodiscard]] session::Status old_password_of(std::int64_t id, std::size_t index, SecretBytes& out);
+    // A use (history::is_use): the credential's last-used time becomes `now` and the event is
+    // added, in one transaction. Invalid for a kind that isn't a use.
+    [[nodiscard]] session::Status record_use(std::int64_t id, history::EventKind kind, std::int64_t now);
+    // Deletes the credential's activity and its previous passwords.
+    [[nodiscard]] session::Status clear_history(std::int64_t id);
+    // Deletes every credential's previous passwords (Settings: keep previous passwords off).
+    // Deletes every kept previous password. save_settings does this when keep_password_history
+    // is switched off.
+    [[nodiscard]] session::Status clear_password_history();
+
     // --- Categories ---
 
     // Adds or updates the category `category.id` (must be > 0). An existing one keeps its place;
@@ -368,7 +393,8 @@ private:
     // Checks `master_password` against the stored header (as change_master_password does).
     [[nodiscard]] session::Status check_master_password(std::string_view master_password);
     // A record id not used by any record this session knows of.
-    [[nodiscard]] storage::RecordId fresh_record_id() const;
+    // `also_taken`: ids picked in this same save, not in the maps yet.
+    [[nodiscard]] storage::RecordId fresh_record_id(const std::vector<storage::RecordId>& also_taken = {}) const;
     // Encrypts and stores one credential / category body (in an open transaction). The padded
     // plaintext body is wiped afterwards.
     [[nodiscard]] session::Status put_credential(const storage::RecordId& record, const Entry& entry,
@@ -380,6 +406,25 @@ private:
     [[nodiscard]] session::Status load(std::vector<storage::StoredRecord>& records);
     // Drops everything decoded, wiping the strings first.
     void clear_contents();
+
+    // D1 helpers. Inside a transaction: delete_extras removes credential `id`'s activity and
+    // previous passwords from the file; put_history stores its activity. After the commit,
+    // forget_extras drops them from memory.
+    [[nodiscard]] session::Status delete_extras(std::int64_t id);
+    void forget_extras(std::int64_t id);
+    [[nodiscard]] session::Status put_history(const storage::RecordId& record, std::int64_t id,
+                                              const std::vector<history::Event>& events);
+    struct OldPasswordSlot {
+        storage::RecordId record{};
+        std::int64_t retired_at = 0;
+        std::int64_t sequence = 0;
+    };
+    // Inside a transaction: the password now stored for `credential_record` becomes credential
+    // `id`'s newest previous password; the oldest past kMaxOldPasswords go. `kept`: the new list,
+    // to use after the commit. `picked`: record ids already chosen in this save.
+    [[nodiscard]] session::Status keep_old_password(std::int64_t id, const storage::RecordId& credential_record,
+                                                    std::int64_t now, std::vector<storage::RecordId>& picked,
+                                                    std::vector<OldPasswordSlot>& kept);
 
     storage::Database db_;
     crypto::SecureKey key_;
@@ -397,6 +442,12 @@ private:
     std::map<std::string, storage::RecordId> site_icon_records_;  // by host
     std::map<std::string, site_icon::SiteBanner> site_banners_;    // by host (W3)
     std::map<std::string, storage::RecordId> site_banner_records_; // by host
+    struct HistorySlot {
+        storage::RecordId record{};
+        std::vector<history::Event> events;  // newest first
+    };
+    std::map<std::int64_t, HistorySlot> history_;                         // D1: by Entry::id
+    std::map<std::int64_t, std::vector<OldPasswordSlot>> old_passwords_;  // D1: by Entry::id, newest first
     bool has_recovery_ = false;
     // A recovery key made but not saved yet (make_recovery_key). Its wrapped key is ciphertext:
     // nothing secret is kept here; the code itself was handed to the caller.

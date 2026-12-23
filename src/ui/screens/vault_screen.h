@@ -228,7 +228,14 @@ private:
     void copyField(std::int64_t id, const char* field);
     void revealPassword(std::int64_t id);
     void openWebsite(std::int64_t id);
-    void markUsed(std::int64_t id);
+    // `use`: the activity event (D1); none for a use that isn't one (copying the website).
+    void markUsed(std::int64_t id, std::optional<core::history::EventKind> use);
+    // D1: the detail's Security and Activity tabs for `entry` (`animate`: newly chosen).
+    void showSecurityTab(const core::Entry& entry, bool animate);
+    void showActivityTab(const core::Entry& entry, bool animate);
+    // Decrypts previous password `index` of credential `id` to show it, or to copy it.
+    void revealOldPassword(std::int64_t id, std::size_t index, bool copy);
+    void clearHistory(std::int64_t id);  // asks first
 
     const core::Category* findCategory(std::int64_t id) const;
     const core::Entry* findEntry(std::int64_t id) const;

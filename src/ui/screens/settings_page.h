@@ -104,6 +104,7 @@ private:
     QComboBox* revealHide_ = nullptr;
     ToggleSwitch* lockOnMinimize_ = nullptr;
     ToggleSwitch* rememberSearches_ = nullptr;
+    ToggleSwitch* keepOldPasswords_ = nullptr;  // D1
     ToggleSwitch* showTooltips_ = nullptr;
     // M17: Appearance
     core::Preferences appearance_;

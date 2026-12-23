@@ -26,6 +26,8 @@ class CountdownBar;
 class ItemBanner;
 class EntryIconLabel;
 class DetailWelcome;
+class SecurityTab;
+class ActivityTab;
 
 // The selected entry, like docs/design/reference/vault-main.png:
 // - a header card: monogram, title (cut with "…" and a tooltip if too long), description and
@@ -49,6 +51,8 @@ public:
 
     std::int64_t shownId() const { return shownId_; }  // 0 = none
     DetailWelcome* welcome() const { return welcome_; }  // shown while no item is chosen
+    SecurityTab* securityTab() const { return security_; }  // D1: filled by the vault screen
+    ActivityTab* activityTab() const { return activity_; }
 
     void revealPassword(const QString& password);  // shows it for the Settings time, then hides it again
     void setRevealSeconds(int seconds);  // Settings: 10, 30 or 60 s; 0 = until hidden by hand (or lock)
@@ -119,10 +123,9 @@ private:
     CountdownBar* revealBar_ = nullptr;              // time left before the password hides
     QPropertyAnimation* revealAnimation_ = nullptr;  // drains revealBar_; hides when finished
 
-    // Activity and Notes tabs, footer
-    QLabel* createdAt_ = nullptr;
-    QLabel* updatedAt_ = nullptr;
-    QLabel* usedAt_ = nullptr;
+    // Security, Activity and Notes tabs, footer
+    SecurityTab* security_ = nullptr;  // D1
+    ActivityTab* activity_ = nullptr;  // D1
     QPlainTextEdit* notes_ = nullptr;  // read-only: wraps every line, scrolls when long
     FooterDates* footer_ = nullptr;
 

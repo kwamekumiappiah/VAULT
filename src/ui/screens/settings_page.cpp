@@ -544,6 +544,7 @@ QWidget* SettingsPage::buildSecurity() {
         revealHide_->addItem(seconds == 0 ? QString("Never") : QString("%1 seconds").arg(seconds), seconds);
     }
     rememberSearches_ = new ToggleSwitch;
+    keepOldPasswords_ = new ToggleSwitch;
     recentGenerations_ = new ToggleSwitch;
     websiteIcons_ = new ToggleSwitch;
     recentMinutes_ = combo(body, 140);
@@ -553,6 +554,10 @@ QWidget* SettingsPage::buildSecurity() {
     auto* privacy = new Group(body);
     privacy->add(settingRow("eye", "Hide shown passwords after",
                             "A password you reveal in the details goes back to dots by itself.", revealHide_, privacy));
+    privacy->add(settingRow("rotate-ccw-key", "Keep previous passwords",
+                            "When you change a password, the last 5 are kept, encrypted, in its Activity tab. "
+                            "Off: the kept ones are deleted.",
+                            keepOldPasswords_, privacy));
     privacy->add(settingRow("search", "Remember recent searches",
                             "Shown under an empty search box; kept in memory only and cleared on lock.",
                             rememberSearches_, privacy));
@@ -567,6 +572,7 @@ QWidget* SettingsPage::buildSecurity() {
     layout->addWidget(privacy);
     connect(revealHide_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
     connect(rememberSearches_, &ToggleSwitch::toggled, this, [this] { changed(); });
+    connect(keepOldPasswords_, &ToggleSwitch::toggled, this, [this] { changed(); });
     connect(recentGenerations_, &ToggleSwitch::toggled, this, [this] { changed(); });
     connect(websiteIcons_, &ToggleSwitch::toggled, this, [this] { changed(); });
     connect(recentMinutes_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
@@ -1107,6 +1113,7 @@ void SettingsPage::setSettings(const core::Settings& settings) {
     revealHide_->setCurrentIndex(std::max(0, revealHide_->findData(settings_.reveal_hide_seconds)));
     lockOnMinimize_->setCheckedNow(settings_.lock_on_minimize);
     rememberSearches_->setCheckedNow(settings_.remember_searches);
+    keepOldPasswords_->setCheckedNow(settings_.keep_password_history);
     showTooltips_->setCheckedNow(settings_.show_tooltips);
     websiteIcons_->setCheckedNow(settings_.show_website_icons);
     recentGenerations_->setCheckedNow(settings_.recent_generations);
@@ -1167,6 +1174,7 @@ void SettingsPage::changed() {
     next.reveal_hide_seconds = revealHide_->currentData().toInt();
     next.lock_on_minimize = lockOnMinimize_->isChecked();
     next.remember_searches = rememberSearches_->isChecked();
+    next.keep_password_history = keepOldPasswords_->isChecked();
     next.show_tooltips = showTooltips_->isChecked();
     next.show_website_icons = websiteIcons_->isChecked();
     next.recent_generations = recentGenerations_->isChecked();

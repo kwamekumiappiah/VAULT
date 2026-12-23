@@ -283,6 +283,40 @@ int main() {
         }
     }
 
+    // --- D1: one credential's Security tab ---
+    {
+        CHECK(site_safety("") == SiteSafety::None);
+        CHECK(site_safety("HTTPS://mail.example.com") == SiteSafety::Secure);
+        CHECK(site_safety("http://mail.example.com") == SiteSafety::NotSecure);
+        CHECK(site_safety("mail.example.com") == SiteSafety::Unknown);
+
+        Entry mail;
+        mail.id = 1;
+        mail.has_password = true;
+        mail.url = "https://mail.example.com";
+        mail.created_at = 1'800'000'000;
+        mail.password_changed_at = 1'800'000'000;
+        AuditReport report;
+        report.reused = {{1, 3, 2}};
+        std::unordered_map<std::int64_t, PasswordCheck> found;
+        found[1] = PasswordCheck{Strength::Strong, {}};
+        const std::int64_t later = 1'800'000'000 + 10 * 24 * 60 * 60;
+        CredentialSecurity one = credential_security(mail, report, found, later);
+        CHECK(one.checked && one.strength == Strength::Strong && one.site == SiteSafety::Secure);
+        CHECK((one.reused_with == std::vector<std::int64_t>{3, 2}) && !one.old && one.password_set_at == 1'800'000'000);
+        CHECK(!one.fine());  // reused
+        report.reused.clear();
+        CHECK(credential_security(mail, report, found, later).fine());
+        CHECK(!credential_security(mail, report, found, later + kOldPasswordSeconds).fine());  // old
+        report.unreadable = {1};
+        const CredentialSecurity damaged = credential_security(mail, report, found, later);
+        CHECK(damaged.unreadable && !damaged.checked && !damaged.fine());
+        Entry none = mail;
+        none.has_password = false;
+        const CredentialSecurity empty = credential_security(none, AuditReport{}, found, later);
+        CHECK(!empty.has_password && !empty.checked && !empty.fine());
+    }
+
     // --- M17: the overall score is 100 only when nothing needs a look ---
     {
         AuditReport fine;

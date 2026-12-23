@@ -130,7 +130,8 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
            a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
            a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons &&
-           a.last_backup_at == b.last_backup_at && same_backups(a.backups, b.backups);
+           a.last_backup_at == b.last_backup_at && same_backups(a.backups, b.backups) &&
+           a.keep_password_history == b.keep_password_history;
 }
 
 bool same_preset(const GeneratorPreset& a, const GeneratorPreset& b) {
@@ -688,7 +689,7 @@ int main() {
                 CHECK(nothing_accepts(changed));
                 CHECK(!kind_of(changed));
             }
-            for (const unsigned char kind : {0, 8, 255}) {  // 6 and 7: site icon (W2) and banner (W3)
+            for (const unsigned char kind : {0, 10, 255}) {  // 6-9: icon (W2), banner (W3), history, old password (D1)
                 Bytes changed = body;
                 changed[1] = kind;
                 CHECK(nothing_accepts(changed));
@@ -948,6 +949,42 @@ int main() {
         bad = banner;
         bad.host = "localhost";
         CHECK(!encode_site_banner(bad));
+    }
+
+    // --- A credential's activity and previous passwords (D1) ---
+    {
+        HistoryRecord log;
+        log.credential_id = 42;
+        log.events = {history::Event{1'800'000'200, history::EventKind::CopiedPassword, 0},
+                      history::Event{1'800'000'100, history::EventKind::Edited, history::kTitle | history::kTags}};
+        const std::optional<Bytes> body = encode_history(log);
+        CHECK(body.has_value() && kind_of(*body) == Kind::History);
+        const auto back = decode_history(body.value_or(Bytes{}));
+        CHECK(back.has_value() && back->credential_id == 42 && back->events == log.events);
+        CHECK(body.has_value() && every_truncation_refused(*body));
+        CHECK(decode_history(encode_history(HistoryRecord{42, {}}).value_or(Bytes{})).has_value());  // empty is fine
+
+        HistoryRecord bad = log;
+        bad.credential_id = 0;
+        CHECK(!encode_history(bad));
+        bad = log;
+        bad.events[0].at = -1;
+        CHECK(!encode_history(bad));
+        bad = log;
+        bad.events[1].fields = 1u << 20;  // not a field VAULT has
+        CHECK(!encode_history(bad));
+        bad = log;
+        bad.events.assign(history::kMaxEvents + 1, log.events[0]);
+        CHECK(!encode_history(bad));
+
+        const std::optional<Bytes> old = encode_old_password(OldPasswordRecord{42, 1'800'000'300, 3});
+        CHECK(old.has_value() && kind_of(*old) == Kind::OldPassword);
+        const auto old_back = decode_old_password(old.value_or(Bytes{}));
+        CHECK(old_back.has_value() && old_back->credential_id == 42 && old_back->retired_at == 1'800'000'300 &&
+              old_back->sequence == 3);
+        CHECK(old.has_value() && every_truncation_refused(*old));
+        CHECK(old.has_value() && !decode_history(*old) && !decode_credential(*old));  // never read as another kind
+        CHECK(!encode_old_password(OldPasswordRecord{42, -5, 0}));
     }
 
     return vault::test::result();

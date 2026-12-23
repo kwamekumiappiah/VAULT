@@ -32,6 +32,9 @@
 #include "ui/widgets/detail_welcome.h"
 #include "ui/widgets/item_banner.h"
 #include "ui/widgets/elided_label.h"
+#include "ui/widgets/activity_tab.h"
+#include "ui/widgets/field_card.h"
+#include "ui/widgets/security_tab.h"
 #include "ui/widgets/entry_icon_label.h"
 
 namespace vault::ui {
@@ -42,7 +45,6 @@ const char* const kPasswordMask = "••••••••••••";
 constexpr int kRevealMs = 30'000;
 constexpr int kCopiedFeedbackMs = 1'500;
 constexpr int kMonogramSide = 56;
-constexpr int kFieldIcon = 18;
 constexpr int kButtonIcon = 16;
 constexpr int kStarCanvas = 26;     // the header star is drawn in a square this big
 constexpr int kStarSide = 18;       // its normal size inside that square
@@ -58,56 +60,6 @@ QToolButton* makeIconButton(const char* iconName, const QString& tooltip, QWidge
     button->setToolTip(tooltip);
     button->setCursor(Qt::PointingHandCursor);
     return button;
-}
-
-// One field card: [icon]  Caption         [buttons]
-//                         value
-struct FieldCard {
-    QFrame* frame = nullptr;
-    QVBoxLayout* values = nullptr;   // add the value widget(s) here
-    QHBoxLayout* buttons = nullptr;  // add the action buttons here
-};
-
-FieldCard makeFieldCard(const char* iconName, const QString& caption, QWidget* parent) {
-    FieldCard card;
-    card.frame = new QFrame(parent);
-    card.frame->setObjectName("fieldCard");
-    auto* iconLabel = new QLabel(card.frame);
-    iconLabel->setPixmap(iconPixmap(iconName, QColor(palette::kTextSecondary), kFieldIcon));
-    iconLabel->setFixedWidth(kFieldIcon + 6);
-    auto* captionLabel = new QLabel(caption, card.frame);
-    captionLabel->setObjectName("fieldName");
-    card.values = new QVBoxLayout;
-    card.values->setSpacing(3);
-    card.values->addWidget(captionLabel);
-    card.buttons = new QHBoxLayout;
-    card.buttons->setSpacing(4);
-    auto* row = new QHBoxLayout(card.frame);
-    row->setContentsMargins(14, 10, 10, 10);
-    row->setSpacing(12);
-    row->addWidget(iconLabel, 0, Qt::AlignVCenter);
-    row->addLayout(card.values, 1);
-    row->addLayout(card.buttons);
-    return card;
-}
-
-// A value that may be long: it takes the room it gets and never widens the panel.
-// One line; a value too long for the card ends in "..." (hover for the whole of it).
-ElidedLabel* makeValue(QWidget* parent, const char* objectName = "fieldValue") {
-    auto* label = new ElidedLabel(QString(), parent);
-    label->setObjectName(objectName);
-    return label;
-}
-
-// "Nov 30, 2026, 6:14 PM": the date as in the design, the time in the PC's own clock format
-// (Windows' short time setting: "6:14 PM" on a 12-hour clock, "18:14" on a 24-hour one).
-QString formatTime(std::int64_t seconds) {
-    if (seconds <= 0) {
-        return QStringLiteral("Never");
-    }
-    const QDateTime when = QDateTime::fromSecsSinceEpoch(seconds);
-    return QStringLiteral("%1, %2").arg(when.toString(QStringLiteral("MMM d, yyyy")),
-                                        QLocale::system().toString(when.time(), QLocale::ShortFormat));
 }
 
 // The header's star at `scale` (1 = normal), centred in a fixed square so the button
@@ -341,38 +293,21 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     detailsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     roundScrollCorners(detailsScroll, QMargins(0, 0, 4, 0), 12);  // the field cards' corners
 
-    // --- Security page (until the Security milestone) ---
-    auto* securityPage = new QWidget;
-    auto* securityLayout = new QVBoxLayout(securityPage);
-    FieldCard later = makeFieldCard("shield-check", "Password health", securityPage);
-    auto* laterText = new QLabel("Strength and reuse checks for this password arrive with the Security page "
-                                 "(after M10).", later.frame);
-    laterText->setObjectName("hint");
-    laterText->setWordWrap(true);
-    later.values->addWidget(laterText);
-    securityLayout->setContentsMargins(0, 2, 4, 2);
-    securityLayout->addWidget(later.frame);
-    securityLayout->addStretch();
-
-    // --- Activity page: the times VAULT knows ---
-    auto* activityPage = new QWidget;
-    auto* activityLayout = new QVBoxLayout(activityPage);
-    activityLayout->setContentsMargins(0, 2, 4, 2);
-    activityLayout->setSpacing(10);
-    auto addTime = [activityPage, activityLayout](const char* iconName, const QString& caption) {
-        FieldCard card = makeFieldCard(iconName, caption, activityPage);
-        QLabel* value = makeValue(card.frame);
-        card.values->addWidget(value);
-        activityLayout->addWidget(card.frame);
-        return value;
+    // --- Security and Activity pages (D1): their own widgets, each scrolling like Details ---
+    auto scrolled = [](QWidget* page) {
+        auto* scroll = new QScrollArea;
+        scroll->setObjectName("detailScroll");
+        scroll->setWidget(page);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        roundScrollCorners(scroll, QMargins(0, 0, 4, 0), 12);
+        return scroll;
     };
-    createdAt_ = addTime("calendar", "Created");
-    updatedAt_ = addTime("pencil", "Last changed");
-    usedAt_ = addTime("clock", "Last used (copied, revealed or opened)");
-    auto* activityNote = new QLabel("A full history of changes arrives later.", activityPage);
-    activityNote->setObjectName("hint");
-    activityLayout->addWidget(activityNote);
-    activityLayout->addStretch();
+    security_ = new SecurityTab;
+    activity_ = new ActivityTab;
+    QScrollArea* securityPage = scrolled(security_);
+    QScrollArea* activityPage = scrolled(activity_);
 
     // --- Notes page ---
     auto* notesPage = new QWidget;
@@ -516,9 +451,6 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
                                         QColor(palette::kColorSky), 14));
     setTags(entry.tags);
 
-    createdAt_->setText(formatTime(entry.created_at));
-    updatedAt_->setText(formatTime(entry.updated_at));
-    usedAt_->setText(formatTime(entry.last_used_at));
     notes_->setPlainText(QString::fromStdString(entry.notes));  // empty: the placeholder says so
     footer_->setDates(formatTime(entry.created_at), formatTime(entry.updated_at));
 
@@ -630,9 +562,11 @@ void EntryDetail::revealPassword(const QString& password) {
 
 void EntryDetail::setRevealSeconds(int seconds) {
     revealMs_ = std::max(0, seconds) * 1000;
+    activity_->setRevealSeconds(std::max(0, seconds));  // previous passwords hide after the same time
 }
 
 void EntryDetail::hidePassword() {
+    activity_->hideOldPasswords();
     revealAnimation_->stop();  // stop() does not emit finished, so this can't loop
     revealBar_->hide();
     revealed_ = false;
@@ -655,9 +589,8 @@ void EntryDetail::clear() {
     username_->clear();
     categoryName_->clear();
     setTags({});
-    createdAt_->clear();
-    updatedAt_->clear();
-    usedAt_->clear();
+    security_->clear();
+    activity_->clear();
     notes_->clear();
     footer_->clear();
     setFavorite(false, false);

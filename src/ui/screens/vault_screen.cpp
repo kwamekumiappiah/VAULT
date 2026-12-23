@@ -69,6 +69,8 @@
 #include "ui/palette.h"
 #include "ui/services/site_icon_service.h"
 #include "ui/theme.h"
+#include "ui/widgets/security_tab.h"
+#include "ui/widgets/activity_tab.h"
 #include "ui/widgets/entry_detail.h"
 #include "ui/widgets/selection_panel.h"
 #include "ui/screens/security_page.h"
@@ -533,6 +535,21 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     connect(detail_, &EntryDetail::editRequested, this, [this] { editEntry(detail_->shownId()); });
     connect(detail_, &EntryDetail::addTagRequested, this, [this] { editEntry(detail_->shownId(), true); });
     connect(detail_, &EntryDetail::deleteRequested, this, [this] { deleteEntry(detail_->shownId()); });
+    // D1: the Security and Activity tabs.
+    connect(detail_->securityTab(), &SecurityTab::openCredentialRequested, this, [this](std::int64_t id) {
+        if (model_->rowOf(id) < 0) {
+            showOnly("");  // it isn't in the list as filtered: All Items, no search
+        }
+        selectEntry(id);
+    });
+    connect(detail_->securityTab(), &SecurityTab::changePasswordRequested, this, [this] { editEntry(detail_->shownId()); });
+    connect(detail_->activityTab(), &ActivityTab::revealOldPasswordRequested, this, [this](std::size_t index) {
+        revealOldPassword(detail_->shownId(), index, false);
+    });
+    connect(detail_->activityTab(), &ActivityTab::copyOldPasswordRequested, this, [this](std::size_t index) {
+        revealOldPassword(detail_->shownId(), index, true);
+    });
+    connect(detail_->activityTab(), &ActivityTab::clearHistoryRequested, this, [this] { clearHistory(detail_->shownId()); });
     connect(detail_->welcome(), &DetailWelcome::newItemRequested, this, &VaultScreen::startNewItem);
     connect(detail_->welcome(), &DetailWelcome::searchRequested, this, [this] {
         search_->setFocus();
@@ -1228,6 +1245,12 @@ void VaultScreen::setMasterStrength(std::optional<core::Strength> strength) {
 
 void VaultScreen::applySettings(const core::Settings& settings) {
     autoLockMinutes_ = settings.auto_lock_minutes;
+    // D1: once saved (just after this), the Activity tab shows whether previous passwords are kept.
+    QTimer::singleShot(0, this, [this] {
+        if (const core::Entry* shown = findEntry(detail_->shownId())) {
+            showActivityTab(*shown, false);
+        }
+    });
     if (pages_ != nullptr && pages_->currentWidget() == security_) {
         QTimer::singleShot(0, this, [this] { showSecurityState(); });  // e.g. a new backup time
     }
@@ -1387,7 +1410,75 @@ void VaultScreen::onEntrySelectionChanged() {
     if (!sidebarFilter_.query.empty()) {
         rememberSearch();  // it found what you wanted
     }
+    const bool chosenNow = detail_->shownId() != entry->id;  // not just refreshed
     detail_->showEntry(*entry, categoryName(entry->category_id), categoryIcon(entry->category_id));
+    showSecurityTab(*entry, chosenNow);
+    showActivityTab(*entry, chosenNow);
+}
+
+void VaultScreen::showSecurityTab(const core::Entry& entry, bool animate) {
+    const core::CredentialSecurity security =
+        core::credential_security(entry, report_, checks_, QDateTime::currentSecsSinceEpoch());
+    std::vector<std::pair<std::int64_t, QString>> reused;
+    for (const std::int64_t other : security.reused_with) {
+        if (const core::Entry* found = findEntry(other)) {
+            reused.emplace_back(other, QString::fromStdString(found->title));
+        }
+    }
+    const bool checking = entry.has_password && checks_.count(entry.id) == 0 && unreadable_.count(entry.id) == 0;
+    detail_->securityTab()->showSecurity(security, reused, checking, animate);
+}
+
+void VaultScreen::showActivityTab(const core::Entry& entry, bool animate) {
+    if (session_ == nullptr || !session_->is_unlocked()) {
+        return;
+    }
+    detail_->activityTab()->showActivity({entry.created_at, entry.updated_at, entry.last_used_at},
+                                         session_->history_of(entry.id), session_->old_password_dates(entry.id),
+                                         session_->settings().keep_password_history, animate);
+}
+
+void VaultScreen::revealOldPassword(std::int64_t id, std::size_t index, bool copy) {
+    if (session_ == nullptr || id == 0) {
+        return;
+    }
+    core::SecretBytes password;
+    const core::session::Status status = session_->old_password_of(id, index, password);
+    if (!status.ok()) {
+        emit notify("Couldn't read that previous password.");
+        return;
+    }
+    // Decrypted only now; the QString is the one copy that leaves here (shown or copied).
+    const QString text = QString::fromUtf8(reinterpret_cast<const char*>(password.data()),
+                                           static_cast<qsizetype>(password.size()));
+    password.clear();
+    if (copy) {
+        emit copyRequested(text, true, "Previous password");
+    } else {
+        detail_->activityTab()->revealOldPassword(index, text);
+    }
+}
+
+void VaultScreen::clearHistory(std::int64_t id) {
+    if (session_ == nullptr || id == 0) {
+        return;
+    }
+    const bool hasOld = !session_->old_password_dates(id).empty();
+    ConfirmDialog dialog("Clear this history?",
+                         hasOld ? QString("This credential's history and its previous passwords are deleted. This "
+                                          "can't be undone.")
+                                : QString("This credential's history is deleted. This can't be undone."),
+                         "Clear", this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    if (!saved(session_->clear_history(id))) {
+        return;
+    }
+    if (const core::Entry* entry = findEntry(id)) {
+        showActivityTab(*entry, false);
+    }
+    emit notify("History cleared.");
 }
 
 core::EntryFilter VaultScreen::currentFilter() const {
@@ -1558,12 +1649,14 @@ void VaultScreen::copyField(std::int64_t id, const char* field) {
         }
         emit copyRequested(QString::fromStdString(*password), true, "Password");
         core::wipe_secret(*password);
+        markUsed(id, core::history::EventKind::CopiedPassword);
     } else if (which == "username") {
         emit copyRequested(QString::fromStdString(entry->username), false, "Username");
+        markUsed(id, core::history::EventKind::CopiedUsername);
     } else {
         emit copyRequested(QString::fromStdString(entry->url), false, "Website");
+        markUsed(id, std::nullopt);
     }
-    markUsed(id);
 }
 
 void VaultScreen::revealPassword(std::int64_t id) {
@@ -1577,7 +1670,7 @@ void VaultScreen::revealPassword(std::int64_t id) {
     }
     detail_->revealPassword(QString::fromStdString(*password));
     core::wipe_secret(*password);
-    markUsed(id);
+    markUsed(id, core::history::EventKind::Revealed);
 }
 
 void VaultScreen::openWebsite(std::int64_t id) {
@@ -1592,13 +1685,23 @@ void VaultScreen::openWebsite(std::int64_t id) {
         return;
     }
     QDesktopServices::openUrl(url);
-    markUsed(id);
+    markUsed(id, core::history::EventKind::OpenedWebsite);
 }
 
-void VaultScreen::markUsed(std::int64_t id) {
-    if (vault_ != nullptr && core::mark_used(vault_->entries, id, QDateTime::currentSecsSinceEpoch())
-        && saveCredential(id, std::nullopt)) {
-        reloadEntries();  // Recent tab order and count, "Last used" in the detail
+void VaultScreen::markUsed(std::int64_t id, std::optional<core::history::EventKind> use) {
+    if (vault_ == nullptr || session_ == nullptr) {
+        return;
+    }
+    const std::int64_t now = QDateTime::currentSecsSinceEpoch();
+    if (use) {
+        // D1: the last-used time and the activity event, saved together.
+        if (findEntry(id) == nullptr || !saved(session_->record_use(id, *use, now))) {
+            return;
+        }
+        core::mark_used(vault_->entries, id, now);  // the screens' copy too
+        reloadEntries();  // Recent tab order and count, "Last used" and the Activity tab
+    } else if (core::mark_used(vault_->entries, id, now) && saveCredential(id, std::nullopt)) {
+        reloadEntries();
     }
 }
 
@@ -2834,6 +2937,9 @@ void VaultScreen::updateHealth() {
     state.autoLockMinutes = autoLockMinutes_;
     healthCard_->setState(state);
     insightsCard_->setReport(report_, checking);
+    if (const core::Entry* shown = findEntry(detail_->shownId())) {
+        showSecurityTab(*shown, false);  // D1: its strength and reuse as the check goes on
+    }
     if (pages_->currentWidget() == security_) {  // a hidden Security Center is filled when it is opened
         showSecurityState();
     }

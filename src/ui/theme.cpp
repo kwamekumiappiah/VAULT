@@ -48,6 +48,9 @@ QLabel#cardTitle     { font-size: @size-card; font-weight: @weight-card; }
 QLabel#detailTitle   { font-size: @size-section; font-weight: @weight-section; }
 QLabel#fieldName     { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
 QLabel#passwordValue { font-family: @font-mono; font-size: @size-body; }
+QLabel[tone="good"]  { color: @success; }
+QLabel[tone="warn"]  { color: @warning; }
+QLabel[tone="bad"]   { color: @danger; }
 
 /* Panels and cards */
 /* The sidebar, list, detail, dashboard and unlock cards are glass, painted in code (glass.cpp). */

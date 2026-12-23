@@ -7,6 +7,8 @@
 #include <set>
 #include <utility>
 
+#include "core/text_rules.h"  // ascii_lower
+
 namespace vault::core {
 
 std::optional<Fingerprint> password_fingerprint(const crypto::SecureKey& key, std::string_view password) {
@@ -218,6 +220,53 @@ std::optional<int> overall_score(const AuditReport& report, const SecurityChecks
                           problem(checks.encryption) || problem(checks.auto_lock) || problem(checks.uniqueness) ||
                           problem(checks.integrity) || problem(checks.recovery) || problem(backup);
     return anything ? std::min(*report.score, 99) : *report.score;
+}
+
+SiteSafety site_safety(const std::string& url) {
+    if (url.empty()) {
+        return SiteSafety::None;
+    }
+    const std::string lower = ascii_lower(url.substr(0, 8));
+    if (lower.rfind("https://", 0) == 0) {
+        return SiteSafety::Secure;
+    }
+    if (lower.rfind("http://", 0) == 0) {
+        return SiteSafety::NotSecure;
+    }
+    return SiteSafety::Unknown;
+}
+
+bool CredentialSecurity::fine() const {
+    return has_password && !unreadable && checked && strength >= Strength::Good && reused_with.empty() && !old &&
+           (site == SiteSafety::Secure || site == SiteSafety::None);
+}
+
+CredentialSecurity credential_security(const Entry& entry, const AuditReport& report,
+                                       const std::unordered_map<std::int64_t, PasswordCheck>& checks,
+                                       std::int64_t now) {
+    CredentialSecurity result;
+    result.has_password = entry.has_password;
+    result.site = site_safety(entry.url);
+    if (!entry.has_password) {
+        return result;
+    }
+    result.unreadable = std::find(report.unreadable.begin(), report.unreadable.end(), entry.id) != report.unreadable.end();
+    if (const auto found = checks.find(entry.id); found != checks.end() && !result.unreadable) {
+        result.checked = true;
+        result.strength = found->second.strength;
+    }
+    for (const std::vector<std::int64_t>& group : report.reused) {
+        if (std::find(group.begin(), group.end(), entry.id) != group.end()) {
+            for (const std::int64_t other : group) {
+                if (other != entry.id) {
+                    result.reused_with.push_back(other);
+                }
+            }
+        }
+    }
+    result.old = password_is_old(entry, now);
+    result.password_set_at = password_date(entry);
+    return result;
 }
 
 PasswordFlags password_flags(const AuditReport& report) {

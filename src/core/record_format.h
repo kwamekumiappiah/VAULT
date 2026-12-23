@@ -10,6 +10,7 @@
 #include "core/categories.h"
 #include "core/entry.h"
 #include "core/entry_edit.h"
+#include "core/history.h"
 #include "core/password_generator.h"
 #include "core/secret_bytes.h"
 #include "core/settings.h"
@@ -107,6 +108,22 @@ enum class Kind : std::uint8_t {
     GeneratorPreset = 5,
     SiteIcon = 6,    // W2: one site's icon (or "this site has none"), see site_icon.h
     SiteBanner = 7,  // W3: one site's banner picture (or "none"), see site_icon.h
+    History = 8,     // D1: one credential's activity (core/history.h)
+    OldPassword = 9, // D1: about one previous password of a credential; the password itself is
+                     //     this record's secret (a Kind::Password body in the secrets table)
+};
+
+// D1: a credential's activity, newest first (at most history::kMaxEvents).
+struct HistoryRecord {
+    std::int64_t credential_id = 0;
+    std::vector<history::Event> events;
+};
+
+// D1: one previous password of a credential: which, and when it was replaced.
+struct OldPasswordRecord {
+    std::int64_t credential_id = 0;
+    std::int64_t retired_at = 0;
+    std::int64_t sequence = 0;  // higher = replaced later (times can tie within a second)
 };
 
 // A credential's details and its place in "My order" (0 = top). `entry.password` is never part of
@@ -139,6 +156,10 @@ struct CategoryRecord {
 [[nodiscard]] std::optional<Bytes> encode_site_icon(const site_icon::SiteIcon& icon);
 // Nothing if the host isn't in icon_host()'s form or the JPEG isn't one VAULT would keep.
 [[nodiscard]] std::optional<Bytes> encode_site_banner(const site_icon::SiteBanner& banner);
+// D1. Nothing if the id isn't positive, a time is negative, there are too many events or an
+// event isn't a real one.
+[[nodiscard]] std::optional<Bytes> encode_history(const HistoryRecord& history);
+[[nodiscard]] std::optional<Bytes> encode_old_password(const OldPasswordRecord& old_password);
 
 // --- Decoding: nothing (or false) for anything that isn't a well-formed body of that kind. ---
 
@@ -159,6 +180,8 @@ struct CategoryRecord {
 [[nodiscard]] std::optional<GeneratorPreset> decode_generator_preset(const Bytes& body);
 [[nodiscard]] std::optional<site_icon::SiteIcon> decode_site_icon(const Bytes& body);
 [[nodiscard]] std::optional<site_icon::SiteBanner> decode_site_banner(const Bytes& body);
+[[nodiscard]] std::optional<HistoryRecord> decode_history(const Bytes& body);
+[[nodiscard]] std::optional<OldPasswordRecord> decode_old_password(const Bytes& body);
 
 // --- Padding (exposed for tests and for M15, which encrypts the padded body) ---
 

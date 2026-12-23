@@ -49,6 +49,10 @@ struct Settings {
     // VaultSession::make_backup, shown in Settings and the Security Center.
     std::int64_t last_backup_at = 0;
     std::vector<BackupRecord> backups;  // B1: newest first, at most kMaxBackupHistory, one per path
+
+    // D1: keep each credential's previous passwords (the newest history::kMaxOldPasswords,
+    // encrypted), shown in its Activity tab. Turning it off also deletes the ones kept.
+    bool keep_password_history = true;
 };
 
 // The choices the Settings page offers.

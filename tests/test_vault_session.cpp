@@ -177,7 +177,8 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
            a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
            a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons &&
-           a.last_backup_at == b.last_backup_at && same_backups(a.backups, b.backups);
+           a.last_backup_at == b.last_backup_at && same_backups(a.backups, b.backups) &&
+           a.keep_password_history == b.keep_password_history;
 }
 
 GeneratorPreset preset(const std::string& name, GeneratorPreset::Kind kind, int length) {
@@ -337,7 +338,7 @@ int main() {
         CHECK(s.save_credential(*s.find_credential(1), std::string_view()).ok());
         CHECK(!s.find_credential(1)->has_password);
         s.lock();
-        CHECK(secrets_in_file(path) == 2);  // #2 and #3
+        CHECK(secrets_in_file(path) == 3);  // #2 and #3, and #1's previous password (D1: kept when it was changed)
         CHECK(s.unlock(path, kMaster).ok());
         CHECK(!s.find_credential(1)->has_password);
         CHECK(password_error(s, 1) == ErrorCode::NoPassword);
@@ -349,7 +350,7 @@ int main() {
         CHECK(s.delete_credential(3).code() == ErrorCode::NotFound);
         CHECK(s.find_credential(3) == nullptr);
         s.lock();
-        CHECK(secrets_in_file(path) == 1);  // only #2's
+        CHECK(secrets_in_file(path) == 2);  // #2's, and #1's previous password
         CHECK(s.unlock(path, kMaster).ok());
         CHECK((entry_ids(s) == std::vector<std::int64_t>{2, 1, 4}));
 
@@ -469,7 +470,7 @@ int main() {
         CHECK(s.find_credential(2) == nullptr);
         CHECK((entry_ids(s) == std::vector<std::int64_t>{1, 5, 4}));
         s.lock();
-        CHECK(secrets_in_file(path) == 0);  // #2's password went with it
+        CHECK(secrets_in_file(path) == 1);  // #2's password went with it; #1's previous one stays
         CHECK(s.unlock(path, kMaster).ok());
         CHECK((category_ids(s) == std::vector<std::int64_t>{3, 2}));
         CHECK((entry_ids(s) == std::vector<std::int64_t>{1, 5, 4}));
@@ -833,6 +834,78 @@ int main() {
         CHECK(!fs::exists(journal, error) || fs::file_size(journal, error) == 0);
         CHECK(s.unlock(secret_path, kMaster).ok());
         CHECK(s.find_credential(1)->title == kTitle + "2" && password_is(s, 1, kPasswordTwo));
+        s.lock();
+    }
+
+    // --- D1: activity and previous passwords ---
+    {
+        const fs::path history_path = dir.file("history.db");
+        VaultSession s;
+        CHECK(s.create(history_path, kMaster, cheap(), Settings{}, {category(1, "Personal")}).ok());
+        CHECK(s.save_credential(credential(1, "Demo Mail"), std::string_view("synthetic-pass-1")).ok());
+        CHECK(s.history_of(1).empty());  // a new credential: its creation is its created_at
+
+        // Edits, a password change, a move: recorded, and kept across a reopen.
+        Entry edited = *s.find_credential(1);
+        edited.title = "Demo Mail (work)";
+        CHECK(s.save_credential(edited, std::string_view("synthetic-pass-2")).ok());
+        Entry moved = *s.find_credential(1);
+        moved.category_id = 1;
+        CHECK(s.save_credentials({moved}).ok());
+        CHECK(s.record_use(1, history::EventKind::CopiedPassword, 1800000000).ok());
+        CHECK(s.find_credential(1)->last_used_at == 1800000000);
+        CHECK(s.record_use(1, history::EventKind::Moved, 1800000000).code() == ErrorCode::Invalid);  // not a use
+        CHECK(reopen(s, history_path));
+        const std::vector<history::Event>& log = s.history_of(1);
+        CHECK(log.size() == 4);
+        CHECK(log.size() == 4 && log[0].kind == history::EventKind::CopiedPassword && log[1].kind == history::EventKind::Moved &&
+              log[2].kind == history::EventKind::PasswordChanged && log[3].kind == history::EventKind::Edited &&
+              log[3].fields == history::kTitle);
+
+        // The replaced password is kept, encrypted, and reads back.
+        CHECK(s.old_password_dates(1).size() == 1);
+        SecretBytes old;
+        CHECK(s.old_password_of(1, 0, old).ok() && same_bytes(old, "synthetic-pass-1"));
+        CHECK(s.old_password_of(1, 1, old).code() == ErrorCode::NotFound && old.empty());
+
+        // Only the newest kMaxOldPasswords are kept.
+        for (int i = 3; i < 10; ++i) {
+            CHECK(s.save_credential(*s.find_credential(1), std::string_view("synthetic-pass-" + std::to_string(i))).ok());
+        }
+        CHECK(reopen(s, history_path));
+        CHECK(s.old_password_dates(1).size() == history::kMaxOldPasswords);
+        CHECK(s.old_password_of(1, 0, old).ok() && same_bytes(old, "synthetic-pass-8"));
+        s.lock();
+        CHECK(secrets_in_file(history_path) == 1 + history::kMaxOldPasswords);
+        CHECK(s.unlock(history_path, kMaster).ok());
+
+        // Keep previous passwords off: none kept, and clearing them all deletes them.
+        Settings off = s.settings();
+        off.keep_password_history = false;
+        CHECK(s.save_settings(off).ok());  // deletes the kept ones too
+        CHECK(s.old_password_dates(1).empty());
+        CHECK(s.clear_password_history().ok());  // nothing left: still fine
+        CHECK(s.save_credential(*s.find_credential(1), std::string_view("synthetic-pass-10")).ok());
+        CHECK(s.old_password_dates(1).empty());
+        CHECK(reopen(s, history_path));
+        CHECK(!s.settings().keep_password_history && s.old_password_dates(1).empty());
+
+        // Clear history; and deleting the credential takes everything with it.
+        CHECK(s.clear_history(1).ok() && s.history_of(1).empty());
+        Settings on = s.settings();
+        on.keep_password_history = true;
+        CHECK(s.save_settings(on).ok());
+        CHECK(s.save_credential(*s.find_credential(1), std::string_view("synthetic-pass-11")).ok());
+        CHECK(!s.history_of(1).empty() && s.old_password_dates(1).size() == 1);
+        CHECK(s.delete_credential(1).ok());
+        CHECK(s.history_of(1).empty() && s.old_password_dates(1).empty());
+        s.lock();
+        CHECK(secrets_in_file(history_path) == 0);
+        CHECK(s.unlock(history_path, kMaster).ok());
+        // A new credential with the same id starts with no activity.
+        CHECK(s.save_credential(credential(1, "Demo Bank"), std::string_view("synthetic-pass-12")).ok());
+        CHECK(reopen(s, history_path));
+        CHECK(s.history_of(1).empty() && s.old_password_dates(1).empty());
         s.lock();
     }
 

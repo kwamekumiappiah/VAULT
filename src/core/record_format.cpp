@@ -161,7 +161,9 @@ constexpr std::uint8_t kLastBackupAt = 17;
 // while there are none, like settings saved before it.
 constexpr std::uint8_t kBackups = 18;
 constexpr std::size_t kMaxBackupItemBytes = 24 + kMaxBackupPathBytes;
-constexpr std::array<Spec, 18> kSpecs = {{
+// D1: keep previous passwords. Optional: left out while on (the default), like settings before D1.
+constexpr std::uint8_t kKeepPasswordHistory = 19;
+constexpr std::array<Spec, 19> kSpecs = {{
     small_int(kAutoLockMinutes),
     small_int(kLockWarningSeconds),
     boolean(kLockFromUnlock),
@@ -180,6 +182,7 @@ constexpr std::array<Spec, 18> kSpecs = {{
     optional_boolean(kShowWebsiteIcons),
     optional_int(kLastBackupAt),
     {kBackups, Type::List, false, kMaxBackupItemBytes, 0, static_cast<std::int64_t>(kMaxBackupHistory)},
+    optional_boolean(kKeepPasswordHistory),
 }};
 }  // namespace settings
 
@@ -303,6 +306,31 @@ constexpr std::array<Spec, 3> kSpecs = {{
 }};
 }  // namespace banner
 
+// --- A credential's activity (Kind::History, D1) ---
+namespace activity {
+constexpr std::uint8_t kCredential = 1;  // the credential's app id
+// The events, newest first, each kEventSize bytes: the time (8 bytes), the kind (1 byte), the
+// fields an edit changed (4 bytes).
+constexpr std::uint8_t kEvents = 2;
+constexpr std::size_t kEventSize = 13;
+constexpr std::array<Spec, 2> kSpecs = {{
+    {kCredential, Type::Int, true, 8, 1, kInt64Max},
+    blob(kEvents, history::kMaxEvents * kEventSize),
+}};
+}  // namespace activity
+
+// --- A previous password's details (Kind::OldPassword, D1); the password is its secret ---
+namespace old_password {
+constexpr std::uint8_t kCredential = 1;
+constexpr std::uint8_t kRetiredAt = 2;  // when it was replaced, seconds since 1970
+constexpr std::uint8_t kSequence = 3;   // the order they were replaced in (higher = later)
+constexpr std::array<Spec, 3> kSpecs = {{
+    {kCredential, Type::Int, true, 8, 1, kInt64Max},
+    position_int(kRetiredAt),
+    position_int(kSequence),
+}};
+}  // namespace old_password
+
 constexpr std::size_t kHeaderSize = 2;     // version byte + kind byte
 constexpr std::size_t kFieldOverhead = 5;  // tag byte + 4-byte length
 constexpr std::size_t kListItemOverhead = 4;
@@ -310,7 +338,7 @@ constexpr std::size_t kInt64Size = 8;
 
 bool is_known_kind(std::uint8_t value) {
     return value >= static_cast<std::uint8_t>(Kind::Credential) &&
-           value <= static_cast<std::uint8_t>(Kind::SiteBanner);
+           value <= static_cast<std::uint8_t>(Kind::OldPassword);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -828,6 +856,9 @@ std::optional<Bytes> encode_settings(const Settings& value) {
         }
         w.list(s::kBackups, items);  // left out while none
     }
+    if (!clean.keep_password_history) {
+        w.flag(s::kKeepPasswordHistory, false);  // left out while on (the default)
+    }
     return finish(std::move(body), w);
 }
 
@@ -990,6 +1021,7 @@ std::optional<Settings> decode_settings(const Bytes& body) {
     value.passphrase_words = f.small(s::kPassphraseWords);
     value.show_tooltips = !f.has(s::kShowTooltips) || f.flag(s::kShowTooltips);  // left out: on
     value.show_website_icons = !f.has(s::kShowWebsiteIcons) || f.flag(s::kShowWebsiteIcons);  // left out: on
+    value.keep_password_history = !f.has(s::kKeepPasswordHistory) || f.flag(s::kKeepPasswordHistory);  // left out: on
     value.last_backup_at = f.has(s::kLastBackupAt) ? std::max<std::int64_t>(0, f.integer(s::kLastBackupAt)) : 0;
     if (f.has(s::kBackups)) {
         for (const std::string& item : f.list(*table_of(s::kSpecs).find(s::kBackups))) {
@@ -1133,6 +1165,77 @@ std::optional<site_icon::SiteBanner> decode_site_banner(const Bytes& body) {
         return std::nullopt;
     }
     return value;
+}
+
+std::optional<Bytes> encode_history(const HistoryRecord& value) {
+    namespace a = activity;
+    if (value.events.size() > history::kMaxEvents) {
+        return std::nullopt;
+    }
+    Bytes events;
+    events.reserve(value.events.size() * a::kEventSize);
+    for (const history::Event& event : value.events) {
+        if (event.at < 0 || !history::is_known_kind(static_cast<std::uint8_t>(event.kind)) ||
+            (event.fields & ~history::kAllFields) != 0) {
+            return std::nullopt;
+        }
+        append_i64(events, event.at);
+        events.push_back(static_cast<std::uint8_t>(event.kind));
+        append_u32(events, event.fields);
+    }
+    Bytes body;
+    body.reserve(padded_size(kHeaderSize + 2 * kFieldOverhead + kInt64Size + events.size()));
+    Writer w(body, Kind::History, table_of(a::kSpecs));
+    w.integer(a::kCredential, value.credential_id);
+    w.blob(a::kEvents, events);
+    return finish(std::move(body), w);
+}
+
+std::optional<HistoryRecord> decode_history(const Bytes& body) {
+    namespace a = activity;
+    Fields f;
+    if (!parse_fields(body.data(), body.size(), Kind::History, table_of(a::kSpecs), f)) {
+        return std::nullopt;
+    }
+    HistoryRecord value;
+    value.credential_id = f.integer(a::kCredential);
+    const Bytes events = f.blob(a::kEvents);
+    if (events.size() % a::kEventSize != 0) {
+        return std::nullopt;
+    }
+    for (std::size_t at = 0; at < events.size(); at += a::kEventSize) {
+        const unsigned char* p = events.data() + at;
+        history::Event event;
+        event.at = read_i64(p);
+        const std::uint8_t kind = p[8];
+        event.fields = read_u32(p + 9);
+        if (event.at < 0 || !history::is_known_kind(kind) || (event.fields & ~history::kAllFields) != 0) {
+            return std::nullopt;
+        }
+        event.kind = static_cast<history::EventKind>(kind);
+        value.events.push_back(event);
+    }
+    return value;
+}
+
+std::optional<Bytes> encode_old_password(const OldPasswordRecord& value) {
+    namespace o = old_password;
+    Bytes body;
+    body.reserve(padded_size(kHeaderSize + 3 * (kFieldOverhead + kInt64Size)));
+    Writer w(body, Kind::OldPassword, table_of(o::kSpecs));
+    w.integer(o::kCredential, value.credential_id);
+    w.integer(o::kRetiredAt, value.retired_at);
+    w.integer(o::kSequence, value.sequence);
+    return finish(std::move(body), w);
+}
+
+std::optional<OldPasswordRecord> decode_old_password(const Bytes& body) {
+    namespace o = old_password;
+    Fields f;
+    if (!parse_fields(body.data(), body.size(), Kind::OldPassword, table_of(o::kSpecs), f)) {
+        return std::nullopt;
+    }
+    return OldPasswordRecord{f.integer(o::kCredential), f.integer(o::kRetiredAt), f.integer(o::kSequence)};
 }
 
 }  // namespace vault::core::record
