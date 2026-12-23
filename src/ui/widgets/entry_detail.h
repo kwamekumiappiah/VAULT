@@ -23,6 +23,7 @@ namespace vault::ui {
 class FooterDates;  // the footer's "Created: … | Updated: …" (entry_detail.cpp)
 
 class CountdownBar;
+class ItemBanner;
 class EntryIconLabel;
 class DetailWelcome;
 
@@ -69,6 +70,7 @@ protected:
     void showEvent(QShowEvent* event) override;  // back from the editor: fit the title to its real width
 
 private:
+    void placeBanner();  // the banner's place: the card's top, down past the header
     void showTab(int index, bool animate);
     void moveUnderline(bool animate);
     void setFavorite(bool favorite, bool animate);
@@ -82,6 +84,8 @@ private:
     QWidget* content_ = nullptr;
 
     // Header
+    QFrame* header_ = nullptr;        // logo, title and buttons, on the banner
+    ItemBanner* banner_ = nullptr;    // across the card's top, behind the header (W3)
     EntryIconLabel* monogram_ = nullptr;
     QLabel* title_ = nullptr;
     QString fullTitle_;

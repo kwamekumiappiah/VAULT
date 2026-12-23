@@ -245,7 +245,10 @@ public:
     // Adds or replaces the icon for icon.host. Invalid if the record format refuses it (a host
     // not in icon_host()'s form, a PNG that isn't one VAULT would keep).
     [[nodiscard]] session::Status save_site_icon(const site_icon::SiteIcon& icon);
-    // Deletes every stored icon (the "Show website icons" switch turned off).
+    // W3: the banner pictures kept in the vault, by host, the same way.
+    [[nodiscard]] const std::map<std::string, site_icon::SiteBanner>& site_banners() const { return site_banners_; }
+    [[nodiscard]] session::Status save_site_banner(const site_icon::SiteBanner& banner);
+    // Deletes every stored icon and banner.
     [[nodiscard]] session::Status delete_site_icons();
     // --- Master password ---
 
@@ -325,6 +328,8 @@ private:
     std::vector<storage::RecordId> preset_records_;
     std::map<std::string, site_icon::SiteIcon> site_icons_;      // by host
     std::map<std::string, storage::RecordId> site_icon_records_;  // by host
+    std::map<std::string, site_icon::SiteBanner> site_banners_;    // by host (W3)
+    std::map<std::string, storage::RecordId> site_banner_records_; // by host
     bool has_recovery_ = false;
     // A recovery key made but not saved yet (make_recovery_key). Its wrapped key is ciphertext:
     // nothing secret is kept here; the code itself was handed to the caller.

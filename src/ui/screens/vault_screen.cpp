@@ -444,6 +444,21 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
             }
             static_cast<void>(session_->save_site_icon(keep));  // replaces the old one; not saved = asked again next time
         });
+        connect(icons, &SiteIconService::bannerFetched, this, [this](const core::site_icon::SiteBanner& banner) {
+            if (session_ == nullptr || !session_->is_unlocked() || !applied_ || !applied_->show_website_icons) {
+                return;
+            }
+            core::site_icon::SiteBanner keep = banner;
+            if (keep.jpeg.empty()) {
+                // A daily check found nothing usable: the banner VAULT already has stays.
+                const auto& stored = session_->site_banners();
+                const auto old = stored.find(keep.host);
+                if (old != stored.end()) {
+                    keep.jpeg = old->second.jpeg;
+                }
+            }
+            static_cast<void>(session_->save_site_banner(keep));
+        });
     }
 
     // --- Assemble: the "My Vault" strip across the top, then list | detail | dashboard, all
@@ -589,7 +604,7 @@ void VaultScreen::loadVault(core::VaultData* vault, core::VaultSession* session)
     }
     sidebarFilter_ = core::EntryFilter{};
     if (SiteIconService* icons = SiteIconService::instance()) {
-        icons->load(session_->site_icons());  // the ones kept in the vault (refreshVault asks for the rest)
+        icons->load(session_->site_icons(), session_->site_banners());  // kept in the vault (refreshVault asks for the rest)
     }
     refreshVault();
     startAudit();
@@ -1217,7 +1232,7 @@ void VaultScreen::applySettings(const core::Settings& settings) {
         const bool unlocked = session_ != nullptr && session_->is_unlocked();
         icons->setEnabled(settings.show_website_icons);  // off: hidden, nothing downloaded; the saved ones are kept
         if (settings.show_website_icons && unlocked) {
-            icons->load(session_->site_icons());
+            icons->load(session_->site_icons(), session_->site_banners());
         }
     }
     if (vault_ != nullptr) {
@@ -1612,7 +1627,7 @@ void VaultScreen::requestSiteIcons() {
             websites.push_back(entry.url);
         }
     }
-    icons->request(websites, session_->site_icons());
+    icons->request(websites, session_->site_icons(), session_->site_banners());
 }
 
 bool VaultScreen::handleListKey(QKeyEvent* event) {

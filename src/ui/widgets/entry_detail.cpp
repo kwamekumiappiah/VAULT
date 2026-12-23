@@ -30,6 +30,7 @@
 #include "ui/palette.h"
 #include "ui/widgets/countdown_bar.h"
 #include "ui/widgets/detail_welcome.h"
+#include "ui/widgets/item_banner.h"
 #include "ui/widgets/elided_label.h"
 #include "ui/widgets/entry_icon_label.h"
 
@@ -181,9 +182,10 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
 
     content_ = new QWidget(stack_);
 
-    // --- Header card: monogram, title, description, actions ---
+    // --- Header: monogram, title, description, actions, straight on the item's banner (W3) ---
     auto* header = new QFrame(content_);
     header->setObjectName("detailHeader");
+    header_ = header;
     monogram_ = new EntryIconLabel(kMonogramSide, header);
     title_ = new QLabel(header);
     title_->setObjectName("detailTitle");
@@ -423,6 +425,10 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     outer->setContentsMargins(18, 18, 18, 18);
     outer->addWidget(stack_);
 
+    // The banner (W3): across the whole top of the card, under everything (placeBanner).
+    banner_ = new ItemBanner(this);
+    banner_->lower();
+
     // --- Password reveal: one clock for the bar and the hiding ---
     revealAnimation_ = new QPropertyAnimation(revealBar_, "fraction", this);
     revealAnimation_->setEasingCurve(QEasingCurve::Linear);
@@ -473,6 +479,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
 
     const QString title = QString::fromStdString(entry.title);
     monogram_->setEntry(title, QString::fromStdString(entry.url));  // the site's icon, or the letter tile
+    banner_->setEntry(title, QString::fromStdString(entry.url));    // its banner
     fullTitle_ = title;
     fitTitle();
     subtitle_->setText(QString::fromStdString(entry.subtitle));
@@ -509,6 +516,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
 
     stack_->setCurrentWidget(content_);
     moveUnderline(false);
+    QTimer::singleShot(0, this, [this] { placeBanner(); });  // after the header has its size
 }
 
 void EntryDetail::setTags(const std::vector<std::string>& tags) {
@@ -584,12 +592,21 @@ void EntryDetail::fitTitle() {
 void EntryDetail::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     QTimer::singleShot(0, this, [this] { fitTitle(); });  // while hidden, the header had no real width
+    QTimer::singleShot(0, this, [this] { placeBanner(); });
 }
 
 void EntryDetail::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     QTimer::singleShot(0, this, [this] { fitTitle(); });  // after the header has its new size
     QTimer::singleShot(0, this, [this] { moveUnderline(false); });  // after the tabs have their new sizes
+    QTimer::singleShot(0, this, [this] { placeBanner(); });
+}
+
+void EntryDetail::placeBanner() {
+    // From the card's top edge to a little below the header, the card's full width.
+    const int headerBottom = header_->mapTo(this, QPoint(0, header_->height())).y();
+    banner_->setGeometry(0, 0, width(), headerBottom + ItemBanner::kFadeBelow);
+    banner_->lower();
 }
 
 void EntryDetail::revealPassword(const QString& password) {
@@ -626,6 +643,7 @@ void EntryDetail::clear() {
     hidePassword();  // stops any pending reveal
     password_->clear();
     monogram_->clearEntry();
+    banner_->clearEntry();
     title_->clear();
     subtitle_->clear();
     url_->clear();

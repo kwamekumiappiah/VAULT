@@ -85,6 +85,8 @@ add_library(vault_core STATIC
   src/core/recovery_code.cpp
   src/core/site_icon.h
   src/core/site_icon.cpp
+  src/core/banner_colours.h
+  src/core/banner_colours.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -171,6 +173,8 @@ add_executable(vault
   src/ui/services/site_icon_service.cpp
   src/ui/widgets/entry_icon_label.h
   src/ui/widgets/entry_icon_label.cpp
+  src/ui/widgets/item_banner.h
+  src/ui/widgets/item_banner.cpp
   src/ui/screens/unlock_screen.h
   src/ui/screens/unlock_screen.cpp
   src/ui/screens/setup_screen.h

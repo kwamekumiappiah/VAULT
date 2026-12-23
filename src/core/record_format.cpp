@@ -282,6 +282,18 @@ constexpr std::array<Spec, 3> kSpecs = {{
 }};
 }  // namespace icon
 
+// --- Site banner (Kind::SiteBanner, W3): the same three fields, with a JPEG ---
+namespace banner {
+constexpr std::uint8_t kHost = 1;
+constexpr std::uint8_t kCheckedAt = 2;
+constexpr std::uint8_t kJpeg = 3;  // empty = the site had no usable preview picture
+constexpr std::array<Spec, 3> kSpecs = {{
+    text(kHost, site_icon::kMaxHostLength),
+    position_int(kCheckedAt),
+    blob(kJpeg, site_icon::kMaxStoredBannerBytes),
+}};
+}  // namespace banner
+
 constexpr std::size_t kHeaderSize = 2;     // version byte + kind byte
 constexpr std::size_t kFieldOverhead = 5;  // tag byte + 4-byte length
 constexpr std::size_t kListItemOverhead = 4;
@@ -289,7 +301,7 @@ constexpr std::size_t kInt64Size = 8;
 
 bool is_known_kind(std::uint8_t value) {
     return value >= static_cast<std::uint8_t>(Kind::Credential) &&
-           value <= static_cast<std::uint8_t>(Kind::SiteIcon);
+           value <= static_cast<std::uint8_t>(Kind::SiteBanner);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1044,6 +1056,38 @@ std::optional<site_icon::SiteIcon> decode_site_icon(const Bytes& body) {
     // The same checks as when writing: a record someone else made is refused.
     const std::optional<std::string> host = site_icon::icon_host(value.host);
     if (!host || *host != value.host || (!value.png.empty() && !site_icon::is_stored_png(value.png))) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+std::optional<Bytes> encode_site_banner(const site_icon::SiteBanner& value) {
+    namespace b = banner;
+    const std::optional<std::string> host = site_icon::icon_host(value.host);
+    if (!host || *host != value.host || (!value.jpeg.empty() && !site_icon::is_stored_jpeg(value.jpeg))) {
+        return std::nullopt;
+    }
+    Bytes body;
+    body.reserve(padded_size(kHeaderSize + 3 * kFieldOverhead + value.host.size() + kInt64Size + value.jpeg.size()));
+    Writer w(body, Kind::SiteBanner, table_of(b::kSpecs));
+    w.text(b::kHost, value.host);
+    w.integer(b::kCheckedAt, value.checked_at);
+    w.blob(b::kJpeg, value.jpeg);
+    return finish(std::move(body), w);
+}
+
+std::optional<site_icon::SiteBanner> decode_site_banner(const Bytes& body) {
+    namespace b = banner;
+    Fields f;
+    if (!parse_fields(body.data(), body.size(), Kind::SiteBanner, table_of(b::kSpecs), f)) {
+        return std::nullopt;
+    }
+    site_icon::SiteBanner value;
+    value.host = f.text(b::kHost);
+    value.checked_at = f.integer(b::kCheckedAt);
+    value.jpeg = f.blob(b::kJpeg);
+    const std::optional<std::string> host = site_icon::icon_host(value.host);
+    if (!host || *host != value.host || (!value.jpeg.empty() && !site_icon::is_stored_jpeg(value.jpeg))) {
         return std::nullopt;
     }
     return value;

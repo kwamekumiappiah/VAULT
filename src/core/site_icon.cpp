@@ -396,6 +396,79 @@ std::vector<std::string> icon_links(std::string_view host, std::string_view html
     return links;
 }
 
+std::optional<std::string> preview_image(std::string_view host, std::string_view html, std::string_view page_host) {
+    if (page_host.empty()) {
+        page_host = host;
+    }
+    html = html.substr(0, std::min(html.size(), kMaxPageBytes));
+    const std::string low = lower(html);
+    // Best first: og:image:secure_url, og:image, twitter:image.
+    std::optional<std::string> found[3];
+    std::size_t at = 0;
+    while ((at = low.find("<meta", at)) != std::string::npos) {
+        const std::size_t body = at + 5;
+        if (body >= low.size() || !(is_space(low[body]) || low[body] == '/')) {
+            at = body;
+            continue;
+        }
+        const std::size_t close = low.find('>', body);
+        const std::size_t stop = close == std::string::npos ? low.size() : close;
+        const std::vector<Attribute> attributes = attributes_of(html.substr(body, stop - body));
+        at = stop;
+        std::string name;
+        std::string content;
+        for (const Attribute& attribute : attributes) {
+            if (attribute.name == "property" || attribute.name == "name") {
+                name = lower(trim(attribute.value));
+            } else if (attribute.name == "content") {
+                content = std::string(trim(attribute.value));
+            }
+        }
+        int slot = -1;
+        if (name == "og:image:secure_url") {
+            slot = 0;
+        } else if (name == "og:image" || name == "og:image:url") {
+            slot = 1;
+        } else if (name == "twitter:image" || name == "twitter:image:src") {
+            slot = 2;
+        }
+        if (slot < 0 || content.empty() || found[slot]) {
+            continue;
+        }
+        content = unescape_amp(std::move(content));
+        if (starts_with(lower(content), "data:")) {
+            continue;
+        }
+        const std::string path = path_of(content);
+        if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".svg") == 0) {
+            continue;
+        }
+        std::optional<std::string> url = absolute(page_host, std::move(content));
+        if (url && url_allowed(host, *url)) {
+            found[slot] = std::move(url);
+        }
+    }
+    for (std::optional<std::string>& url : found) {
+        if (url) {
+            return url;
+        }
+    }
+    return std::nullopt;
+}
+
+bool is_stored_jpeg(const Bytes& jpeg) {
+    return !jpeg.empty() && jpeg.size() <= kMaxStoredBannerBytes &&
+           sniff_image(jpeg.data(), jpeg.size()) == ImageType::Jpeg;
+}
+
+bool banner_needs_fetch(const SiteBanner* stored, std::int64_t now) {
+    if (stored == nullptr || stored->checked_at > now) {
+        return true;
+    }
+    const std::int64_t age = now - stored->checked_at;
+    return age >= (stored->jpeg.empty() ? kRetryNoIconSeconds : kRefreshSeconds);
+}
+
 ImageType sniff_image(const unsigned char* data, std::size_t size) {
     if (data == nullptr) {
         return ImageType::None;

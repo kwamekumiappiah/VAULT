@@ -537,6 +537,16 @@ Status VaultSession::load(std::vector<storage::StoredRecord>& records) {
             site_icons_[host] = std::move(*decoded);
             break;
         }
+        case record::Kind::SiteBanner: {
+            std::optional<site_icon::SiteBanner> decoded = record::decode_site_banner(stored.body);
+            if (!decoded || site_banners_.count(decoded->host) != 0) {
+                return damaged("A website banner in the vault file is damaged");
+            }
+            site_banner_records_[decoded->host] = stored.id;
+            const std::string host = decoded->host;
+            site_banners_[host] = std::move(*decoded);
+            break;
+        }
         case record::Kind::Password:  // passwords belong in the secrets table, never here
             return damaged("A record in the vault file is damaged");
         }
@@ -598,6 +608,12 @@ void VaultSession::clear_contents() {
     }
     site_icons_.clear();
     site_icon_records_.clear();
+    for (auto& [host, banner] : site_banners_) {
+        wipe_secret(banner.host);
+        wipe_bytes(banner.jpeg);
+    }
+    site_banners_.clear();
+    site_banner_records_.clear();
     has_recovery_ = false;
     pending_recovery_.reset();
 }
@@ -622,6 +638,9 @@ storage::RecordId VaultSession::fresh_record_id() const {
             taken = taken || slot.record == id;
         }
         for (const auto& [host, record] : site_icon_records_) {
+            taken = taken || record == id;
+        }
+        for (const auto& [host, record] : site_banner_records_) {
             taken = taken || record == id;
         }
         if (!taken) {
@@ -1240,6 +1259,12 @@ Status VaultSession::delete_site_icons() {
             }
             status = from_storage(db_.delete_record(record), "Could not delete a website icon");
         }
+        for (const auto& [host, record] : site_banner_records_) {
+            if (!status.ok()) {
+                break;
+            }
+            status = from_storage(db_.delete_record(record), "Could not delete a website banner");
+        }
         if (status.ok()) {
             status = from_storage(transaction.commit(), "Could not delete the website icons");
         }
@@ -1253,6 +1278,44 @@ Status VaultSession::delete_site_icons() {
     }
     site_icons_.clear();
     site_icon_records_.clear();
+    for (auto& [host, banner] : site_banners_) {
+        wipe_secret(banner.host);
+        wipe_bytes(banner.jpeg);
+    }
+    site_banners_.clear();
+    site_banner_records_.clear();
+    return Status();
+}
+
+Status VaultSession::save_site_banner(const site_icon::SiteBanner& banner) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    std::optional<storage::Bytes> body = record::encode_site_banner(banner);
+    if (!body) {
+        return invalid("A website banner can't be stored");
+    }
+    const auto known = site_banner_records_.find(banner.host);
+    const storage::RecordId record = known != site_banner_records_.end() ? known->second : fresh_record_id();
+    Status status;
+    {
+        storage::Transaction transaction;
+        if (storage::Status begun = storage::Transaction::begin(db_, transaction); !begun.ok()) {
+            status = from_storage(begun, "Could not start saving");
+        }
+        if (status.ok()) {
+            status = from_crypto(vault_file::put_record(db_, key_, record, *body), "Could not save a website banner");
+        }
+        if (status.ok()) {
+            status = from_storage(transaction.commit(), "Could not save a website banner");
+        }
+    }
+    wipe_bytes(*body);
+    if (!status.ok()) {
+        return status;
+    }
+    site_banners_[banner.host] = banner;
+    site_banner_records_[banner.host] = record;
     return Status();
 }
 

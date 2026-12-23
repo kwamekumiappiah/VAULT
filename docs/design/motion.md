@@ -75,6 +75,7 @@ opened); they never decorate or slow a task down.
 | Editor: 🎲 popover | The compact generator fades in and drops into place under (or above) the Password field; its password scrambles in like on the page | `kFast` (open), `kShowpiece` (scramble) |
 | Update an existing credential | The picker opens like every dialog (dim, rise, fade); its list is the Ctrl+K palette's | dialog motion, `kFast` |
 | Website icon arrives (W2) | The site's icon fades in over the letter tile, in the list, the details and the other places an item shows | `kNormal` |
+| Item banner (W3) | When the logo or the site's picture arrives, the banner fades from the letter colour to it; switching items cross-fades the old banner into the new one | `kNormal` |
 | Recovery key dialog (R6) | The master-password step cross-fades into the new code (`crossFade`) | `kFast` |
 
 ## Ideas for later (suggest these when working on the area)

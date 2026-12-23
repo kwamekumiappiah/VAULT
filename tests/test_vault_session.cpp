@@ -548,6 +548,21 @@ int main() {
         CHECK(s.save_site_icon(none).code() == ErrorCode::NotUnlocked);
         CHECK(reopen(s, path));
         CHECK(s.site_icons().size() == 1);
+
+        // Banners (W3): the same, in their own records.
+        site_icon::SiteBanner banner;
+        banner.host = "github.com";
+        banner.checked_at = 1'800'000'000;
+        banner.jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 5, 6};
+        CHECK(s.save_site_banner(banner).ok());
+        banner.jpeg.push_back(7);
+        CHECK(s.save_site_banner(banner).ok());  // replaced, not added
+        CHECK(reopen(s, path));
+        CHECK(s.site_banners().size() == 1 && s.site_banners().at("github.com").jpeg == banner.jpeg);
+        CHECK(s.site_icons().size() == 1);  // icons and banners don't mix
+        CHECK(s.delete_site_icons().ok());   // both go
+        CHECK(reopen(s, path));
+        CHECK(s.site_banners().empty() && s.site_icons().empty());
         s.lock();
     }
 

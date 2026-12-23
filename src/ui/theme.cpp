@@ -248,7 +248,7 @@ QScrollBar#overlayScroll::add-page:vertical, QScrollBar#overlayScroll::sub-page:
 QLabel#listFooter            { color: @text-secondary; font-size: @size-subtitle; font-weight: @weight-subtitle; }
 
 /* Entry detail (R3): header card, tabs, field cards, footer */
-QFrame#detailHeader          { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
+QFrame#detailHeader          { background: transparent; border: none; }  /* W3: straight on the item's banner */
 QFrame#detailHeader QLabel   { background: transparent; }
 QLabel#detailSubtitle        { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
 QFrame#actionBar             { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }

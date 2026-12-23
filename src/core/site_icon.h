@@ -31,6 +31,12 @@ inline constexpr std::size_t kMaxStoredBytes = 48 * 1024; // the cleaned PNG kep
 inline constexpr int kIconSide = 128;                     // px: icons are kept this size (sharp up to 2x screens)
 inline constexpr int kGoodSide = 96;                      // px: a source this large is good enough to stop looking
 inline constexpr int kMaxRedirects = 3;
+// W3: a site's preview picture (og:image), used as the detail card's banner.
+inline constexpr std::size_t kMaxPreviewBytes = 1536 * 1024;  // a downloaded preview picture
+inline constexpr std::size_t kMaxStoredBannerBytes = 60 * 1024;  // the JPEG kept in the vault
+inline constexpr int kBannerWidth = 640;                       // px: banners are kept this size
+inline constexpr int kBannerHeight = 336;
+inline constexpr int kMinPreviewWidth = 300;                  // px: a smaller picture isn't used
 inline constexpr std::size_t kMaxLinks = 4;               // icon links tried from one page
 inline constexpr std::size_t kMaxHostLength = 253;
 inline constexpr std::int64_t kRetryNoIconSeconds = 30LL * 24 * 60 * 60;  // a site without an icon
@@ -68,6 +74,27 @@ struct SiteIcon {
 // (which can hold code) or inline data: images. `html` is read up to kMaxPageBytes.
 [[nodiscard]] std::vector<std::string> icon_links(std::string_view host, std::string_view html,
                                                   std::string_view page_host = {});
+
+// The preview picture a home page names for link previews (<meta property="og:image">, or
+// og:image:secure_url, or name="twitter:image"), made absolute against https://<page_host>/ and
+// only if url_allowed(host, ...) accepts it (the site itself or its www. twin); nothing otherwise.
+[[nodiscard]] std::optional<std::string> preview_image(std::string_view host, std::string_view html,
+                                                       std::string_view page_host = {});
+
+// W3: one site's banner as kept in the vault. jpeg empty = the site had no usable preview
+// picture (asked again after kRetryNoIconSeconds).
+struct SiteBanner {
+    std::string host;
+    std::int64_t checked_at = 0;
+    Bytes jpeg;  // kBannerWidth x kBannerHeight, made by VAULT itself
+};
+
+// True if a JPEG kept in the vault looks like one VAULT made: not empty, at most
+// kMaxStoredBannerBytes, starting with the JPEG signature.
+[[nodiscard]] bool is_stored_jpeg(const Bytes& jpeg);
+
+// needs_fetch for a banner: nothing stored, or due (daily when there is one, 30 days when none).
+[[nodiscard]] bool banner_needs_fetch(const SiteBanner* stored, std::int64_t now);
 
 // The image types VAULT accepts, recognised by their first bytes (never by what the site says
 // the file is).

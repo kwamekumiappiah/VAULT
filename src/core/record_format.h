@@ -105,7 +105,8 @@ enum class Kind : std::uint8_t {
     Category = 3,
     Settings = 4,
     GeneratorPreset = 5,
-    SiteIcon = 6,  // W2: one site's icon (or "this site has none"), see site_icon.h
+    SiteIcon = 6,    // W2: one site's icon (or "this site has none"), see site_icon.h
+    SiteBanner = 7,  // W3: one site's banner picture (or "none"), see site_icon.h
 };
 
 // A credential's details and its place in "My order" (0 = top). `entry.password` is never part of
@@ -136,6 +137,8 @@ struct CategoryRecord {
 [[nodiscard]] std::optional<Bytes> encode_generator_preset(const GeneratorPreset& preset);
 // Nothing if the host isn't in icon_host()'s form or the PNG isn't one VAULT would keep.
 [[nodiscard]] std::optional<Bytes> encode_site_icon(const site_icon::SiteIcon& icon);
+// Nothing if the host isn't in icon_host()'s form or the JPEG isn't one VAULT would keep.
+[[nodiscard]] std::optional<Bytes> encode_site_banner(const site_icon::SiteBanner& banner);
 
 // --- Decoding: nothing (or false) for anything that isn't a well-formed body of that kind. ---
 
@@ -155,6 +158,7 @@ struct CategoryRecord {
 [[nodiscard]] std::optional<Settings> decode_settings(const Bytes& body);
 [[nodiscard]] std::optional<GeneratorPreset> decode_generator_preset(const Bytes& body);
 [[nodiscard]] std::optional<site_icon::SiteIcon> decode_site_icon(const Bytes& body);
+[[nodiscard]] std::optional<site_icon::SiteBanner> decode_site_banner(const Bytes& body);
 
 // --- Padding (exposed for tests and for M15, which encrypts the padded body) ---
 

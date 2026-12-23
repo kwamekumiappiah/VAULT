@@ -154,7 +154,7 @@ bool nothing_accepts(const Bytes& body) {
     std::string password;
     return !decode_credential(body) && !decode_password(secret, password) && password.empty() &&
            !decode_category(body) && !decode_settings(body) && !decode_generator_preset(body) &&
-           !decode_site_icon(body);
+           !decode_site_icon(body) && !decode_site_banner(body);
 }
 
 // Every cut of a valid body's content (re-padded so the padding itself is fine) and every cut
@@ -658,7 +658,7 @@ int main() {
                 CHECK(nothing_accepts(changed));
                 CHECK(!kind_of(changed));
             }
-            for (const unsigned char kind : {0, 7, 255}) {  // 6 is a site icon since W2
+            for (const unsigned char kind : {0, 8, 255}) {  // 6 and 7: site icon (W2) and banner (W3)
                 Bytes changed = body;
                 changed[1] = kind;
                 CHECK(nothing_accepts(changed));
@@ -888,6 +888,36 @@ int main() {
         CHECK(!hand_made("Example.com", "").has_value());
         CHECK(!hand_made("example.com", "GIF89a").has_value());
         CHECK(hand_made("example.com", std::string("\x89PNG\r\n\x1A\n", 8)).has_value());
+    }
+
+    // --- Site banners (W3) ---
+    {
+        const Bytes jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4};
+        site_icon::SiteBanner banner;
+        banner.host = "example.com";
+        banner.checked_at = 1'800'000'000;
+        banner.jpeg = jpeg;
+        const std::optional<Bytes> body = encode_site_banner(banner);
+        CHECK(body.has_value() && kind_of(*body) == Kind::SiteBanner);
+        const auto back = decode_site_banner(body.value_or(Bytes{}));
+        CHECK(back.has_value() && back->host == banner.host && back->checked_at == banner.checked_at &&
+              back->jpeg == jpeg);
+        CHECK(body.has_value() && every_truncation_refused(*body));
+        CHECK(body.has_value() && !decode_site_icon(*body));  // a banner is never read as an icon
+
+        site_icon::SiteBanner none = banner;
+        none.jpeg.clear();
+        CHECK(decode_site_banner(encode_site_banner(none).value_or(Bytes{})).has_value());
+
+        site_icon::SiteBanner bad = banner;
+        bad.jpeg = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};  // VAULT only keeps the JPEGs it makes
+        CHECK(!encode_site_banner(bad));
+        bad.jpeg = jpeg;
+        bad.jpeg.resize(site_icon::kMaxStoredBannerBytes + 1);
+        CHECK(!encode_site_banner(bad));
+        bad = banner;
+        bad.host = "localhost";
+        CHECK(!encode_site_banner(bad));
     }
 
     return vault::test::result();

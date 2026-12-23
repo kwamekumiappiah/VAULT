@@ -183,6 +183,49 @@ int main() {
         CHECK(icon_links("example.com", late).empty());
     }
 
+    // --- preview_image: the picture a page names for link previews (W3) ---
+    {
+        const std::string page =
+            "<meta name=\"description\" content=\"x\">"
+            "<meta name=\"twitter:image\" content=\"https://example.com/tw.jpg\">"
+            "<META PROPERTY='og:image' CONTENT='/og.png?v=1&amp;s=2'>";
+        CHECK(preview_image("example.com", page) == std::string("https://example.com/og.png?v=1&s=2"));
+        CHECK(preview_image("example.com", "<meta property=\"og:image:secure_url\" content=\"https://www.example.com/s.jpg\">"
+                                           "<meta property=\"og:image\" content=\"/o.jpg\">") ==
+              std::string("https://www.example.com/s.jpg"));
+        CHECK(preview_image("example.com", "<meta name=twitter:image content=/t.jpg>", "www.example.com") ==
+              std::string("https://www.example.com/t.jpg"));
+        // Another site's server, an SVG, inline data or nothing: no picture.
+        CHECK(!preview_image("example.com", "<meta property=\"og:image\" content=\"https://cdn.other.net/a.jpg\">"));
+        CHECK(!preview_image("example.com", "<meta property=\"og:image\" content=\"/a.svg\">"));
+        CHECK(!preview_image("example.com", "<meta property=\"og:image\" content=\"data:image/png;base64,AA\">"));
+        CHECK(!preview_image("example.com", "<meta property=\"og:image\" content=\"\">"));
+        CHECK(!preview_image("example.com", "<meta property=\"og:image\">"));
+        CHECK(!preview_image("example.com", ""));
+        CHECK(!preview_image("example.com", "<meta"));
+    }
+
+    // --- banner_needs_fetch and is_stored_jpeg (W3) ---
+    {
+        const std::int64_t now = 1'800'000'000;
+        CHECK(banner_needs_fetch(nullptr, now));
+        SiteBanner banner;
+        banner.host = "example.com";
+        banner.checked_at = now - 60;
+        banner.jpeg = {0xFF, 0xD8, 0xFF, 0xE0};
+        CHECK(!banner_needs_fetch(&banner, now));
+        banner.checked_at = now - kRefreshSeconds;
+        CHECK(banner_needs_fetch(&banner, now));
+        banner.jpeg.clear();
+        banner.checked_at = now - 60;
+        CHECK(!banner_needs_fetch(&banner, now));
+        banner.checked_at = now - kRetryNoIconSeconds;
+        CHECK(banner_needs_fetch(&banner, now));
+        CHECK(is_stored_jpeg(Bytes{0xFF, 0xD8, 0xFF, 0xE0}));
+        CHECK(!is_stored_jpeg(Bytes{}));
+        CHECK(!is_stored_jpeg(Bytes{0x89, 'P', 'N', 'G'}));
+    }
+
     // --- sniff_image: by the first bytes, never by what the site says ---
     {
         const unsigned char png[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0};
