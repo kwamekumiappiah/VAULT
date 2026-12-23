@@ -112,7 +112,8 @@ SecurityPage::SecurityPage(QWidget* parent) : QWidget(parent) {
     connect(actions_, &SecurityActionsCard::reviewRequested, this, &SecurityPage::reviewRequested);
     connect(actions_, &SecurityActionsCard::changeMasterRequested, this, &SecurityPage::changeMasterRequested);
     connect(actions_, &SecurityActionsCard::generatorRequested, this, &SecurityPage::generatorRequested);
-    connect(actions_, &SecurityActionsCard::settingsRequested, this, &SecurityPage::settingsRequested);
+    connect(actions_, &SecurityActionsCard::recoveryKeyRequested, this, &SecurityPage::recoveryKeyRequested);
+    connect(checks_, &SecurityChecksCard::settingsRequested, this, &SecurityPage::settingsRequested);
     clear();
 }
 

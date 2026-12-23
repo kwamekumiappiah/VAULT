@@ -66,6 +66,7 @@ enum class ErrorCode {
     AlreadyUnlocked,         // create()/unlock() on a session that is already open: lock() first
     NotFound,                // no credential or category with that id
     NoPassword,              // password_of(): that credential has no password
+    NoRecoveryKey,           // recover(): this vault has no recovery key set up
     Invalid,                 // a bad argument: a value too long or not UTF-8, an empty master
                              // password, an id <= 0, a list that isn't the current one reordered
     OutOfMemory,             // not enough memory (e.g. for Argon2id)
@@ -133,6 +134,22 @@ public:
     // decode, two records claiming one id, ...), NewerVersion, StorageFailed, OutOfMemory.
     // On failure the session stays locked and holds nothing.
     [[nodiscard]] session::Status unlock(const std::filesystem::path& path, std::string_view master_password);
+
+    // "Forgot master password?" (R6): opens the vault at `path` with its recovery code instead
+    // (`recovery_code`: the 32 canonical characters from recovery::parse_code), loads it exactly
+    // like unlock(), then protects the vault key with `new_master_password` (Argon2id at `cost`,
+    // a fresh salt) and saves that header, so from now on the new password opens the vault and
+    // the old one doesn't. The recovery key itself stays valid.
+    // Errors as for unlock(), plus NoRecoveryKey; WrongPasswordOrDamaged here means the code was
+    // wrong. On any failure the session stays locked and the file is unchanged.
+    // Strength rules for the new password (master_password.h) are the caller's.
+    [[nodiscard]] session::Status recover(const std::filesystem::path& path, std::string_view recovery_code,
+                                          std::string_view new_master_password, const crypto::KdfCost& cost);
+
+    // Whether the vault at `path` has a recovery key, read without unlocking (the file's key
+    // data isn't secret). False if there is no file, or it can't be read; for the unlock screen's
+    // "Forgot master password?" only, never as a security decision.
+    [[nodiscard]] static bool recovery_key_exists(const std::filesystem::path& path);
 
     // Wipes the vault key, overwrites and drops every decoded string held (titles, usernames,
     // websites, notes, tags, names), closes the file (releasing the exclusive lock). Safe to
@@ -229,6 +246,32 @@ public:
     [[nodiscard]] session::Status change_master_password(std::string_view current, std::string_view next,
                                                          const crypto::KdfCost& cost);
 
+    // --- Recovery key (R6, recovery_code.h) ---
+
+    // Whether the open vault has one (false while locked).
+    [[nodiscard]] bool has_recovery_key() const { return is_unlocked() && has_recovery_; }
+
+    // Setting one up takes two steps, so the person can still back out after seeing the code:
+    //
+    // make_recovery_key: makes a new recovery code and wraps the vault key under it (Argon2id at
+    //   `cost`), but only in memory: nothing is written yet, and an earlier recovery key keeps
+    //   working. `master_password` must be the current one (WrongPasswordOrDamaged otherwise),
+    //   so someone at an unlocked computer can't quietly add a second way in. `code_out` gets
+    //   the 32 canonical characters, to show once (recovery::format_code); it is the caller's to
+    //   wipe as soon as it is no longer shown. A second call replaces the pending one.
+    // save_recovery_key: writes the pending one, replacing any earlier recovery key (whose code
+    //   then stops working). NotFound if nothing is pending.
+    // discard_recovery_key: drops the pending one (Cancel). lock() does too.
+    [[nodiscard]] session::Status make_recovery_key(std::string_view master_password, const crypto::KdfCost& cost,
+                                                    SecretBytes& code_out);
+    [[nodiscard]] session::Status save_recovery_key();
+    void discard_recovery_key();
+    [[nodiscard]] bool recovery_key_pending() const { return pending_recovery_.has_value(); }
+    // Removes the recovery key: its code stops working. Fine if there was none. `master_password`
+    // must be the current one (WrongPasswordOrDamaged otherwise, and nothing changes), so it
+    // is the vault's owner who decides, not just anyone at an unlocked PC.
+    [[nodiscard]] session::Status remove_recovery_key(std::string_view master_password);
+
 private:
     // Where an item lives in the file: its random record id and its stored position.
     struct Slot {
@@ -237,6 +280,12 @@ private:
     };
 
     [[nodiscard]] session::Status require_unlocked() const;
+    // unlock() and recover(): open, lock and load the file with `secret` (the master password or
+    // the recovery code, by `use`).
+    [[nodiscard]] session::Status open_with(const std::filesystem::path& path, std::string_view secret,
+                                            crypto::KeyUse use);
+    // Checks `master_password` against the stored header (as change_master_password does).
+    [[nodiscard]] session::Status check_master_password(std::string_view master_password);
     // A record id not used by any record this session knows of.
     [[nodiscard]] storage::RecordId fresh_record_id() const;
     // Encrypts and stores one credential / category body (in an open transaction). The padded
@@ -263,6 +312,14 @@ private:
     std::map<std::int64_t, Slot> category_slots_;    // by Category::id
     std::optional<storage::RecordId> settings_record_;
     std::vector<storage::RecordId> preset_records_;
+    bool has_recovery_ = false;
+    // A recovery key made but not saved yet (make_recovery_key). Its wrapped key is ciphertext:
+    // nothing secret is kept here; the code itself was handed to the caller.
+    struct PendingRecovery {
+        crypto::KdfParams params;
+        crypto::Bytes wrapped;
+    };
+    std::optional<PendingRecovery> pending_recovery_;
 };
 
 }  // namespace vault::core

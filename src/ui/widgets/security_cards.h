@@ -42,6 +42,7 @@ struct SecurityState {
     core::AuditReport report;
     std::optional<core::Strength> master;  // scored at unlock; empty if not known
     int autoLockMinutes = 0;               // 0 = off
+    bool recoveryKey = false;              // a recovery key is set up (R6)
 };
 
 // The Security Score card: the gauge (R4's HealthRing) and a sentence about it.
@@ -67,6 +68,9 @@ public:
     void setState(const SecurityState& state);
     void clear();
 
+signals:
+    void settingsRequested();  // the Security settings link in the title line
+
 private:
     struct Row {
         QLabel* name = nullptr;
@@ -76,10 +80,11 @@ private:
         QString shown;              // what it shows now (to see a change)
     };
     void setRow(Row& row, core::CheckState state, const QString& word);
-    std::array<Row, 5> rows_;
+    std::array<Row, 6> rows_;
 };
 
-// Quick Actions: Fix Top Issue, Change Master Password, Password Generator, Security Settings.
+// Quick Actions: Fix Top Issue, Change Master Password, Password Generator, and Set Up (or Replace)
+// Recovery Key. Security Settings is a link on the checks card.
 class SecurityActionsCard : public QWidget {
     Q_OBJECT
 
@@ -93,10 +98,11 @@ signals:
     void reviewRequested(const QString& filter);  // Fix Top Issue: e.g. "is:reused"
     void changeMasterRequested();
     void generatorRequested();
-    void settingsRequested();
+    void recoveryKeyRequested();  // set up, or replace, the recovery key
 
 private:
     QPushButton* fix_ = nullptr;
+    QPushButton* recovery_ = nullptr;
     QString fixFilter_;  // the search Fix Top Issue runs; empty = nothing to fix
 };
 

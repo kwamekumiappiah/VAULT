@@ -321,6 +321,8 @@ int main() {
         CHECK(c.auto_lock == CheckState::Pass);
         CHECK(c.uniqueness == CheckState::Pass);
         CHECK(c.integrity == CheckState::Pass);
+        CHECK(c.recovery == CheckState::Warn);  // no recovery key (R6)
+        CHECK(security_checks(done, std::nullopt, 5, true).recovery == CheckState::Pass);
         CHECK(security_checks(done, Strength::Strong, 5).master == CheckState::Pass);
         CHECK(security_checks(done, Strength::Excellent, 5).master == CheckState::Pass);
         CHECK(security_checks(done, Strength::Good, 5).master == CheckState::Warn);

@@ -14,6 +14,7 @@
 #include "check.h"
 #include "core/crypto.h"
 #include "core/init.h"
+#include "core/recovery_code.h"
 #include "core/storage.h"
 #include "core/vault_session.h"
 
@@ -573,6 +574,159 @@ int main() {
         CHECK(second.unlock(path, kMaster).ok());
         CHECK(first.unlock(path, kMaster).code() == ErrorCode::InUse);
         second.lock();
+    }
+
+    // --- Recovery key (R6) ---
+    {
+        const auto as_view = [](const SecretBytes& bytes) {
+            return std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        };
+        const std::string kRecoveredMaster = "Synthetic-Lighthouse-Pebble-Orchid-53";
+        SecretBytes code;
+        {
+            VaultSession s;
+            CHECK(!VaultSession::recovery_key_exists(path));
+            CHECK(s.recover(path, "00000000000000000000000000000000", kNewMaster, cheap()).code() ==
+                  ErrorCode::NoRecoveryKey);
+            CHECK(!s.is_unlocked());
+            CHECK(s.unlock(path, kMaster).ok());
+            CHECK(!s.has_recovery_key());
+
+            // Setting one up needs the current master password.
+            CHECK(s.make_recovery_key(kNewMaster, cheap(), code).code() == ErrorCode::WrongPasswordOrDamaged);
+            CHECK(code.empty() && !s.has_recovery_key() && !s.recovery_key_pending());
+            CHECK(s.save_recovery_key().code() == ErrorCode::NotFound);  // nothing made yet
+
+            // Made but cancelled: nothing is written.
+            SecretBytes cancelled;
+            CHECK(s.make_recovery_key(kMaster, cheap(), cancelled).ok());
+            CHECK(s.recovery_key_pending() && !s.has_recovery_key());
+            s.discard_recovery_key();
+            CHECK(!s.recovery_key_pending());
+            CHECK(s.save_recovery_key().code() == ErrorCode::NotFound);
+            // Made, then locked before saving: nothing is written either.
+            CHECK(s.make_recovery_key(kMaster, cheap(), cancelled).ok());
+            s.lock();
+            CHECK(!VaultSession::recovery_key_exists(path));
+            CHECK(s.unlock(path, kMaster).ok());
+            CHECK(!s.recovery_key_pending() && !s.has_recovery_key());
+            CHECK(s.save_recovery_key().code() == ErrorCode::NotFound);
+            s.lock();
+            CHECK(s.recover(path, as_view(cancelled), kNewMaster, cheap()).code() == ErrorCode::NoRecoveryKey);
+            CHECK(s.unlock(path, kMaster).ok());
+
+            // Made and saved.
+            CHECK(s.make_recovery_key(kMaster, cheap(), code).ok());
+            CHECK(code.size() == recovery::kCodeChars);
+            CHECK(s.save_recovery_key().ok());
+            CHECK(s.has_recovery_key() && !s.recovery_key_pending());
+            s.lock();
+            CHECK(!s.has_recovery_key());  // false while locked
+        }
+        CHECK(VaultSession::recovery_key_exists(path));
+        {
+            VaultSession s;
+            // The recovery code is not a master password, and the master password is not a code.
+            CHECK(s.unlock(path, as_view(code)).code() == ErrorCode::WrongPasswordOrDamaged);
+            CHECK(s.recover(path, kMaster, kRecoveredMaster, cheap()).code() == ErrorCode::WrongPasswordOrDamaged);
+            // A wrong code (one character changed): refused, nothing changes.
+            std::string wrong(as_view(code));
+            wrong[5] = wrong[5] == 'A' ? 'B' : 'A';
+            CHECK(s.recover(path, wrong, kRecoveredMaster, cheap()).code() == ErrorCode::WrongPasswordOrDamaged);
+            CHECK(!s.is_unlocked() && !s.holds_key());
+            CHECK(s.recover(path, as_view(code), "", cheap()).code() == ErrorCode::Invalid);
+            CHECK(s.unlock(path, kMaster).ok());  // the old password still works after all that
+            CHECK(s.has_recovery_key());
+            s.lock();
+
+            // The right code: the vault opens, and the new master password replaces the old one.
+            CHECK(s.recover(path, as_view(code), kRecoveredMaster, cheap()).ok());
+            CHECK(s.is_unlocked() && s.has_recovery_key());
+            CHECK(password_is(s, 1, kPasswordOne));  // the data is all there
+            s.lock();
+            CHECK(s.unlock(path, kMaster).code() == ErrorCode::WrongPasswordOrDamaged);
+            CHECK(s.unlock(path, kRecoveredMaster).ok());
+            CHECK(password_is(s, 1, kPasswordOne));
+
+            // Changing the master password leaves the recovery key working.
+            CHECK(s.change_master_password(kRecoveredMaster, kMaster, cheap()).ok());
+            s.lock();
+            CHECK(s.recover(path, as_view(code), kMaster, cheap()).ok());
+
+            // Replacing, but cancelled: the old code keeps working.
+            SecretBytes second;
+            CHECK(s.make_recovery_key(kMaster, cheap(), second).ok());
+            s.discard_recovery_key();
+            s.lock();
+            CHECK(s.recover(path, as_view(code), kMaster, cheap()).ok());
+
+            // A new recovery key replaces the old: the old code stops working.
+            CHECK(s.make_recovery_key(kMaster, cheap(), second).ok());
+            CHECK(as_view(second) != as_view(code));
+            CHECK(s.save_recovery_key().ok());
+            s.lock();
+            CHECK(s.recover(path, as_view(code), kMaster, cheap()).code() == ErrorCode::WrongPasswordOrDamaged);
+            CHECK(s.recover(path, as_view(second), kMaster, cheap()).ok());
+
+            // Removing it needs the master password: a wrong one changes nothing.
+            CHECK(s.remove_recovery_key(kNewMaster).code() == ErrorCode::WrongPasswordOrDamaged);
+            CHECK(s.has_recovery_key());
+            CHECK(s.remove_recovery_key("").code() != ErrorCode::None);
+            CHECK(s.has_recovery_key());
+            s.lock();
+            CHECK(VaultSession::recovery_key_exists(path));  // still there on disk
+            CHECK(s.unlock(path, kMaster).ok());
+            // With it: no code works any more, the master password still does.
+            CHECK(s.remove_recovery_key(kMaster).ok());
+            CHECK(!s.has_recovery_key());
+            CHECK(s.remove_recovery_key(kMaster).ok());  // twice is fine
+            s.lock();
+            CHECK(!VaultSession::recovery_key_exists(path));
+            CHECK(s.recover(path, as_view(second), kMaster, cheap()).code() == ErrorCode::NoRecoveryKey);
+            CHECK(s.unlock(path, kMaster).ok());
+            CHECK(s.make_recovery_key(kMaster, cheap(), code).ok() && s.save_recovery_key().ok());  // for the next check
+            s.lock();
+        }
+
+        // A damaged recovery row never blocks the master password.
+        {
+            storage::Database raw;
+            CHECK(storage::Database::open(path, raw).ok());
+            storage::RecoveryWrap broken;
+            broken.kdf_algorithm = 99;  // not Argon2id
+            broken.kdf_ops_limit = 1;
+            broken.kdf_mem_limit = 8192;
+            broken.kdf_salt = storage::Bytes(16, 1);
+            broken.wrapped_key = storage::Bytes(73, 2);
+            CHECK(raw.write_recovery(broken).ok());
+        }
+        {
+            VaultSession s;
+            CHECK(s.unlock(path, kMaster).ok());
+            CHECK(!s.has_recovery_key());  // counts as none
+            CHECK(s.recover(path, as_view(code), kMaster, cheap()).code() == ErrorCode::AlreadyUnlocked);
+            s.lock();
+            CHECK(s.recover(path, as_view(code), kMaster, cheap()).code() == ErrorCode::Damaged);
+            CHECK(s.unlock(path, kMaster).ok());
+            CHECK(s.remove_recovery_key(kMaster).ok());
+            s.lock();
+        }
+
+        // The two wraps can't stand in for each other, even with the same secret and settings.
+        {
+            crypto::KdfParams params;
+            crypto::Bytes wrapped;
+            crypto::SecureKey key;
+            CHECK(crypto::create_vault_key(kMaster, cheap(), params, wrapped, key).ok());
+            crypto::SecureKey out;
+            CHECK(crypto::unlock_vault_key(kMaster, params, wrapped, out, crypto::KeyUse::Recovery).code() ==
+                  crypto::ErrorCode::WrongPasswordOrDamaged);
+            CHECK(crypto::rewrap_vault_key(key, kMaster, cheap(), params, wrapped, crypto::KeyUse::Recovery).ok());
+            CHECK(crypto::unlock_vault_key(kMaster, params, wrapped, out).code() ==
+                  crypto::ErrorCode::WrongPasswordOrDamaged);
+            CHECK(crypto::unlock_vault_key(kMaster, params, wrapped, out, crypto::KeyUse::Recovery).ok());
+            CHECK(out.equals(key));
+        }
     }
 
     // --- Nothing readable on disk ---

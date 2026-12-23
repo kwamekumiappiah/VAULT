@@ -31,6 +31,11 @@ constexpr const char* kCreateRecords =
 constexpr const char* kCreateSecrets =
     "CREATE TABLE secrets (record_id BLOB NOT NULL PRIMARY KEY REFERENCES records (id) ON DELETE CASCADE, "
     "body BLOB NOT NULL) STRICT, WITHOUT ROWID";
+// Layout 2 (R6). Every column NOT NULL: a recovery key is stored completely or not at all.
+constexpr const char* kCreateRecovery =
+    "CREATE TABLE recovery (id INTEGER PRIMARY KEY CHECK (id = 1), kdf_algorithm INTEGER NOT NULL, "
+    "kdf_ops_limit INTEGER NOT NULL, kdf_mem_limit INTEGER NOT NULL, kdf_salt BLOB NOT NULL, "
+    "wrapped_key BLOB NOT NULL) STRICT";
 
 // The schema as sqlite_schema lists it (type, name, table), in name order.
 struct SchemaRow {
@@ -39,16 +44,25 @@ struct SchemaRow {
     const char* table;
     const char* sql;
 };
-constexpr std::array<SchemaRow, 3> kSchema = {{
+// Layout 1 (M14), still accepted by open() and upgraded.
+constexpr std::array<SchemaRow, 3> kSchemaV1 = {{
     {"table", "header", "header", kCreateHeader},
     {"table", "records", "records", kCreateRecords},
+    {"table", "secrets", "secrets", kCreateSecrets},
+}};
+// Layout 2 (R6): the current one. "records" sorts before "recovery".
+constexpr std::array<SchemaRow, 4> kSchema = {{
+    {"table", "header", "header", kCreateHeader},
+    {"table", "records", "records", kCreateRecords},
+    {"table", "recovery", "recovery", kCreateRecovery},
     {"table", "secrets", "secrets", kCreateSecrets},
 }};
 
 // PRAGMA values can't be bound as parameters, so these two are written out. They must equal
 // kApplicationId (0x56414C54) and kSchemaVersion; create() reads them back and checks.
 constexpr const char* kSetApplicationId = "PRAGMA application_id = 1447119956";
-constexpr const char* kSetSchemaVersion = "PRAGMA user_version = 1";
+constexpr const char* kSetSchemaVersion = "PRAGMA user_version = 2";
+static_assert(kSchemaVersion == 2, "update kSetSchemaVersion and the upgrade together with kSchemaVersion");
 
 // SQLite refuses any single string, blob or row larger than this (SQLITE_LIMIT_LENGTH), so a
 // damaged or hostile file can't make it allocate huge amounts. Above kMaxBlobSize plus the id.
@@ -301,11 +315,15 @@ Status Database::create(const std::filesystem::path& path, Database& out) {
     if (status.ok()) {
         status = db.create_schema();
     }
+    std::int64_t version = 0;
     if (status.ok()) {  // read everything back, exactly as open() would
-        status = db.check_identity();
+        status = db.check_identity(version);
+    }
+    if (status.ok() && version != kSchemaVersion) {
+        status = Status(ErrorCode::Failed, "SQLite did not store VAULT's layout version");
     }
     if (status.ok()) {
-        status = db.check_schema();
+        status = db.check_schema(version);
     }
     if (!status.ok()) {
         db.close();
@@ -328,7 +346,8 @@ Status Database::open(const std::filesystem::path& path, Database& out) {
     }
     Database db(handle);
     // Identity first, before anything writes to the file: a file that isn't ours stays untouched.
-    Status status = db.check_identity();
+    std::int64_t version = 0;
+    Status status = db.check_identity(version);
     if (status.ok()) {
         status = db.configure();
     }
@@ -340,7 +359,20 @@ Status Database::open(const std::filesystem::path& path, Database& out) {
         }
     }
     if (status.ok()) {
-        status = db.check_schema();
+        status = db.check_schema(version);
+    }
+    // An older layout is checked exactly as it was made, then upgraded, then checked again.
+    if (status.ok() && version < kSchemaVersion) {
+        status = db.upgrade_schema();
+        if (status.ok()) {
+            status = db.check_identity(version);
+        }
+        if (status.ok() && version != kSchemaVersion) {
+            status = Status(ErrorCode::Failed, "Could not upgrade the vault file's layout");
+        }
+        if (status.ok()) {
+            status = db.check_schema(version);
+        }
     }
     if (status.ok()) {
         Header header;
@@ -419,7 +451,8 @@ Status Database::configure() {
     return Status();
 }
 
-Status Database::check_identity() {
+Status Database::check_identity(std::int64_t& version_out) {
+    version_out = 0;
     std::int64_t application_id = 0;
     if (Status status = pragma_int("PRAGMA application_id", application_id); !status.ok()) {
         if (status.code() == ErrorCode::NotAVault || status.code() == ErrorCode::Corrupt) {
@@ -437,16 +470,28 @@ Status Database::check_identity() {
     if (version > kSchemaVersion) {
         return Status(ErrorCode::NewerVersion, "The vault file was made by a newer version of VAULT");
     }
-    if (version != kSchemaVersion) {
+    if (version < kOldestSchemaVersion) {
         return Status(ErrorCode::Corrupt, "The vault file has an unknown layout version");
     }
+    version_out = version;
     return Status();
 }
 
-Status Database::check_schema() {
-    // Everything in the file's schema, by name: it must be exactly VAULT's three tables, created
-    // by VAULT's own statements. Anything extra (a trigger, a view, an index, another table) or
-    // different (a changed column) means the file wasn't made by this VAULT and is refused.
+Status Database::check_schema(std::int64_t version) {
+    // Everything in the file's schema, by name: it must be exactly VAULT's tables for that layout,
+    // created by VAULT's own statements. Anything extra (a trigger, a view, an index, another
+    // table) or different (a changed column) means the file wasn't made by VAULT and is refused.
+    const SchemaRow* schema = nullptr;
+    std::size_t schema_size = 0;
+    if (version == kSchemaVersion) {
+        schema = kSchema.data();
+        schema_size = kSchema.size();
+    } else if (version == 1) {
+        schema = kSchemaV1.data();
+        schema_size = kSchemaV1.size();
+    } else {
+        return Status(ErrorCode::Corrupt, "The vault file has an unknown layout version");
+    }
     Statement statement;
     if (Status status = prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name", statement);
         !status.ok()) {
@@ -455,10 +500,10 @@ Status Database::check_schema() {
     std::size_t row = 0;
     Statement::Step step;
     while ((step = statement.step()) == Statement::Step::Row) {
-        if (row >= kSchema.size()) {
+        if (row >= schema_size) {
             return Status(ErrorCode::Corrupt, "The vault file contains unexpected tables or objects");
         }
-        const SchemaRow& expected = kSchema[row];
+        const SchemaRow& expected = schema[row];
         if (statement.column_text(0) != expected.type || statement.column_text(1) != expected.name ||
             statement.column_text(2) != expected.table || statement.column_text(3) != expected.sql) {
             return Status(ErrorCode::Corrupt, "The vault file's tables don't match VAULT's layout");
@@ -468,10 +513,25 @@ Status Database::check_schema() {
     if (step == Statement::Step::Error) {
         return sqlite_error(statement.last_result(), "Could not read the vault file's layout");
     }
-    if (row != kSchema.size()) {
+    if (row != schema_size) {
         return Status(ErrorCode::Corrupt, "The vault file is missing tables");
     }
     return Status();
+}
+
+Status Database::upgrade_schema() {
+    // Only 1 -> 2 exists. Both statements in one transaction: if either fails, the file stays a
+    // complete version-1 file.
+    Transaction transaction;
+    if (Status status = Transaction::begin(*this, transaction); !status.ok()) {
+        return status;
+    }
+    for (const char* sql : {kCreateRecovery, kSetSchemaVersion}) {
+        if (Status status = exec(sql); !status.ok()) {
+            return status;  // `transaction` rolls back
+        }
+    }
+    return transaction.commit();
 }
 
 Status Database::create_schema() {
@@ -479,7 +539,8 @@ Status Database::create_schema() {
     if (Status status = Transaction::begin(*this, transaction); !status.ok()) {
         return status;
     }
-    for (const char* sql : {kCreateHeader, kCreateRecords, kCreateSecrets, kSetApplicationId, kSetSchemaVersion}) {
+    for (const char* sql :
+         {kCreateHeader, kCreateRecords, kCreateSecrets, kCreateRecovery, kSetApplicationId, kSetSchemaVersion}) {
         if (Status status = exec(sql); !status.ok()) {
             return status;  // `transaction` rolls back
         }
@@ -836,6 +897,88 @@ Status Database::write_header(const Header& header) {
         return Status(ErrorCode::Corrupt, "The vault file has no header");
     }
     return Status();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Database: recovery key (R6)
+// ---------------------------------------------------------------------------------------------
+
+Status Database::read_recovery(std::optional<RecoveryWrap>& out) {
+    out.reset();
+    Statement statement;
+    if (Status status = prepare("SELECT kdf_algorithm, kdf_ops_limit, kdf_mem_limit, kdf_salt, wrapped_key "
+                                "FROM recovery WHERE id = 1",
+                                statement);
+        !status.ok()) {
+        return status;
+    }
+    const Statement::Step step = statement.step();
+    if (step == Statement::Step::Error) {
+        return sqlite_error(statement.last_result(), "Could not read the recovery key");
+    }
+    if (step == Statement::Step::Done) {
+        return Status();  // no recovery key
+    }
+    // STRICT and NOT NULL already guarantee the types for a file VAULT wrote; checked again for a
+    // file changed behind VAULT's back.
+    RecoveryWrap recovery;
+    std::int64_t* numbers[] = {&recovery.kdf_algorithm, &recovery.kdf_ops_limit, &recovery.kdf_mem_limit};
+    for (int i = 0; i < 3; ++i) {
+        if (!statement.column_is_integer(i)) {
+            return Status(ErrorCode::Corrupt, "The recovery key is damaged");
+        }
+        *numbers[i] = statement.column_int64(i);
+    }
+    Bytes* blobs[] = {&recovery.kdf_salt, &recovery.wrapped_key};
+    for (int i = 0; i < 2; ++i) {
+        const int column = 3 + i;
+        const std::size_t size = statement.column_size(column);
+        if (!statement.column_is_blob(column) || size == 0 || size > kMaxHeaderBlobSize) {
+            return Status(ErrorCode::Corrupt, "The recovery key is damaged");
+        }
+        blobs[i]->resize(size);
+        statement.column_blob(column, blobs[i]->data());
+    }
+    out = std::move(recovery);
+    return Status();
+}
+
+Status Database::write_recovery(const RecoveryWrap& recovery) {
+    if (recovery.kdf_salt.empty() || recovery.wrapped_key.empty()) {
+        return Status(ErrorCode::Invalid, "A recovery key needs its salt and wrapped key");
+    }
+    if (recovery.kdf_salt.size() > kMaxHeaderBlobSize || recovery.wrapped_key.size() > kMaxHeaderBlobSize) {
+        return Status(ErrorCode::TooLarge, "A recovery key value is too large");
+    }
+    Statement statement;
+    if (Status status = prepare("INSERT INTO recovery (id, kdf_algorithm, kdf_ops_limit, kdf_mem_limit, kdf_salt, "
+                                "wrapped_key) VALUES (1, ?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET "
+                                "kdf_algorithm = excluded.kdf_algorithm, kdf_ops_limit = excluded.kdf_ops_limit, "
+                                "kdf_mem_limit = excluded.kdf_mem_limit, kdf_salt = excluded.kdf_salt, "
+                                "wrapped_key = excluded.wrapped_key",
+                                statement);
+        !status.ok()) {
+        return status;
+    }
+    const bool bound = statement.bind_int64(1, recovery.kdf_algorithm) &&
+                       statement.bind_int64(2, recovery.kdf_ops_limit) &&
+                       statement.bind_int64(3, recovery.kdf_mem_limit) &&
+                       statement.bind_blob(4, recovery.kdf_salt.data(), recovery.kdf_salt.size()) &&
+                       statement.bind_blob(5, recovery.wrapped_key.data(), recovery.wrapped_key.size());
+    if (!bound) {
+        return Status(ErrorCode::Failed, "Could not prepare the recovery key for saving");
+    }
+    if (statement.step() != Statement::Step::Done) {
+        return sqlite_error(statement.last_result(), "Could not save the recovery key");
+    }
+    return Status();
+}
+
+Status Database::delete_recovery() {
+    if (db_ == nullptr) {
+        return Status(ErrorCode::Invalid, "The vault file is not open");
+    }
+    return run(db_, "DELETE FROM recovery", "Could not remove the recovery key");
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -67,6 +67,10 @@ public:
     // every change is made there and then saved through `session`, the open vault file.
     void loadVault(core::VaultData* vault, core::VaultSession* session);
 
+    // The vault's recovery key was set up, replaced or removed (R6): Settings and the Security
+    // Center show it again.
+    void recoveryKeyChanged();
+
     // Clear-on-lock rule: removes all vault data from this screen's widgets.
     void clearSensitiveData();
 
@@ -97,6 +101,7 @@ signals:
     void bannerAreaChanged();  // the layout moved: the window re-places the banner
     void lockRequested();
     void changeMasterPasswordRequested();  // the Security Center's Quick Action
+    void recoveryKeyRequested();           // Set Up / Replace Recovery Key (R6)
     void quitRequested();  // lock and close VAULT (sidebar power button)
     // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
     // `what` is a non-secret name for messages, e.g. "Username".

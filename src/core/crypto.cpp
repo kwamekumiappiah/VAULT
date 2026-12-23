@@ -30,6 +30,8 @@ namespace {
 // Associated-data prefixes (see crypto.h): one per purpose, so the two kinds of ciphertext can
 // never stand in for each other.
 constexpr unsigned char kKeyLabel[8] = {'V', 'A', 'U', 'L', 'T', 'K', 'E', 'Y'};
+constexpr unsigned char kRecoveryLabel[8] = {'V', 'A', 'U', 'L', 'T', 'R', 'C', 'V'};
+static_assert(sizeof kRecoveryLabel == sizeof kKeyLabel);
 constexpr unsigned char kRecordLabel[8] = {'V', 'A', 'U', 'L', 'T', 'R', 'E', 'C'};
 
 constexpr std::size_t kWrapAdSize = sizeof kKeyLabel + 1 + 8 + 8 + 8 + kSaltSize;      // 49
@@ -51,10 +53,11 @@ unsigned char* put_int64_le(unsigned char* at, std::int64_t value) {
 // The wrapped key's associated data: everything in the header that decides how the KEK is made.
 // Changing any of it (e.g. lowering the cost or swapping the salt) makes unwrapping fail, even in
 // cases where the KEK would come out the same.
-std::array<unsigned char, kWrapAdSize> wrap_ad(const KdfParams& params) {
+// The label says which secret the KEK came from (KeyUse); a master wrap keeps M15's exact bytes.
+std::array<unsigned char, kWrapAdSize> wrap_ad(const KdfParams& params, KeyUse use) {
     std::array<unsigned char, kWrapAdSize> ad{};
     unsigned char* at = ad.data();
-    std::memcpy(at, kKeyLabel, sizeof kKeyLabel);
+    std::memcpy(at, use == KeyUse::Recovery ? kRecoveryLabel : kKeyLabel, sizeof kKeyLabel);
     at += sizeof kKeyLabel;
     *at++ = kWrapVersion;
     at = put_int64_le(at, params.algorithm);
@@ -77,6 +80,7 @@ std::array<unsigned char, kBlobAdSize> blob_ad(Slot slot, const RecordId& id) {
 }
 
 bool valid_slot(Slot slot) { return slot == Slot::Record || slot == Slot::Secret; }
+bool valid_use(KeyUse use) { return use == KeyUse::Master || use == KeyUse::Recovery; }
 
 Status wrong_password_or_damaged() {
     return Status(ErrorCode::WrongPasswordOrDamaged, "Wrong master password, or the vault's key data is damaged");
@@ -286,14 +290,15 @@ Status derive_kek(std::string_view password, const KdfParams& params, SecureKey&
 
 // --- Wrapping ---
 
-Status wrap_vault_key(const SecureKey& kek, const KdfParams& params, const SecureKey& vault_key, Bytes& out) {
-    if (kek.empty() || vault_key.empty()) {
+Status wrap_vault_key(const SecureKey& kek, const KdfParams& params, const SecureKey& vault_key, Bytes& out,
+                      KeyUse use) {
+    if (kek.empty() || vault_key.empty() || !valid_use(use)) {
         return Status(ErrorCode::Invalid, "A key is missing");
     }
     if (Status status = validate_kdf_params(params); !status.ok()) {
         return status;
     }
-    const auto ad = wrap_ad(params);
+    const auto ad = wrap_ad(params, use);
     Bytes wrapped(kWrappedKeySize);
     wrapped[0] = kWrapVersion;
     randombytes_buf(wrapped.data() + kNonceOffset, kNonceSize);
@@ -309,9 +314,10 @@ Status wrap_vault_key(const SecureKey& kek, const KdfParams& params, const Secur
     return Status();
 }
 
-Status unwrap_vault_key(const SecureKey& kek, const KdfParams& params, const Bytes& wrapped, SecureKey& out) {
+Status unwrap_vault_key(const SecureKey& kek, const KdfParams& params, const Bytes& wrapped, SecureKey& out,
+                        KeyUse use) {
     out.wipe();
-    if (kek.empty()) {
+    if (kek.empty() || !valid_use(use)) {
         return Status(ErrorCode::Invalid, "A key is missing");
     }
     if (Status status = validate_kdf_params(params); !status.ok()) {
@@ -326,7 +332,7 @@ Status unwrap_vault_key(const SecureKey& kek, const KdfParams& params, const Byt
     if (Status status = KeyWriter::allocate(key); !status.ok()) {
         return status;
     }
-    const auto ad = wrap_ad(params);
+    const auto ad = wrap_ad(params, use);
     int result = 0;
     {
         const SecureKey::Access kek_bytes(kek);
@@ -373,7 +379,7 @@ Status create_vault_key(std::string_view password, const KdfCost& cost, KdfParam
 }
 
 Status unlock_vault_key(std::string_view password, const KdfParams& params, const Bytes& wrapped,
-                        SecureKey& vault_key_out) {
+                        SecureKey& vault_key_out, KeyUse use) {
     vault_key_out.wipe();
     SecureKey kek;
     // derive_kek checks the settings before running Argon2id.
@@ -381,7 +387,7 @@ Status unlock_vault_key(std::string_view password, const KdfParams& params, cons
         return status;
     }
     SecureKey vault_key;
-    const Status unwrap_status = unwrap_vault_key(kek, params, wrapped, vault_key);
+    const Status unwrap_status = unwrap_vault_key(kek, params, wrapped, vault_key, use);
     kek.wipe();
     if (!unwrap_status.ok()) {
         return unwrap_status;
@@ -391,7 +397,7 @@ Status unlock_vault_key(std::string_view password, const KdfParams& params, cons
 }
 
 Status rewrap_vault_key(const SecureKey& vault_key, std::string_view new_password, const KdfCost& cost,
-                        KdfParams& params_out, Bytes& wrapped_out) {
+                        KdfParams& params_out, Bytes& wrapped_out, KeyUse use) {
     if (vault_key.empty()) {
         return Status(ErrorCode::Invalid, "A key is missing");
     }
@@ -404,7 +410,7 @@ Status rewrap_vault_key(const SecureKey& vault_key, std::string_view new_passwor
         return status;
     }
     Bytes wrapped;
-    const Status wrap_status = wrap_vault_key(kek, params, vault_key, wrapped);
+    const Status wrap_status = wrap_vault_key(kek, params, vault_key, wrapped, use);
     kek.wipe();
     if (!wrap_status.ok()) {
         return wrap_status;

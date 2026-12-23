@@ -27,6 +27,12 @@ struct sqlite3_stmt;
 //   secrets  record_id  the credential record it belongs to (deleted with it)
 //            body  that credential's password body, apart from its details, so the list and
 //                  search never need to decrypt a password
+//   recovery at most one row (R6): the vault key wrapped a second time, under the recovery code,
+//            with that wrap's own key-derivation settings and salt. No row = no recovery key.
+//
+// Layout versions (PRAGMA user_version): 1 = M14's three tables; 2 = R6, adds `recovery`. A
+// version-1 file is upgraded to 2 when it is opened (one transaction: the new, empty table and
+// the new number), so older files keep working.
 //
 // Every SQL statement is a fixed string in storage.cpp; values only ever go in through
 // sqlite3_bind_*. Error messages are fixed texts plus SQLite's generic description of its error
@@ -42,7 +48,9 @@ using Bytes = std::vector<unsigned char>;
 inline constexpr std::int32_t kApplicationId = 0x56414C54;
 // The table layout version (PRAGMA user_version). A file with a higher number was written by a
 // newer VAULT and is refused rather than misread.
-inline constexpr std::int32_t kSchemaVersion = 1;
+inline constexpr std::int32_t kSchemaVersion = 2;
+// The oldest layout open() still accepts (and upgrades).
+inline constexpr std::int32_t kOldestSchemaVersion = 1;
 // The vault format version stored in the header row (what the bodies mean: M14 = 1). A higher
 // one is refused the same way.
 inline constexpr std::int64_t kFormatVersion = 1;
@@ -100,6 +108,16 @@ struct Header {
     std::optional<std::int64_t> kdf_mem_limit;  // its memory cost, in bytes
     std::optional<Bytes> kdf_salt;
     std::optional<Bytes> wrapped_key;           // the vault key, encrypted with the derived key
+};
+
+// The recovery row (R6): the vault key wrapped under the recovery code, and how that code's key
+// is derived. Every field is required; a recovery key is either there completely or not at all.
+struct RecoveryWrap {
+    std::int64_t kdf_algorithm = 0;
+    std::int64_t kdf_ops_limit = 0;
+    std::int64_t kdf_mem_limit = 0;
+    Bytes kdf_salt;
+    Bytes wrapped_key;
 };
 
 // What the connection's safety settings really are (read back from SQLite), for checks and tests.
@@ -221,6 +239,14 @@ public:
     [[nodiscard]] Status read_header(Header& out);
     [[nodiscard]] Status write_header(const Header& header);
 
+    // --- Recovery key (R6) ---
+    // The recovery row, or std::nullopt if there is none. Corrupt if it is malformed.
+    [[nodiscard]] Status read_recovery(std::optional<RecoveryWrap>& out);
+    // Adds or replaces it. TooLarge for a salt or key over kMaxHeaderBlobSize.
+    [[nodiscard]] Status write_recovery(const RecoveryWrap& recovery);
+    // Removes it. Fine if there was none.
+    [[nodiscard]] Status delete_recovery();
+
     // --- Inspection (for checks and tests) ---
     [[nodiscard]] Status read_pragmas(Pragmas& out);
     // Every column of every table, as "table.column", sorted.
@@ -235,9 +261,13 @@ private:
     explicit Database(sqlite3* db) : db_(db) {}
 
     [[nodiscard]] Status configure();          // safety settings for the connection
-    [[nodiscard]] Status check_identity();     // application id and versions
-    [[nodiscard]] Status check_schema();       // tables exactly as VAULT makes them
+    // Application id and layout version (`version` gets it: kOldestSchemaVersion..kSchemaVersion).
+    [[nodiscard]] Status check_identity(std::int64_t& version);
+    // Tables exactly as VAULT makes them for layout `version`.
+    [[nodiscard]] Status check_schema(std::int64_t version);
     [[nodiscard]] Status create_schema();
+    // Layout 1 -> 2: adds the recovery table, in one transaction.
+    [[nodiscard]] Status upgrade_schema();
     [[nodiscard]] Status exec(const char* sql);  // a fixed statement without values or results
     [[nodiscard]] Status pragma_int(const char* sql, std::int64_t& out);
     [[nodiscard]] Status pragma_text(const char* sql, std::string& out);

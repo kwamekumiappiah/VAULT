@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <tuple>
 
 #include "ui/glass.h"
 #include "ui/icons.h"
@@ -243,10 +245,19 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
                               "Green: fine. Amber: could be better. Red: something is wrong.\n"
                               "Point at any row for details.",
                               this));
+    title->addStretch();
+    auto* settingsLink = new QPushButton("Security settings", this);
+    settingsLink->setObjectName("securityLink");
+    settingsLink->setCursor(Qt::PointingHandCursor);
+    settingsLink->setToolTip("Auto-lock, clipboard clearing, how long a shown password stays visible, privacy and "
+                             "the recovery key.");
+    connect(settingsLink, &QPushButton::clicked, this, &SecurityChecksCard::settingsRequested);
+    title->addWidget(settingsLink);
     layout->addLayout(title);
     layout->addSpacing(10);
 
-    const char* const icons[] = {"lock-keyhole", "shield-keyhole", "lock", "fingerprint-pattern", "database"};
+    const char* const icons[] = {"lock-keyhole", "shield-keyhole", "lock", "fingerprint-pattern", "database",
+                                 "life-buoy"};
     const char* const tips[] = {
         "The password that opens VAULT. It was scored as you unlocked; only the level is kept, never the password.\n"
         "Green: Strong or better. Amber: it could be guessed more easily; use Change Master Password.",
@@ -259,7 +270,12 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
         "Whether every stored password still decrypts correctly. The encryption also works as a seal: if even one\n"
         "byte is damaged (a failing disk, a bad copy, tampering), it fails instead of giving a wrong password.\n"
         "Red: some passwords could not be decrypted; restore them from a backup or set new ones.",
+        "A long code, shown once, that opens your vault if you ever forget the master password. Without it, a\n"
+        "forgotten master password means the vault can't be opened by anyone, you included.\n"
+        "Amber: none is set up yet. Use Set Up Recovery Key, then keep the code somewhere safe, away from this PC.",
     };
+    static_assert(std::size(icons) == std::tuple_size_v<decltype(rows_)>);
+    static_assert(std::size(tips) == std::tuple_size_v<decltype(rows_)>);
     for (std::size_t i = 0; i < rows_.size(); ++i) {
         auto* line = new QFrame(this);
         line->setObjectName("divider");
@@ -308,7 +324,8 @@ void SecurityChecksCard::setRow(Row& row, core::CheckState state, const QString&
 }
 
 void SecurityChecksCard::setState(const SecurityState& state) {
-    const core::SecurityChecks checks = core::security_checks(state.report, state.master, state.autoLockMinutes);
+    const core::SecurityChecks checks =
+        core::security_checks(state.report, state.master, state.autoLockMinutes, state.recoveryKey);
 
     rows_[0].name->setText("Master password strength");
     setRow(rows_[0], checks.master,
@@ -339,6 +356,10 @@ void SecurityChecksCard::setState(const SecurityState& state) {
                                                          "set a new password.")
                                                      .arg(plural(unreadable, "password", "passwords"))
                                                : QString());
+
+    rows_[5].name->setText("Recovery key");
+    setRow(rows_[5], checks.recovery,
+           checks.recovery == core::CheckState::Pass ? QString("Set up") : QString("Not set up"));
 }
 
 void SecurityChecksCard::clear() {
@@ -376,9 +397,7 @@ SecurityActionsCard::SecurityActionsCard(QWidget* parent) : QWidget(parent) {
     QPushButton* master = add("key-round", "Change Master Password",
                               "Change the password that opens VAULT. Your credentials stay as they are.", false);
     QPushButton* generator = add("dices", "Password Generator", "Make a strong, random new password.", false);
-    QPushButton* settings = add("settings", "Security Settings",
-                                "Auto-lock, clipboard clearing, how long a shown password stays visible, and privacy.",
-                                false);
+    recovery_ = add("life-buoy", "Set Up Recovery Key", QString(), false);
     connect(fix_, &QPushButton::clicked, this, [this] {
         if (!fixFilter_.isEmpty()) {
             emit reviewRequested(fixFilter_);
@@ -386,11 +405,23 @@ SecurityActionsCard::SecurityActionsCard(QWidget* parent) : QWidget(parent) {
     });
     connect(master, &QPushButton::clicked, this, &SecurityActionsCard::changeMasterRequested);
     connect(generator, &QPushButton::clicked, this, &SecurityActionsCard::generatorRequested);
-    connect(settings, &QPushButton::clicked, this, &SecurityActionsCard::settingsRequested);
+    connect(recovery_, &QPushButton::clicked, this, &SecurityActionsCard::recoveryKeyRequested);
     clear();
 }
 
+namespace {
+// The recovery key action: what it does depends on whether one is set up.
+void showRecoveryAction(QPushButton* button, bool hasKey) {
+    button->setIcon(icon(hasKey ? "rotate-ccw-key" : "life-buoy", QColor(palette::kColorSky), 20));
+    button->setText(hasKey ? QString("Replace Recovery Key") : QString("Set Up Recovery Key"));
+    button->setToolTip(hasKey ? QString("Make a new recovery key. The old code stops working at once.")
+                              : QString("A long code, shown once, that opens your vault if you forget the master "
+                                        "password."));
+}
+}  // namespace
+
 void SecurityActionsCard::setState(const SecurityState& state) {
+    showRecoveryAction(recovery_, state.recoveryKey);
     const std::vector<core::RecommendationItem> items = core::recommendations(state.report);
     if (items.empty()) {
         fixFilter_.clear();
@@ -420,6 +451,7 @@ void SecurityActionsCard::setState(const SecurityState& state) {
 }
 
 void SecurityActionsCard::clear() {
+    showRecoveryAction(recovery_, false);
     fixFilter_.clear();
     fix_->setText("Fix Top Issue");
     fix_->setToolTip(QString());

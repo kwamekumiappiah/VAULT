@@ -77,6 +77,12 @@ void shakeWidget(QWidget* widget) {
     if (!motion::enabled()) {
         return;
     }
+    // One shake at a time. A second one started mid-shake would take the shifted position as its
+    // resting place, so repeated presses (e.g. Esc) would walk the widget off to the side.
+    if (widget->property("shaking").toBool()) {
+        return;
+    }
+    widget->setProperty("shaking", true);
     const int baseX = widget->x();
     auto* animation = new QVariantAnimation(widget);
     animation->setDuration(motion::kEmphasis);
@@ -88,6 +94,10 @@ void shakeWidget(QWidget* widget) {
     animation->setEndValue(0);
     QObject::connect(animation, &QVariantAnimation::valueChanged, widget,
                      [widget, baseX](const QVariant& offset) { widget->move(baseX + offset.toInt(), widget->y()); });
+    QObject::connect(animation, &QVariantAnimation::finished, widget, [widget, baseX] {
+        widget->move(baseX, widget->y());  // exactly back where it was
+        widget->setProperty("shaking", false);
+    });
     animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 

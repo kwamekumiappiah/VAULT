@@ -41,6 +41,7 @@ what it needs to find a row and to start unlocking.
 | Record ids: 16 random bytes each (`randombytes_buf`), never a counter | Say nothing about content, order, age or count; tables are `WITHOUT ROWID`, so there is no hidden counter either |
 | The size of each blob, in 256-byte steps (padding) | Only "about how big", never the exact length of a title or a password |
 | The header: format version, Argon2id settings and salt, the wrapped vault key (M15) | Needed before anything can be decrypted; useless without the master password |
+| The recovery row, if one is set up (R6): its own Argon2id settings and salt, the vault key wrapped a second time | Useless without the recovery code (160 random bits) |
 
 | Encrypted (XChaCha20-Poly1305, from M16) | Decrypted |
 |---|---|
@@ -49,8 +50,9 @@ what it needs to find a row and to start unlocking.
 | Categories (name, icon, sidebar position), settings, saved generator presets | At unlock |
 | Each record's **kind** (credential, category, settings, preset) | At unlock; it is inside the body, so the file doesn't even say how many credentials it holds |
 
-The tables (`src/core/storage.*`): `header` (one row), `records (id, body)` and
-`secrets (record_id, body)`, nothing else. Bodies use VAULT's own record format
+The tables (`src/core/storage.*`): `header` (one row), `records (id, body)`,
+`secrets (record_id, body)` and, from layout version 2 (R6), `recovery` (at most one row),
+nothing else. A version-1 file gets the empty `recovery` table when it is first opened. Bodies use VAULT's own record format
 (`src/core/record_format.*`): a version byte, the kind, then tagged fields; the parser treats
 every body as hostile.
 
@@ -119,6 +121,26 @@ the tables). libsodium only; nothing home-made.
   self-wiping `SecretBytes`.
 - Still for M16: wiring setup/unlock to this, wiping the in-memory model on lock, and a
   **growing delay** after wrong unlock attempts.
+
+### Recovery key (R6)
+`src/core/recovery_code.*` makes the code; `VaultSession` stores and uses it.
+
+- **The code:** 20 random bytes (`randombytes_buf`, 160 bits), written as 32 characters of
+  Crockford base32 (`0-9 A-Z` without `I L O U`) in 8 groups of 4. Typing it back ignores case,
+  spaces and dashes, and reads O as 0 and I/L as 1. It is shown once and only ever held in
+  `SecretBytes`; it is never stored.
+- **A second wrap of the same vault key.** Argon2id(code, its own salt) gives a KEK that wraps
+  the vault key exactly like the master password's (73 bytes, same layout), stored in the
+  `recovery` table. Its associated data starts with `"VAULTRCV"` instead of `"VAULTKEY"`, so a
+  master wrap can never be used as a recovery wrap or the other way round, even with the same
+  secret. Nothing is re-encrypted to set one up, replace it or remove it.
+- **Setting one up needs the master password**, so someone at an unlocked PC can't quietly add
+  a second way in. Replacing it makes the old code useless at once; removing it deletes the row.
+- **Recovering:** the code opens the vault, then the vault key is wrapped under the new master
+  password and that header is saved in one transaction. The old password stops working; the
+  recovery key keeps working (and changing the master password never touches it). Wrong codes
+  get the same growing wait as wrong passwords.
+- A damaged recovery row never blocks the master password: it then counts as "no recovery key".
 
 
 ## What results show

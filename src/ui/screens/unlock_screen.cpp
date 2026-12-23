@@ -65,6 +65,12 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     unlockButton_->setCursor(Qt::PointingHandCursor);
     unlockButton_->setEnabled(false);
 
+    // R6: only offered when the vault has a recovery key (setRecoveryAvailable).
+    forgotButton_ = new QPushButton("Forgot master password?", card);
+    forgotButton_->setObjectName("securityLink");
+    forgotButton_->setCursor(Qt::PointingHandCursor);
+    forgotButton_->hide();
+
     auto* notice = new QLabel("Your vault is encrypted on this PC.", card);
     notice->setObjectName("hint");
     notice->setAlignment(Qt::AlignCenter);
@@ -83,6 +89,7 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     column->addWidget(capsNote_);
     column->addWidget(message_);
     column->addWidget(unlockButton_);
+    column->addWidget(forgotButton_, 0, Qt::AlignHCenter);
     column->addSpacing(6);
     column->addWidget(notice);
 
@@ -98,7 +105,14 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     connect(passwordEdit_, &QLineEdit::textChanged, this, [this] { updateButton(); });
     connect(unlockButton_, &QPushButton::clicked, this, &UnlockScreen::onUnlockClicked);
     connect(passwordEdit_, &QLineEdit::returnPressed, this, &UnlockScreen::onUnlockClicked);
+    connect(forgotButton_, &QPushButton::clicked, this, [this] {
+        if (!busy_) {
+            emit forgotPasswordRequested();
+        }
+    });
 }
+
+void UnlockScreen::setRecoveryAvailable(bool available) { forgotButton_->setVisible(available); }
 
 bool UnlockScreen::eventFilter(QObject* watched, QEvent* event) {
     if (watched == passwordEdit_) {

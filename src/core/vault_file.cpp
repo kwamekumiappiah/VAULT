@@ -1,6 +1,7 @@
 #include "core/vault_file.h"
 
 #include <algorithm>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -72,6 +73,51 @@ Status write_key_header(storage::Database& db, const crypto::KdfParams& params, 
     header.kdf_salt = storage::Bytes(params.salt.begin(), params.salt.end());
     header.wrapped_key = wrapped;
     if (storage::Status status = db.write_header(header); !status.ok()) {
+        return from_storage(status);
+    }
+    return Status();
+}
+
+Status read_recovery(storage::Database& db, bool& present, crypto::KdfParams& params, crypto::Bytes& wrapped) {
+    present = false;
+    std::optional<storage::RecoveryWrap> row;
+    if (storage::Status status = db.read_recovery(row); !status.ok()) {
+        return from_storage(status);
+    }
+    if (!row) {
+        return Status();
+    }
+    if (row->kdf_salt.size() != crypto::kSaltSize) {
+        return missing_keys();
+    }
+    crypto::KdfParams read;
+    read.algorithm = row->kdf_algorithm;
+    read.ops_limit = row->kdf_ops_limit;
+    read.mem_limit = row->kdf_mem_limit;
+    std::copy(row->kdf_salt.begin(), row->kdf_salt.end(), read.salt.begin());
+    if (Status status = crypto::validate_kdf_params(read); !status.ok()) {
+        return status;
+    }
+    present = true;
+    params = read;
+    wrapped = std::move(row->wrapped_key);
+    return Status();
+}
+
+Status write_recovery(storage::Database& db, const crypto::KdfParams& params, const crypto::Bytes& wrapped) {
+    if (Status status = crypto::validate_kdf_params(params); !status.ok()) {
+        return status;
+    }
+    if (wrapped.size() != crypto::kWrappedKeySize) {
+        return Status(ErrorCode::Invalid, "A wrapped key has the wrong size");
+    }
+    storage::RecoveryWrap row;
+    row.kdf_algorithm = params.algorithm;
+    row.kdf_ops_limit = params.ops_limit;
+    row.kdf_mem_limit = params.mem_limit;
+    row.kdf_salt = storage::Bytes(params.salt.begin(), params.salt.end());
+    row.wrapped_key = wrapped;
+    if (storage::Status status = db.write_recovery(row); !status.ok()) {
         return from_storage(status);
     }
     return Status();

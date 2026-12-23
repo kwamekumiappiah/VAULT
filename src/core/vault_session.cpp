@@ -7,6 +7,7 @@
 
 #include "core/password_generator.h"  // wipe_secret
 #include "core/record_format.h"
+#include "core/recovery_code.h"
 #include "core/vault_file.h"
 
 namespace vault::core {
@@ -353,6 +354,58 @@ Status VaultSession::create(const std::filesystem::path& path, std::string_view 
 }
 
 Status VaultSession::unlock(const std::filesystem::path& path, std::string_view master_password) {
+    return open_with(path, master_password, crypto::KeyUse::Master);
+}
+
+Status VaultSession::recover(const std::filesystem::path& path, std::string_view recovery_code,
+                             std::string_view new_master_password, const crypto::KdfCost& cost) {
+    if (new_master_password.empty()) {  // checked first: no point running Argon2id for nothing
+        return invalid("The new master password is empty");
+    }
+    if (Status status = open_with(path, recovery_code, crypto::KeyUse::Recovery); !status.ok()) {
+        return status;
+    }
+    // The vault is open with the recovery code. Now the new master password: wrap the same vault
+    // key under it and save the header. Until that is committed the old password still works, so
+    // on any failure the session locks again and nothing has changed.
+    const Status status = [&]() -> Status {
+        crypto::KdfParams params;
+        crypto::Bytes wrapped;
+        if (crypto::Status rewrapped = crypto::rewrap_vault_key(key_, new_master_password, cost, params, wrapped);
+            !rewrapped.ok()) {
+            return from_crypto(rewrapped, "Could not protect the vault key with the new master password",
+                               ErrorCode::Invalid);
+        }
+        storage::Transaction transaction;
+        if (storage::Status begun = storage::Transaction::begin(db_, transaction); !begun.ok()) {
+            return from_storage(begun, "Could not start saving");
+        }
+        if (crypto::Status header = vault_file::write_key_header(db_, params, wrapped); !header.ok()) {
+            return from_crypto(header, "Could not save the new master password");
+        }
+        return from_storage(transaction.commit(), "Could not save the new master password");
+    }();
+    if (!status.ok()) {
+        lock();
+    }
+    return status;
+}
+
+bool VaultSession::recovery_key_exists(const std::filesystem::path& path) {
+    if (!exists(path)) {
+        return false;
+    }
+    storage::Database db;
+    if (!storage::Database::open(path, db).ok()) {
+        return false;
+    }
+    bool present = false;
+    crypto::KdfParams params;
+    crypto::Bytes wrapped;
+    return vault_file::read_recovery(db, present, params, wrapped).ok() && present;
+}
+
+Status VaultSession::open_with(const std::filesystem::path& path, std::string_view secret, crypto::KeyUse use) {
     if (db_.is_open() || !key_.empty()) {
         return Status(ErrorCode::AlreadyUnlocked, "A vault is already open in this session");
     }
@@ -370,13 +423,36 @@ Status VaultSession::unlock(const std::filesystem::path& path, std::string_view 
     if (storage::Status status = db.lock_exclusively(); !status.ok()) {
         return from_storage(status, "Could not lock the vault file");
     }
+    // Both wraps are read every time: the master one must be there (a vault without it is
+    // damaged), and has_recovery_key() should be right whichever way the vault was opened.
     crypto::KdfParams params;
     crypto::Bytes wrapped;
     if (crypto::Status status = vault_file::read_key_header(db, params, wrapped); !status.ok()) {
         return from_crypto(status, "Could not read the vault's key settings");
     }
+    bool has_recovery = false;
+    crypto::KdfParams recovery_params;
+    crypto::Bytes recovery_wrapped;
+    if (crypto::Status status = vault_file::read_recovery(db, has_recovery, recovery_params, recovery_wrapped);
+        !status.ok()) {
+        // A damaged recovery row must never stop the master password from working: it then just
+        // counts as "no recovery key" (Settings offers to set up a new one, which replaces it).
+        if (use == crypto::KeyUse::Recovery) {
+            return from_crypto(status, "Could not read the vault's recovery key");
+        }
+        has_recovery = false;
+    }
     crypto::SecureKey key;
-    if (crypto::Status status = crypto::unlock_vault_key(master_password, params, wrapped, key); !status.ok()) {
+    if (use == crypto::KeyUse::Recovery) {
+        if (!has_recovery) {
+            return Status(ErrorCode::NoRecoveryKey, "This vault has no recovery key");
+        }
+        if (crypto::Status status =
+                crypto::unlock_vault_key(secret, recovery_params, recovery_wrapped, key, crypto::KeyUse::Recovery);
+            !status.ok()) {
+            return from_crypto(status, "The recovery key was not accepted");
+        }
+    } else if (crypto::Status status = crypto::unlock_vault_key(secret, params, wrapped, key); !status.ok()) {
         return from_crypto(status, "Could not unlock the vault");
     }
     std::vector<storage::StoredRecord> records;
@@ -387,6 +463,7 @@ Status VaultSession::unlock(const std::filesystem::path& path, std::string_view 
     db_ = std::move(db);
     key_ = std::move(key);
     path_ = path;
+    has_recovery_ = has_recovery;
     const Status status = load(records);
     for (storage::StoredRecord& record : records) {
         wipe_bytes(record.body);  // the decrypted bodies: everything in them is now decoded
@@ -503,6 +580,8 @@ void VaultSession::clear_contents() {
     category_slots_.clear();
     settings_record_.reset();
     preset_records_.clear();
+    has_recovery_ = false;
+    pending_recovery_.reset();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1092,26 +1171,31 @@ Status VaultSession::save_presets(const std::vector<GeneratorPreset>& presets) {
 // Master password
 // ---------------------------------------------------------------------------------------------
 
-Status VaultSession::change_master_password(std::string_view current, std::string_view next,
-                                            const crypto::KdfCost& cost) {
-    if (Status status = require_unlocked(); !status.ok()) {
-        return status;
-    }
-    // Prove `current` the same way unlock does: derive its key and unwrap the stored vault key.
+Status VaultSession::check_master_password(std::string_view master_password) {
+    // Prove it the same way unlock does: derive its key and unwrap the stored vault key.
     crypto::KdfParams params;
     crypto::Bytes wrapped;
     if (crypto::Status status = vault_file::read_key_header(db_, params, wrapped); !status.ok()) {
         return from_crypto(status, "Could not read the vault's key settings");
     }
-    {
-        crypto::SecureKey check;
-        if (crypto::Status status = crypto::unlock_vault_key(current, params, wrapped, check); !status.ok()) {
-            return from_crypto(status, "The current master password was not accepted");
-        }
-        if (!check.equals(key_)) {  // can't happen unless the file changed under the session
-            return damaged("The vault file's key doesn't match the open vault");
-        }
-    }  // `check` is wiped here
+    crypto::SecureKey check;
+    if (crypto::Status status = crypto::unlock_vault_key(master_password, params, wrapped, check); !status.ok()) {
+        return from_crypto(status, "The current master password was not accepted");
+    }
+    if (!check.equals(key_)) {  // can't happen unless the file changed under the session
+        return damaged("The vault file's key doesn't match the open vault");
+    }
+    return Status();
+}  // `check` is wiped here
+
+Status VaultSession::change_master_password(std::string_view current, std::string_view next,
+                                            const crypto::KdfCost& cost) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (Status status = check_master_password(current); !status.ok()) {
+        return status;
+    }
     crypto::KdfParams new_params;
     crypto::Bytes new_wrapped;
     if (crypto::Status status = crypto::rewrap_vault_key(key_, next, cost, new_params, new_wrapped); !status.ok()) {
@@ -1126,6 +1210,83 @@ Status VaultSession::change_master_password(std::string_view current, std::strin
         return from_crypto(status, "Could not save the new master password");
     }
     return from_storage(transaction.commit(), "Could not save the new master password");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recovery key (R6)
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::make_recovery_key(std::string_view master_password, const crypto::KdfCost& cost,
+                                       SecretBytes& code_out) {
+    code_out.clear();
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    pending_recovery_.reset();
+    if (Status status = check_master_password(master_password); !status.ok()) {
+        return status;
+    }
+    SecretBytes code;
+    if (!recovery::generate_code(code)) {
+        return Status(ErrorCode::Failed, "Could not make a recovery key");
+    }
+    const std::string_view code_text(reinterpret_cast<const char*>(code.data()), code.size());
+    crypto::KdfParams params;
+    crypto::Bytes wrapped;
+    if (crypto::Status status =
+            crypto::rewrap_vault_key(key_, code_text, cost, params, wrapped, crypto::KeyUse::Recovery);
+        !status.ok()) {
+        return from_crypto(status, "Could not protect the vault key with the recovery key", ErrorCode::Invalid);
+    }
+    pending_recovery_ = PendingRecovery{params, std::move(wrapped)};
+    code_out = std::move(code);
+    return Status();
+}
+
+Status VaultSession::save_recovery_key() {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (!pending_recovery_) {
+        return Status(ErrorCode::NotFound, "No recovery key is waiting to be saved");
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    if (crypto::Status status = vault_file::write_recovery(db_, pending_recovery_->params, pending_recovery_->wrapped);
+        !status.ok()) {
+        return from_crypto(status, "Could not save the recovery key");
+    }
+    if (Status status = from_storage(transaction.commit(), "Could not save the recovery key"); !status.ok()) {
+        return status;  // still pending: the caller may try again
+    }
+    pending_recovery_.reset();
+    has_recovery_ = true;
+    return Status();
+}
+
+void VaultSession::discard_recovery_key() { pending_recovery_.reset(); }
+
+Status VaultSession::remove_recovery_key(std::string_view master_password) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (Status status = check_master_password(master_password); !status.ok()) {
+        return status;
+    }
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        return from_storage(status, "Could not start saving");
+    }
+    if (storage::Status status = db_.delete_recovery(); !status.ok()) {
+        return from_storage(status, "Could not remove the recovery key");
+    }
+    if (Status status = from_storage(transaction.commit(), "Could not remove the recovery key"); !status.ok()) {
+        return status;
+    }
+    has_recovery_ = false;
+    return Status();
 }
 
 }  // namespace vault::core

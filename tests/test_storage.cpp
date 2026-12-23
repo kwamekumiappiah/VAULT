@@ -5,9 +5,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <sqlite3.h>  // only to build a version-1 file by hand
 
 #include "check.h"
 #include "core/init.h"
@@ -166,11 +169,22 @@ int main() {
         std::vector<std::string> columns;
         CHECK(db.list_columns(columns).ok());
         const std::vector<std::string> expected = {
-            "header.format_version", "header.id",         "header.kdf_algorithm", "header.kdf_mem_limit",
-            "header.kdf_ops_limit",  "header.kdf_salt",   "header.wrapped_key",   "records.body",
-            "records.id",            "secrets.body",      "secrets.record_id",
+            "header.format_version",  "header.id",
+            "header.kdf_algorithm",   "header.kdf_mem_limit",
+            "header.kdf_ops_limit",   "header.kdf_salt",
+            "header.wrapped_key",     "records.body",
+            "records.id",             "recovery.id",
+            "recovery.kdf_algorithm", "recovery.kdf_mem_limit",
+            "recovery.kdf_ops_limit", "recovery.kdf_salt",
+            "recovery.wrapped_key",   "secrets.body",
+            "secrets.record_id",
         };
         CHECK(columns == expected);
+
+        // A new vault has no recovery key.
+        std::optional<RecoveryWrap> recovery;
+        CHECK(db.read_recovery(recovery).ok());
+        CHECK(!recovery.has_value());
 
         std::vector<StoredRecord> records;
         CHECK(db.load_records(records).ok());
@@ -264,7 +278,7 @@ int main() {
         CHECK(record::decode_password(secret, read_back) && read_back == evil);
         std::vector<std::string> columns;
         CHECK(db.list_columns(columns).ok());
-        CHECK(columns.size() == 11);  // every table still there
+        CHECK(columns.size() == 17);  // every table still there
         CHECK(db.delete_record(evil_id).ok());
         CHECK(db.delete_record(raw_id).ok());
     }
@@ -401,6 +415,131 @@ int main() {
         CHECK(db.write_header(Header{}).ok());
         CHECK(db.read_header(read_back).ok());
         CHECK(same_header(read_back, Header{}));
+    }
+
+    // --- Recovery row (R6) ---
+    {
+        RecoveryWrap recovery;
+        recovery.kdf_algorithm = 2;
+        recovery.kdf_ops_limit = 3;
+        recovery.kdf_mem_limit = 268435456;
+        recovery.kdf_salt = Bytes(16, 0x3C);
+        recovery.wrapped_key = Bytes(73, 0xC3);
+        {
+            Database db;
+            CHECK(Database::open(vault_path, db).ok());
+            CHECK(db.write_recovery(recovery).ok());
+            // Writing again replaces it: there is only ever one row.
+            RecoveryWrap other = recovery;
+            other.kdf_salt = Bytes(16, 0x11);
+            CHECK(db.write_recovery(other).ok());
+            CHECK(db.write_recovery(recovery).ok());
+
+            RecoveryWrap bad = recovery;
+            bad.kdf_salt.clear();
+            CHECK(db.write_recovery(bad).code() == ErrorCode::Invalid);
+            bad = recovery;
+            bad.wrapped_key = Bytes(kMaxHeaderBlobSize + 1, 1);
+            CHECK(db.write_recovery(bad).code() == ErrorCode::TooLarge);
+        }
+        {
+            Database db;
+            CHECK(Database::open(vault_path, db).ok());
+            std::optional<RecoveryWrap> read_back;
+            CHECK(db.read_recovery(read_back).ok());
+            CHECK(read_back.has_value());
+            if (read_back) {
+                CHECK(read_back->kdf_algorithm == 2 && read_back->kdf_ops_limit == 3);
+                CHECK(read_back->kdf_mem_limit == 268435456);
+                CHECK(read_back->kdf_salt == recovery.kdf_salt);
+                CHECK(read_back->wrapped_key == recovery.wrapped_key);
+            }
+            // The header is a different row: untouched.
+            Header header;
+            CHECK(db.read_header(header).ok());
+            CHECK(same_header(header, Header{}));
+
+            CHECK(db.delete_recovery().ok());
+            CHECK(db.read_recovery(read_back).ok() && !read_back.has_value());
+            CHECK(db.delete_recovery().ok());  // none there: still fine
+        }
+    }
+
+    // --- A version-1 file (M14 / M16, before R6) is upgraded when opened ---
+    {
+        const fs::path old_path = dir.file("version1.db");
+        const RecordId old_id = new_record_id();
+        {
+            // Build it the way VAULT 1 did: its three tables, word for word, and user_version 1.
+            sqlite3* raw = nullptr;
+            CHECK(sqlite3_open_v2(old_path.u8string().c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+                                  nullptr) == SQLITE_OK);
+            const char* script =
+                "CREATE TABLE header (id INTEGER PRIMARY KEY CHECK (id = 1), format_version INTEGER NOT NULL, "
+                "kdf_algorithm INTEGER, kdf_ops_limit INTEGER, kdf_mem_limit INTEGER, kdf_salt BLOB, wrapped_key BLOB) "
+                "STRICT;"
+                "CREATE TABLE records (id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16), body BLOB NOT NULL) "
+                "STRICT, WITHOUT ROWID;"
+                "CREATE TABLE secrets (record_id BLOB NOT NULL PRIMARY KEY REFERENCES records (id) ON DELETE CASCADE, "
+                "body BLOB NOT NULL) STRICT, WITHOUT ROWID;"
+                "PRAGMA application_id = 1447119956;"
+                "PRAGMA user_version = 1;"
+                "INSERT INTO header (id, format_version) VALUES (1, 1);";
+            CHECK(sqlite3_exec(raw, script, nullptr, nullptr, nullptr) == SQLITE_OK);
+            sqlite3_stmt* insert = nullptr;
+            CHECK(sqlite3_prepare_v2(raw, "INSERT INTO records (id, body) VALUES (?1, ?2)", -1, &insert, nullptr) ==
+                  SQLITE_OK);
+            const Bytes body = credential_body("Old Synthflix");
+            sqlite3_bind_blob(insert, 1, old_id.data(), static_cast<int>(old_id.size()), SQLITE_TRANSIENT);
+            sqlite3_bind_blob(insert, 2, body.data(), static_cast<int>(body.size()), SQLITE_TRANSIENT);
+            CHECK(sqlite3_step(insert) == SQLITE_DONE);
+            sqlite3_finalize(insert);
+            sqlite3_close_v2(raw);
+        }
+        {
+            Database db;
+            CHECK(Database::open(old_path, db).ok());
+            std::vector<std::string> columns;
+            CHECK(db.list_columns(columns).ok());
+            CHECK(columns.size() == 17);  // the recovery table is there now
+            std::optional<RecoveryWrap> recovery;
+            CHECK(db.read_recovery(recovery).ok() && !recovery.has_value());
+            std::vector<StoredRecord> records;
+            CHECK(db.load_records(records).ok());
+            CHECK(records.size() == 1 && find(records, old_id) != nullptr);  // data kept
+        }
+        // Stored for good: the file now says version 2 (SQLite header offset 60, big-endian).
+        const std::vector<unsigned char> bytes = read_file(old_path);
+        CHECK(bytes.size() >= 100 && bytes[60] == 0 && bytes[61] == 0 && bytes[62] == 0 &&
+              bytes[63] == static_cast<unsigned char>(kSchemaVersion));
+        Database again;
+        CHECK(Database::open(old_path, again).ok());  // and opens normally the second time
+
+        // A version-1 file with an extra table is refused, not upgraded.
+        const fs::path odd_path = dir.file("version1-odd.db");
+        {
+            sqlite3* raw = nullptr;
+            CHECK(sqlite3_open_v2(odd_path.u8string().c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+                                  nullptr) == SQLITE_OK);
+            CHECK(sqlite3_exec(raw,
+                               "CREATE TABLE header (id INTEGER PRIMARY KEY CHECK (id = 1), format_version INTEGER "
+                               "NOT NULL, kdf_algorithm INTEGER, kdf_ops_limit INTEGER, kdf_mem_limit INTEGER, "
+                               "kdf_salt BLOB, wrapped_key BLOB) STRICT;"
+                               "CREATE TABLE records (id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16), body "
+                               "BLOB NOT NULL) STRICT, WITHOUT ROWID;"
+                               "CREATE TABLE secrets (record_id BLOB NOT NULL PRIMARY KEY REFERENCES records (id) "
+                               "ON DELETE CASCADE, body BLOB NOT NULL) STRICT, WITHOUT ROWID;"
+                               "CREATE TABLE extra (x INTEGER);"
+                               "PRAGMA application_id = 1447119956;"
+                               "PRAGMA user_version = 1;"
+                               "INSERT INTO header (id, format_version) VALUES (1, 1);",
+                               nullptr, nullptr, nullptr) == SQLITE_OK);
+            sqlite3_close_v2(raw);
+        }
+        Database odd;
+        CHECK(Database::open(odd_path, odd).code() == ErrorCode::Corrupt);
+        const std::vector<unsigned char> odd_bytes = read_file(odd_path);
+        CHECK(odd_bytes.size() >= 100 && odd_bytes[63] == 1);  // left as version 1
     }
 
     // --- Moving a Database ---

@@ -12,6 +12,7 @@ class QButtonGroup;
 class QComboBox;
 class QFrame;
 class QLabel;
+class QPushButton;
 class QStackedWidget;
 class QVBoxLayout;
 
@@ -41,10 +42,14 @@ public:
     void setRightColumnVisible(bool visible);  // hidden on narrow windows, like the dashboard
     void showFirstSection();                   // General, when the page opens
     void showSecuritySection();                // Security & Privacy (the Security Center's Quick Action)
+    // Whether the vault has a recovery key (R6): the row offers Set up…, or Replace… and Remove.
+    void setRecoveryKey(bool hasKey);
 
 signals:
     void settingsChanged(const vault::core::Settings& settings);
     void changeMasterPasswordRequested();  // Security & Privacy → Master password → Change…
+    void recoveryKeyRequested();           // Security & Privacy → Recovery key → Set up… / Replace…
+    void removeRecoveryKeyRequested();     // Security & Privacy → Recovery key → Remove
 
 private:
     enum class Section { General, Security, AutoLock, Generator, Backup, Appearance, Advanced, About };
@@ -95,6 +100,9 @@ private:
     QComboBox* passwordLength_ = nullptr;
     QComboBox* passphraseWords_ = nullptr;
     QWidget* resetConfirm_ = nullptr;  // "Reset every setting?" with Cancel / Reset
+    QPushButton* setUpRecovery_ = nullptr;   // "Set up…" or "Replace…"
+    QPushButton* removeRecovery_ = nullptr;  // shown only while there is one
+    QLabel* recoveryHint_ = nullptr;
     QStringList presetNames_;
     bool filling_ = false;  // setSettings is filling the controls: don't report changes
 };

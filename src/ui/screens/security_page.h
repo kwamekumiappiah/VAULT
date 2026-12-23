@@ -29,6 +29,7 @@ signals:
     void changeMasterRequested();
     void generatorRequested();
     void settingsRequested();
+    void recoveryKeyRequested();  // Set Up / Replace Recovery Key
 
 private:
     QScrollArea* scroll_ = nullptr;

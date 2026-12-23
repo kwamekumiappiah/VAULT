@@ -187,8 +187,10 @@ const char* review_filter(Recommendation kind) {
     return "";
 }
 
-SecurityChecks security_checks(const AuditReport& report, std::optional<Strength> master, int auto_lock_minutes) {
+SecurityChecks security_checks(const AuditReport& report, std::optional<Strength> master, int auto_lock_minutes,
+                               bool has_recovery_key) {
     SecurityChecks checks;
+    checks.recovery = has_recovery_key ? CheckState::Pass : CheckState::Warn;
     if (master) {
         checks.master = *master >= Strength::Strong ? CheckState::Pass : CheckState::Warn;
     }

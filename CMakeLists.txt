@@ -81,6 +81,8 @@ add_library(vault_core STATIC
   src/core/vault_session.cpp
   src/core/vault_audit.h
   src/core/vault_audit.cpp
+  src/core/recovery_code.h
+  src/core/recovery_code.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -119,6 +121,8 @@ add_executable(vault
   src/ui/dialogs/icon_catalog.cpp
   src/ui/dialogs/confirm_dialog.h
   src/ui/dialogs/confirm_dialog.cpp
+  src/ui/dialogs/recovery_key_dialog.h
+  src/ui/dialogs/recovery_key_dialog.cpp
   src/ui/dialogs/delete_category_dialog.h
   src/ui/dialogs/delete_item_dialog.h
   src/ui/dialogs/delete_item_dialog.cpp

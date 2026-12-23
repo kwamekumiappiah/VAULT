@@ -451,6 +451,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     pages_->addWidget(security_);
     connect(security_, &SecurityPage::reviewRequested, this, &VaultScreen::review);
     connect(security_, &SecurityPage::changeMasterRequested, this, &VaultScreen::changeMasterPasswordRequested);
+    connect(security_, &SecurityPage::recoveryKeyRequested, this, &VaultScreen::recoveryKeyRequested);
     connect(security_, &SecurityPage::generatorRequested, this,
             [this] { sidebar_->select(SidebarSelection{SidebarSelection::Kind::Generator, 0}); });
     connect(security_, &SecurityPage::settingsRequested, this, [this] {
@@ -559,6 +560,7 @@ void VaultScreen::loadVault(core::VaultData* vault, core::VaultSession* session)
         }
         generator_->setSavedRules(rules);  // the presets saved in this vault
     }
+    settings_->setRecoveryKey(session_->has_recovery_key());
     sidebar_->clear();  // start from All Items
     sidebar_->setUnlockedAt(QTime::currentTime());
     {
@@ -2769,7 +2771,15 @@ void VaultScreen::showSecurityState() {
     state.report = report_;
     state.master = masterStrength_;
     state.autoLockMinutes = autoLockMinutes_;
+    state.recoveryKey = session_ != nullptr && session_->has_recovery_key();
     security_->setState(state);
+}
+
+void VaultScreen::recoveryKeyChanged() {
+    settings_->setRecoveryKey(session_ != nullptr && session_->has_recovery_key());
+    if (pages_->currentWidget() == security_) {
+        showSecurityState();
+    }
 }
 
 void VaultScreen::openSecurity() {

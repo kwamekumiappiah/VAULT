@@ -54,8 +54,11 @@
 //   its associated data, 26 bytes (never stored):
 //     "VAULTREC" (8 ASCII bytes) | blob version (1) | slot (1) | record id (16)
 //
-// The two AD prefixes ("VAULTKEY", "VAULTREC") keep the two uses apart (domain separation), so
-// a byte string made for one purpose can never be accepted for the other.
+// The AD prefixes keep the uses apart (domain separation), so a byte string made for one purpose
+// can never be accepted for another:
+//   "VAULTKEY"  the vault key wrapped under the master password
+//   "VAULTRCV"  the vault key wrapped under the recovery code (R6); otherwise the same layout
+//   "VAULTREC"  a record or secret blob
 namespace vault::core::crypto {
 
 using Bytes = std::vector<unsigned char>;
@@ -120,6 +123,13 @@ struct KdfParams {
     std::int64_t ops_limit = 0;
     std::int64_t mem_limit = 0;
     Salt salt{};
+};
+
+// Which secret a wrapped vault key is locked with (R6). Part of the wrapped key's associated data,
+// so a master-password wrap can't be passed off as a recovery wrap, or the other way round.
+enum class KeyUse : std::uint8_t {
+    Master,    // the master password (header.wrapped_key)
+    Recovery,  // the recovery code (the recovery table, recovery_code.h)
 };
 
 // Where an encrypted blob lives. Part of its associated data, so a password blob can't be read
@@ -246,13 +256,13 @@ private:
 
 // --- Wrapping the vault key (low level: with a KEK you already have) ---
 
-// Encrypts `vault_key` with `kek`, bound to `params` (associated data). `out` = 73 bytes.
+// Encrypts `vault_key` with `kek`, bound to `params` and `use` (associated data). `out` = 73 bytes.
 [[nodiscard]] Status wrap_vault_key(const SecureKey& kek, const KdfParams& params, const SecureKey& vault_key,
-                                    Bytes& out);
+                                    Bytes& out, KeyUse use = KeyUse::Master);
 // The reverse. WrongPasswordOrDamaged for a wrong KEK, any changed byte of `wrapped` or
-// `params`, or a `wrapped` of the wrong size or version.
+// `params`, a different `use`, or a `wrapped` of the wrong size or version.
 [[nodiscard]] Status unwrap_vault_key(const SecureKey& kek, const KdfParams& params, const Bytes& wrapped,
-                                      SecureKey& out);
+                                      SecureKey& out, KeyUse use = KeyUse::Master);
 
 // --- Whole steps (high level: from the master password; the KEK lives only inside) ---
 
@@ -263,13 +273,18 @@ private:
 // Unlock: derive the KEK from `password` and `params`, unwrap. The KEK is wiped before this
 // returns. BadParameters if `params` are out of bounds (checked before any work, so a hostile
 // file can't make Argon2id run for minutes); WrongPasswordOrDamaged if unwrapping fails.
+// With KeyUse::Recovery, `password` is the recovery code (recovery_code.h) and `wrapped` the
+// recovery wrap.
 [[nodiscard]] Status unlock_vault_key(std::string_view password, const KdfParams& params, const Bytes& wrapped,
-                                      SecureKey& vault_key_out);
+                                      SecureKey& vault_key_out, KeyUse use = KeyUse::Master);
 // Change the master password: wraps the same vault key with a KEK from `new_password` and a new
 // salt. The data stays as it is; only the header changes. The caller must have checked the old
 // password first (unlock_vault_key) before offering this.
+// With KeyUse::Recovery it wraps the key under a (new) recovery code instead, for the recovery
+// table.
 [[nodiscard]] Status rewrap_vault_key(const SecureKey& vault_key, std::string_view new_password,
-                                      const KdfCost& cost, KdfParams& params_out, Bytes& wrapped_out);
+                                      const KdfCost& cost, KdfParams& params_out, Bytes& wrapped_out,
+                                      KeyUse use = KeyUse::Master);
 
 // --- Encrypting records and secrets ---
 

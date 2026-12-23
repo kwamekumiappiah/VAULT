@@ -132,11 +132,13 @@ struct SecurityChecks {
     CheckState auto_lock = CheckState::Pass;      // Warn: off
     CheckState uniqueness = CheckState::Pending;  // Pass: no reuse; Warn: reuse; Pending: still checking
     CheckState integrity = CheckState::Pass;      // Fail: a password could not be decrypted
+    CheckState recovery = CheckState::Warn;       // Pass: a recovery key is set up (R6); Warn: none
 };
 // `master`: the master password's strength, measured at unlock (empty when not known).
 // `auto_lock_minutes`: 0 when auto-lock is off.
+// `has_recovery_key`: whether the vault has a recovery key (VaultSession::has_recovery_key).
 [[nodiscard]] SecurityChecks security_checks(const AuditReport& report, std::optional<Strength> master,
-                                             int auto_lock_minutes);
+                                             int auto_lock_minutes, bool has_recovery_key = false);
 
 // The ids for is:weak, is:fair and is:reused (see core/search.h).
 [[nodiscard]] PasswordFlags password_flags(const AuditReport& report);

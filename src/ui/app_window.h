@@ -99,6 +99,10 @@ private:
     void finishOpen(core::session::Status status, bool created);
     void wipeWorkingCopy();
     void changeMasterPassword();
+    // R6: Unlock → "Forgot master password?"; Settings / Security Center → set up, replace, remove.
+    void recoverMasterPassword();
+    void setUpRecoveryKey();
+    void removeRecoveryKey();
     QPointer<QDialog> openDialog_;  // the change-password dialog while open (closed on lock)
     void joinWorker();
 };

@@ -532,6 +532,24 @@ QWidget* SettingsPage::buildSecurity() {
     protection->add(settingRow("lock", "Master password",
                                "Change the password that unlocks VAULT. Your credentials stay as they are.",
                                changeMaster, protection));
+
+    // The recovery key (R6): its words and buttons follow setRecoveryKey().
+    auto* recoveryButtons = new QWidget;
+    auto* recoveryLayout = new QHBoxLayout(recoveryButtons);
+    recoveryLayout->setContentsMargins(0, 0, 0, 0);
+    recoveryLayout->setSpacing(8);
+    removeRecovery_ = new QPushButton("Remove", recoveryButtons);
+    removeRecovery_->setCursor(Qt::PointingHandCursor);
+    setUpRecovery_ = new QPushButton(recoveryButtons);
+    setUpRecovery_->setCursor(Qt::PointingHandCursor);
+    recoveryLayout->addWidget(removeRecovery_);
+    recoveryLayout->addWidget(setUpRecovery_);
+    connect(setUpRecovery_, &QPushButton::clicked, this, &SettingsPage::recoveryKeyRequested);
+    connect(removeRecovery_, &QPushButton::clicked, this, &SettingsPage::removeRecoveryKeyRequested);
+    QWidget* recoveryRow = settingRow("life-buoy", "Recovery key", " ", recoveryButtons, protection);
+    recoveryHint_ = recoveryRow->findChild<QLabel*>("settingsRowHint");
+    protection->add(recoveryRow);
+    setRecoveryKey(false);
     layout->addWidget(protection);
     layout->addStretch(1);
     return body;
@@ -889,6 +907,24 @@ void SettingsPage::showFirstSection() {
 
 void SettingsPage::showSecuritySection() {
     showSection(static_cast<int>(Section::Security), true);
+}
+
+void SettingsPage::setRecoveryKey(bool hasKey) {
+    if (setUpRecovery_ == nullptr) {
+        return;
+    }
+    setUpRecovery_->setText(hasKey ? QString::fromUtf8("Replace…") : QString::fromUtf8("Set up…"));
+    setUpRecovery_->setToolTip(hasKey ? QString("Make a new recovery key. The old code stops working at once.")
+                                      : QString("Make a recovery key: a code, shown once, to write down or print."));
+    removeRecovery_->setVisible(hasKey);
+    removeRecovery_->setToolTip("Remove the recovery key. Its code stops working; only the master password "
+                                "opens the vault.");
+    if (recoveryHint_ != nullptr) {
+        recoveryHint_->setText(hasKey ? QString("Set up. It opens your vault if you forget the master password; "
+                                                "keep it somewhere safe, away from this PC.")
+                                      : QString("Not set up. If you forget the master password, nobody can open "
+                                                "your vault, you included."));
+    }
 }
 
 void SettingsPage::setCategories(const std::vector<core::Category>& categories) {

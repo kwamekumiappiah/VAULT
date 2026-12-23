@@ -31,12 +31,15 @@ public:
     // A wrong password: the card shakes, and Unlock waits `waitSeconds` (0 = no wait).
     void showWrongPassword(int waitSeconds);
     void showProblem(const QString& text);     // anything else (file damaged, already open...)
+    // Whether to offer "Forgot master password?" (R6: only if the vault has a recovery key).
+    void setRecoveryAvailable(bool available);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
     void unlockRequested();
+    void forgotPasswordRequested();  // "Forgot master password?"
 
 private:
     void onUnlockClicked();
@@ -46,6 +49,7 @@ private:
     QWidget* card_ = nullptr;
     QLineEdit* passwordEdit_ = nullptr;
     QPushButton* unlockButton_ = nullptr;
+    QPushButton* forgotButton_ = nullptr;
     QLabel* capsNote_ = nullptr;
     QLabel* message_ = nullptr;
     QTimer* waitTimer_ = nullptr;

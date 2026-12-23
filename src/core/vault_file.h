@@ -30,6 +30,14 @@ namespace vault::core::vault_file {
 [[nodiscard]] crypto::Status write_key_header(storage::Database& db, const crypto::KdfParams& params,
                                               const crypto::Bytes& wrapped);
 
+// The recovery key's settings and wrapped vault key (R6). `present` is false (and Ok) if the vault
+// has no recovery key. BadParameters if the row is there but out of bounds.
+[[nodiscard]] crypto::Status read_recovery(storage::Database& db, bool& present, crypto::KdfParams& params,
+                                           crypto::Bytes& wrapped);
+// Adds or replaces it. (Removing it is storage::Database::delete_recovery.)
+[[nodiscard]] crypto::Status write_recovery(storage::Database& db, const crypto::KdfParams& params,
+                                            const crypto::Bytes& wrapped);
+
 // Encrypts a padded body and stores it as record `id` (added or replaced).
 [[nodiscard]] crypto::Status put_record(storage::Database& db, const crypto::SecureKey& vault_key,
                                         const storage::RecordId& id, const storage::Bytes& padded_body);

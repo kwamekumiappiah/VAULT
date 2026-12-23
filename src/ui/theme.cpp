@@ -138,6 +138,10 @@ QLabel#confirmLabel    { color: @text-secondary; font-size: @size-secondary; fon
 QLabel#confirmCode     { font-family: @font-mono; font-size: @size-body; color: @text-primary; letter-spacing: 2px;
                          background-color: @bg-main; border: 1px solid @danger-line; border-radius: 7px; padding: 3px 9px; }
 QLineEdit#confirmEdit  { font-family: @font-mono; letter-spacing: 2px; }
+QLabel#recoveryCode    { font-family: @font-mono; font-size: @size-section; color: @text-primary; letter-spacing: 1px;
+                         background-color: @bg-main; border: 1px solid @glass-line; border-radius: 10px;
+                         padding: 14px 12px; }
+QLineEdit#recoveryEdit { font-family: @font-mono; letter-spacing: 1px; }
 QLineEdit#confirmEdit:focus { border-color: @danger; }
 QLabel#countdownText   { color: @text-primary; font-size: @size-secondary; font-weight: @weight-body; }
 QFrame#previewCard     { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
@@ -316,6 +320,10 @@ QPushButton#securityAction[primary="true"]       { background-color: @color-prim
 QPushButton#securityAction[primary="true"]:hover { background-color: @color-blue; border-color: @color-cyan; }
 QPushButton#securityAction[primary="true"]:disabled { background-color: @color-deep-blue; border-color: @color-deep-blue;
                                                       color: @text-secondary; }
+QPushButton#securityLink     { background: transparent; border: none; padding: 0; color: @color-sky;
+                               font-size: @size-secondary; font-weight: @weight-secondary; }
+QPushButton#securityLink:hover { color: @color-cyan; }
+QPushButton#securityLink:focus { outline: none; color: @color-cyan; }
 QLabel#overviewName          { background: transparent; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QLabel#overviewShare         { background: transparent; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QFrame#recommendationRow     { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }

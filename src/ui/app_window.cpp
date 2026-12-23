@@ -27,6 +27,7 @@
 #include "core/entry_list.h"
 #include "core/password_generator.h"
 #include "ui/dialogs/change_master_dialog.h"
+#include "ui/dialogs/recovery_key_dialog.h"
 #include "ui/native_window.h"
 #include "ui/screens/setup_screen.h"
 #include "ui/screens/unlock_screen.h"
@@ -147,6 +148,7 @@ AppWindow::AppWindow(QWidget* parent)
 
     vaultPath_ = defaultVaultPath();
     connect(unlockScreen_, &UnlockScreen::unlockRequested, this, &AppWindow::startUnlock);
+    connect(unlockScreen_, &UnlockScreen::forgotPasswordRequested, this, &AppWindow::recoverMasterPassword);
     connect(setupScreen_, &SetupScreen::createRequested, this, &AppWindow::startCreate);
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
     connect(vaultScreen_, &VaultScreen::quitRequested, this, [this] {
@@ -202,6 +204,10 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_->settingsPage(), &SettingsPage::changeMasterPasswordRequested, this,
             &AppWindow::changeMasterPassword);
     connect(vaultScreen_, &VaultScreen::changeMasterPasswordRequested, this, &AppWindow::changeMasterPassword);
+    connect(vaultScreen_, &VaultScreen::recoveryKeyRequested, this, &AppWindow::setUpRecoveryKey);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::recoveryKeyRequested, this, &AppWindow::setUpRecoveryKey);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::removeRecoveryKeyRequested, this,
+            &AppWindow::removeRecoveryKey);
     connect(lockWarning_, &Toast::actionTriggered, this, [this] {
         autoLock_.restart(core::AutoLock::Clock::now());  // "Stay unlocked": starts over in either mode
         updateAutoLock();
@@ -319,6 +325,9 @@ void AppWindow::joinWorker() {
 
 void AppWindow::showStartScreen() {
     if (core::VaultSession::exists(vaultPath_)) {
+        // Read before the session opens the file again (it isn't open while locked).
+        unlockScreen_->setRecoveryAvailable(!session_.is_unlocked() && !working_ &&
+                                            core::VaultSession::recovery_key_exists(vaultPath_));
         unlockScreen_->reset();
         stack_->setCurrentWidget(unlockScreen_);
     } else {
@@ -448,6 +457,81 @@ void AppWindow::changeMasterPassword() {
     }
 }
 
+// --- Recovery key (R6) ---
+
+void AppWindow::recoverMasterPassword() {
+    if (working_ || session_.is_unlocked()) {
+        return;
+    }
+    joinWorker();
+    ChangeMasterDialog dialog(
+        [this](const std::string& code, const std::string& next) {
+            const core::session::Status status =
+                session_.recover(vaultPath_, code, next, core::crypto::default_kdf_cost());
+            if (status.ok()) {
+                pendingMasterStrength_ = passwordScorer().score(next).strength;  // only the level is kept
+            }
+            return status;
+        },
+        this, ChangeMasterDialog::Mode::Recover);
+    // Wrong codes count with wrong passwords: the same growing wait.
+    dialog.setWaitAfterWrong([this] { return waitAfterWrong(++failedAttempts_); });
+    openDialog_ = &dialog;
+    const bool recovered = dialog.exec() == QDialog::Accepted;
+    openDialog_ = nullptr;
+    if (recovered && session_.is_unlocked()) {
+        finishOpen(core::session::Status(), false);
+        toast_->showMessage("New master password set.", 5000);
+    }
+}
+
+void AppWindow::setUpRecoveryKey() {
+    if (!session_.is_unlocked() || working_) {
+        return;
+    }
+    const bool replacing = session_.has_recovery_key();
+    const auto locked = [] {
+        return core::session::Status(core::session::ErrorCode::NotUnlocked, "The vault is locked");
+    };
+    RecoveryKeyDialog dialog(
+        [this, locked](const std::string& master, core::SecretBytes& code) {
+            return session_.is_unlocked() ? session_.make_recovery_key(master, core::crypto::default_kdf_cost(), code)
+                                          : locked();
+        },
+        [this, locked] { return session_.is_unlocked() ? session_.save_recovery_key() : locked(); },
+        [this] { session_.discard_recovery_key(); }, replacing, this);
+    openDialog_ = &dialog;
+    const bool saved = dialog.exec() == QDialog::Accepted;
+    openDialog_ = nullptr;
+    if (saved && session_.is_unlocked()) {
+        vaultScreen_->recoveryKeyChanged();
+        toast_->showMessage(replacing ? QString("New recovery key saved.")
+                                      : QString("Recovery key saved. Keep it safe."),
+                            6000);
+    }
+}
+
+void AppWindow::removeRecoveryKey() {
+    if (!session_.is_unlocked() || working_ || !session_.has_recovery_key()) {
+        return;
+    }
+    RemoveRecoveryDialog dialog(
+        [this](const std::string& master) {
+            if (!session_.is_unlocked()) {
+                return core::session::Status(core::session::ErrorCode::NotUnlocked, "The vault is locked");
+            }
+            return session_.remove_recovery_key(master);
+        },
+        this);
+    openDialog_ = &dialog;
+    const bool removed = dialog.exec() == QDialog::Accepted;
+    openDialog_ = nullptr;
+    if (removed && session_.is_unlocked()) {
+        vaultScreen_->recoveryKeyChanged();
+        toast_->showMessage("Recovery key removed.", 5000);
+    }
+}
+
 void AppWindow::wipeWorkingCopy() {
     for (core::Entry& entry : vault_.entries) {
         core::wipe_secret(entry.title);
@@ -491,7 +575,9 @@ void AppWindow::placeBanner() {
 }
 
 void AppWindow::lock() {
-    if (openDialog_ != nullptr) {
+    if (auto* recovery = qobject_cast<RecoveryKeyDialog*>(openDialog_)) {
+        recovery->closeNow();  // it would otherwise wait for "I've saved it"
+    } else if (openDialog_ != nullptr) {
         openDialog_->reject();  // nothing stays open over the Unlock screen
     }
     autoLockTick_.stop();
