@@ -812,6 +812,8 @@ void AppWindow::showFromTray() {
     updateTray();
 }
 
+void AppWindow::bringToFront() { showFromTray(); }
+
 void AppWindow::hideToTray() {
     hide();
     if (settings_.lock_on_minimize && unlocked()) {

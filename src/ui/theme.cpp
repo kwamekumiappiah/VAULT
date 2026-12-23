@@ -5,7 +5,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QStringList>
-#include <iostream>
+#include <QtGlobal>
 #include <string>
 #include <utility>
 #include <vector>
@@ -603,7 +603,7 @@ void loadFonts() {
     };
     for (const char* file : files) {
         if (QFontDatabase::addApplicationFont(file) < 0) {
-            std::cerr << "VAULT: could not load font " << file << '\n';
+            qWarning("VAULT: could not load font %s", file);  // for developers (a debugger shows it)
         }
     }
 }
@@ -642,7 +642,7 @@ void applyStyleSheet(QApplication& app) {
     }
     const core::TemplateResult result = core::fill_template(kStyleTemplate, values);
     for (const std::string& name : result.unknown) {
-        std::cerr << "VAULT: stylesheet uses unknown name @" << name << '\n';
+        qWarning("VAULT: stylesheet uses unknown name @%s", name.c_str());
     }
     app.setStyleSheet(QString::fromStdString(result.text));
 }

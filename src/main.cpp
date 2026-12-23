@@ -1,24 +1,36 @@
 #include <cstdlib>
-#include <iostream>
 
 #include <QApplication>
+#include <QIcon>
+#include <QMessageBox>
 
 #include "core/init.h"
 #include "ui/app_window.h"
+#include "ui/single_instance.h"
 #include "ui/theme.h"
 #include "ui/tray.h"
 
 int main(int argc, char* argv[]) {
-    // Nothing is printed on a normal start; this error is the only console output.
+    // VAULT is a windowed program (no console, I1): it never prints. The one start-up error is a message box.
+    QApplication app(argc, argv);
     if (!vault::core::initialize()) {
-        std::cerr << "Error: libsodium failed to initialize\n";
+        QMessageBox::critical(nullptr, "VAULT", "VAULT can't start: its encryption library (libsodium) failed to load.");
         return EXIT_FAILURE;
     }
-
-    QApplication app(argc, argv);
+    QApplication::setWindowIcon(QIcon(":/vault.ico"));  // the window and the taskbar
+    // One VAULT at a time (I1): a second start brings the first one forward instead.
+    vault::ui::SingleInstance instance;
+    if (!instance.claim()) {
+        return EXIT_SUCCESS;
+    }
     vault::ui::applyTheme(app);
+    // Start with Windows on, but naming another vault.exe (an older copy, or before installing):
+    // point it at this one.
+    vault::ui::followStartWithWindows();
 
     vault::ui::AppWindow window;
+    QObject::connect(&instance, &vault::ui::SingleInstance::activateRequested, &window,
+                     &vault::ui::AppWindow::bringToFront);
     // Started by Windows (Start VAULT with Windows) with "Start minimized": only the tray icon.
     window.startUp(QApplication::arguments().contains(vault::ui::kAutostartArgument));
 

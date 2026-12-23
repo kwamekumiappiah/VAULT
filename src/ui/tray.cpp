@@ -90,4 +90,15 @@ bool setStartWithWindows(bool on) {
     return run.status() == QSettings::NoError && startsWithWindows() == on;
 }
 
+void followStartWithWindows() {
+    if (!startsWithWindows()) {
+        return;
+    }
+    QSettings run(kRunKey, QSettings::NativeFormat);
+    const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    if (!run.value(kRunName).toString().startsWith(QString("\"%1\"").arg(exe), Qt::CaseInsensitive)) {
+        setStartWithWindows(true);
+    }
+}
+
 }  // namespace vault::ui

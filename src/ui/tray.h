@@ -43,6 +43,8 @@ private:
 // read from Windows each time, so removing it in Task Manager shows here too.
 [[nodiscard]] bool startsWithWindows();
 bool setStartWithWindows(bool on);  // false if Windows refused the change
+// If Start with Windows is on but names another vault.exe, points it at this one (I1).
+void followStartWithWindows();
 
 // The command-line word the start-up entry adds, so VAULT knows Windows started it.
 inline constexpr const char* kAutostartArgument = "--autostart";

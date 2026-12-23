@@ -127,6 +127,8 @@ add_executable(vault
   src/ui/theme.cpp
   src/ui/tray.h
   src/ui/tray.cpp
+  src/ui/single_instance.h
+  src/ui/single_instance.cpp
   src/ui/widgets/title_bar.h
   src/ui/widgets/title_bar.cpp
   src/ui/native_window.h
@@ -244,6 +246,14 @@ target_compile_definitions(vault PRIVATE VAULT_VERSION="${PROJECT_VERSION}")
 target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})
 target_link_libraries(vault PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network vault_core)
 if(WIN32)
+  # I1: the icon and version details inside vault.exe (resources/vault.rc.in).
+  enable_language(RC)
+  set(VAULT_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/resources/vault.ico")
+  configure_file(resources/vault.rc.in "${CMAKE_CURRENT_BINARY_DIR}/vault.rc" @ONLY)
+  target_sources(vault PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/vault.rc")
+  # A windowed program, in every build: no console window opens with it. (It prints nothing;
+  # developers' warnings go to qWarning, which a debugger shows.)
+  set_target_properties(vault PROPERTIES WIN32_EXECUTABLE ON)
   # dwmapi is part of Windows (nothing to install); used to round the frameless window's corners.
   target_link_libraries(vault PRIVATE dwmapi)
   # wtsapi32 is part of Windows too: tells VAULT when Windows locks ("Lock with Windows", M12).

@@ -40,6 +40,7 @@ public:
     ~AppWindow() override;
     // M17: shows the window, or (started by Windows with "Start minimized") only the tray icon.
     void startUp(bool startedByWindows);
+    void bringToFront();  // VAULT was started again (I1): show the window, as from the tray
 
 protected:
     void showEvent(QShowEvent* event) override;
