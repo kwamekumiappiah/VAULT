@@ -220,6 +220,14 @@ std::u32string fold(const std::string& text) {
     return fold_text(text).text;
 }
 
+std::optional<TextMatch> match_text(const std::string& text, const std::u32string& word) {
+    const std::optional<WordMatch> found = match_word(fold_text(text), word);
+    if (!found) {
+        return std::nullopt;
+    }
+    return TextMatch{found->kind, found->ranges};
+}
+
 bool operator==(const PasswordFlags& a, const PasswordFlags& b) {
     return a.weak == b.weak && a.fair == b.fair && a.reused == b.reused;
 }

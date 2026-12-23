@@ -1,5 +1,8 @@
 #include "ui/screens/vault_screen.h"
 
+#include <tuple>
+#include <QPointer>
+#include <map>
 #include <QAction>
 #include <QActionGroup>
 #include <QHash>
@@ -45,6 +48,7 @@
 #include <string>
 #include <utility>
 
+#include "core/command_search.h"
 #include "core/categories.h"
 #include "core/entry_edit.h"
 #include "core/password_generator.h"
@@ -52,6 +56,7 @@
 #include "core/url.h"
 #include "core/vault_stats.h"
 #include "ui/dialogs/category_dialog.h"
+#include "ui/widgets/halo_label.h"
 #include "ui/widgets/filter_dropdown.h"
 #include "ui/widgets/search_options.h"
 #include "ui/screens/generator_page.h"
@@ -110,9 +115,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     header->setObjectName("pageHeader");
     header->setFixedHeight(layout::kHeroHeight);
 
-    auto* pageTitle = new QLabel("My Vault", header);
+    auto* pageTitle = new HaloLabel("My Vault", header);
     pageTitle->setObjectName("pageTitle");
-    auto* pageSubtitle = new QLabel("Welcome back.", header);
+    auto* pageSubtitle = new HaloLabel("Welcome back.", header);
     pageSubtitle->setObjectName("pageSubtitle");
     pageTitle_ = pageTitle;
     pageSubtitle_ = pageSubtitle;
@@ -129,9 +134,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     clock_->setFixedWidth(kDashboardWidth);
     auto* calendar = new QLabel(clock_);
     calendar->setPixmap(iconPixmap("calendar", QColor(palette::kColorSky), 22));
-    clockDate_ = new QLabel(clock_);
+    clockDate_ = new HaloLabel(clock_);
     clockDate_->setObjectName("heroDate");
-    clockTime_ = new QLabel(clock_);
+    clockTime_ = new HaloLabel(clock_);
     clockTime_->setObjectName("heroTime");
     auto* clockText = new QVBoxLayout;
     clockText->setSpacing(2);
@@ -731,40 +736,183 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
         }
     }
 
-    // Actions: all of them for an empty box, else those whose name holds every typed word.
-    auto add = [&query, &lines, &marksIn](const QString& name, const QString& iconName, const QString& hint, std::function<void()> run) {
-        const std::u32string folded = core::fold(name.toStdString());
-        for (const std::u32string& word : query.words) {
-            if (folded.find(word) == std::u32string::npos) {
-                return;
-            }
-        }
-        if (!query.words.empty() || query.empty()) {
-            PaletteEntry line;
-            line.title = name;
-            line.icon = iconName;
-            line.detail = hint;
-            line.run = std::move(run);
-            line.marks = marksIn(name.toStdString());
-            lines.push_back(std::move(line));
-        }
+    // Everything else (S2): settings, pages, actions, security lists and tags. For an empty box,
+    // the usual starting points; else the best few of each group, the best group first.
+    struct Target {
+        core::Command command;
+        QString group;
+        QString icon;
+        QString hint;      // a shortcut, shown as a key ("Ctrl+N")
+        QString subtitle;  // the second line
+        bool start = false;  // listed for an empty box
+        std::function<void()> run;
     };
-    add("New credential", "plus", "Ctrl+N", [this] { startNewItem(); });
-    add("Password generator", "zap", {}, [this] { sidebar_->select({SidebarSelection::Kind::Generator, 0}); });
-    add("Lock vault", "lock", "Ctrl+L", [this] { emit lockRequested(); });
-    add("Go to All Credentials", "layout-grid", {}, [this] {
+    std::vector<Target> targets;
+    auto target = [&targets](const QString& group, const QString& name, const QString& iconName, const QString& subtitle,
+                             const char* words, bool start, std::function<void()> run, const QString& hint = {}) {
+        Target t;
+        t.command = core::Command{name.toStdString(), subtitle.toStdString(), words};
+        t.group = group;
+        t.icon = iconName;
+        t.hint = hint;
+        t.subtitle = subtitle;
+        t.start = start;
+        t.run = std::move(run);
+        targets.push_back(std::move(t));
+    };
+    const QString actions = "Actions";
+    const QString pages = "Pages";
+    target(actions, "New credential", "plus", {}, "add create item login account entry", true, [this] { startNewItem(); },
+           "Ctrl+N");
+    target(actions, "Lock vault", "lock", {}, "close lock exit", true, [this] { emit lockRequested(); }, "Ctrl+L");
+    target(actions, "Backup Vault", "hard-drive", "Save an encrypted copy, e.g. on a USB stick", "backup save copy usb",
+           false, [this] { emit settings_->backupRequested(); });
+    target(actions, "Restore Backup", "cloud-upload", "Replace this vault with a backup", "restore backup load", false,
+           [this] { emit settings_->restoreRequested(); });
+    target(actions, "Manage Backups", "archive", "Your backups, and undo a restore", "backups list undo switch back",
+           false, [this] { emit settings_->manageBackupsRequested(); });
+    target(actions, "Export Vault", "external-link", "A CSV file for another password manager", "export csv save download",
+           false, [this] { emit settings_->exportRequested(); });
+    target(actions, "Import Data", "import", "From Chrome, Bitwarden, 1Password and others",
+           "import csv chrome firefox edge bitwarden 1password lastpass keepass proton move", false,
+           [this] { emit settings_->importRequested(); });
+    target(actions, "Change master password", "lock", "Asks for the current one first", "main password change",
+           false, [this] { emit changeMasterPasswordRequested(); });
+    target(actions, "Set up or replace recovery key", "life-buoy", "A code that opens the vault if you forget the password",
+           "forgot forgotten lost reset code recovery", false, [this] { emit recoveryKeyRequested(); });
+    if (!search_->text().isEmpty()) {
+        target(actions, "Clear search and filters", "x", {}, "reset", true, [this] { search_->clear(); });
+    }
+
+    target(pages, "Security Center", "shield-check", "Score, checks and recommendations",
+           "security score health audit check weak reused", true, [this] { openSecurity(); });
+    target(pages, "Password Generator", "zap", "Make a strong password, passphrase or PIN",
+           "generate random passphrase pin new password", true,
+           [this] { sidebar_->select({SidebarSelection::Kind::Generator, 0}); });
+    target(pages, "Settings", "settings", "Every setting, page by page", "preferences options configure", true,
+           [this] { sidebar_->select({SidebarSelection::Kind::Settings, 0}); });
+    for (const SettingsPage::SectionTarget& section : SettingsPage::sections()) {
+        const int index = section.index;
+        target(pages, QString("Settings: %1").arg(section.name), section.icon, section.about, "settings preferences",
+               false, [this, index] {
+                   sidebar_->select({SidebarSelection::Kind::Settings, 0});
+                   settings_->showSectionAt(index);
+               });
+    }
+    target(pages, "All Credentials", "layout-grid", {}, "everything list items", true, [this] {
         sidebar_->selectAllItems();
         listTabs_->button(0)->click();
     });
-    add("Go to Favorites", "star", {}, [this] { listTabs_->button(1)->click(); });
-    add("Go to Recent", "clock", {}, [this] { listTabs_->button(2)->click(); });
+    target(pages, "Favorites", "star", {}, "starred favourites", true, [this] { listTabs_->button(1)->click(); });
+    target(pages, "Recent", "clock", {}, "recently used last", true, [this] { listTabs_->button(2)->click(); });
     for (const core::Category& category : vault_->categories) {
         const qlonglong id = category.id;
-        add(QString("Go to %1").arg(QString::fromStdString(category.name)), QString::fromStdString(category.icon), {},
-            [this, id] { sidebar_->select({SidebarSelection::Kind::Category, id}); });
+        target(pages, QString::fromStdString(category.name), QString::fromStdString(category.icon), "Category",
+               "category folder go to", true, [this, id] { sidebar_->select({SidebarSelection::Kind::Category, id}); });
     }
-    if (!search_->text().isEmpty()) {
-        add("Clear search and filters", "x", {}, [this] { search_->clear(); });
+
+    if (!query.empty()) {  // the rest only when something is typed
+        for (const SettingsPage::SearchTarget& setting : settings_->searchTargets()) {
+            const int section = setting.section;
+            QPointer<QWidget> row(setting.row);
+            Target t;
+            const std::string words = setting.words.toStdString() + " " + setting.hint.toStdString();
+            t.command = core::Command{setting.title.toStdString(), setting.sectionName.toStdString(), words};
+            t.group = "Settings";
+            t.icon = setting.icon;
+            t.subtitle = setting.sectionName;
+            t.run = [this, section, row] {
+                sidebar_->select({SidebarSelection::Kind::Settings, 0});
+                if (!row.isNull()) {
+                    settings_->showSetting(section, row);
+                }
+            };
+            targets.push_back(std::move(t));
+        }
+
+        // Security lists (what the check found), with how many.
+        const auto count = [](std::size_t n) {
+            return n == 1 ? QString("1 credential") : QString("%1 credentials").arg(n);
+        };
+        std::size_t reusedCount = 0;
+        for (const auto& group : report_.reused) {
+            reusedCount += group.size();
+        }
+        for (const auto& [name, icon, filter, words, n] :
+             {std::tuple{"Weak passwords", "shield-exclamation-point", "is:weak", "weak bad insecure easy", report_.weak.size()},
+              std::tuple{"Fair passwords", "shield-half", "is:fair", "fair medium", report_.fair.size()},
+              std::tuple{"Reused passwords", "repeat", "is:reused", "reused same duplicate shared", reusedCount},
+              std::tuple{"Old passwords", "clock", "is:old", "old year aged change", report_.old.size()},
+              std::tuple{"Credentials without a password", "key-round", "no:password", "missing empty no password",
+                         report_.no_password.size()},
+              std::tuple{"Credentials without a website", "globe", "no:website", "missing no website url",
+                         report_.no_website.size()}}) {
+            const std::string text = filter;
+            target("Security", name, icon, count(n), words, false, [this, text] { review(QString::fromStdString(text)); });
+        }
+
+        // Tags, with how many credentials have each.
+        std::map<std::string, std::size_t> tags;
+        for (const core::Entry& entry : vault_->entries) {
+            for (const std::string& tag : entry.tags) {
+                ++tags[tag];
+            }
+        }
+        for (const auto& [tag, n] : tags) {
+            const std::string filter = core::set_filter("", "tag", {tag}, true);
+            target("Tags", QString("Tag: %1").arg(QString::fromStdString(tag)), "tag", count(n), "tag label", false,
+                   [this, filter] { showOnly(filter); });
+        }
+    }
+
+    auto lineOf = [](const Target& t) {
+        PaletteEntry line;
+        line.title = QString::fromStdString(t.command.name);
+        line.icon = t.icon;
+        line.detail = t.hint;
+        line.subtitle = t.subtitle;
+        line.group = t.group;
+        line.run = t.run;
+        return line;
+    };
+    if (query.empty()) {
+        for (const Target& t : targets) {
+            if (t.start) {
+                lines.push_back(lineOf(t));
+            }
+        }
+    } else {
+        std::vector<core::Command> commands;
+        commands.reserve(targets.size());
+        for (const Target& t : targets) {
+            commands.push_back(t.command);
+        }
+        // The best few of each group, the groups in the order of their best match.
+        constexpr std::size_t kPerGroup = 4;
+        std::vector<QString> order;
+        std::map<QString, std::vector<PaletteEntry>> grouped;
+        for (const core::CommandMatch& match : core::search_commands(commands, typed)) {
+            const Target& t = targets[match.index];
+            std::vector<PaletteEntry>& group = grouped[t.group];
+            if (group.empty()) {
+                order.push_back(t.group);
+            }
+            if (group.size() < kPerGroup) {
+                PaletteEntry line = lineOf(t);
+                const std::string& name = t.command.name;
+                for (const auto& range : match.marks) {
+                    const int first = static_cast<int>(QString::fromUtf8(name.data(), static_cast<qsizetype>(range.first)).size());
+                    const int last = static_cast<int>(QString::fromUtf8(name.data(), static_cast<qsizetype>(range.second)).size());
+                    line.marks.append(QPoint(first, last - first));
+                }
+                group.push_back(std::move(line));
+            }
+        }
+        for (const QString& group : order) {
+            for (PaletteEntry& line : grouped[group]) {
+                lines.push_back(std::move(line));
+            }
+        }
     }
     if (!typed.empty()) {
         // Always offered, last: the same search in the list, with every result and the filters.

@@ -43,7 +43,7 @@ QToolButton#closeButton:hover  { background-color: @danger; }
 QLabel#hint          { color: @text-muted; font-size: @size-secondary; font-weight: @weight-secondary; }
 QLabel#subtitle      { color: @text-secondary; font-size: @size-subtitle; font-weight: @weight-subtitle; }
 QLabel#pageTitle     { font-size: @size-title; font-weight: @weight-title; }
-QLabel#pageSubtitle  { color: @text-secondary; font-size: @size-lead; font-weight: @weight-lead; }
+QLabel#pageSubtitle  { color: @text-primary; font-size: @size-lead; font-weight: @weight-lead; }
 QLabel#cardTitle     { font-size: @size-card; font-weight: @weight-card; }
 QLabel#detailTitle   { font-size: @size-section; font-weight: @weight-section; }
 QLabel#fieldName     { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
@@ -55,7 +55,7 @@ QLabel[tone="bad"]   { color: @danger; }
 /* Panels and cards */
 /* The sidebar, list, detail, dashboard and unlock cards are glass, painted in code (glass.cpp). */
 QWidget#pageHeader   { background: transparent; }  /* "My Vault" sits right on the banner */
-QLabel#heroDate      { color: @text-secondary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#heroDate      { color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
 QLabel#heroTime      { font-size: @size-card; font-weight: @weight-card; }
 
 /* Sidebar navigation */

@@ -45,6 +45,28 @@ public:
     QList<QWidget*> glassPanels() const;
     void setRightColumnVisible(bool visible);  // hidden on narrow windows, like the dashboard
     void showFirstSection();                   // General, when the page opens
+
+    // S2: what the Ctrl+K palette finds here.
+    struct SearchTarget {
+        int section = 0;      // its Settings page
+        QString sectionName;  // "Security & Privacy"
+        QString title;        // the setting's name
+        QString hint;         // its description
+        QString icon;
+        QString words;        // other words people may type for it
+        QWidget* row = nullptr;
+    };
+    std::vector<SearchTarget> searchTargets() const;  // every setting, page by page
+    struct SectionTarget {
+        int index = 0;
+        QString name;
+        QString about;
+        QString icon;
+    };
+    static std::vector<SectionTarget> sections();
+    void showSectionAt(int index);
+    // Opens `section`, scrolls `row` (from searchTargets) into view and glows over it briefly.
+    void showSetting(int section, QWidget* row);
     void showSecuritySection();                // Security & Privacy (the Security Center's Quick Action)
     // Whether the vault has a recovery key (R6): the row offers Set up…, or Replace… and Remove.
     void setRecoveryKey(bool hasKey);

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -167,5 +168,14 @@ struct SearchGroup {
 // Text folded for comparing: lower case and accents removed (Latin letters), so "Café" -> "cafe".
 // Exposed for tests and for the filter menu.
 [[nodiscard]] std::u32string fold(const std::string& text);
+
+// How one folded search word matches `text` (the same rules as an entry's fields: whole text,
+// start, start of a word, initials, anywhere, a near miss), with the byte ranges to mark.
+// For other searchable text, such as the command palette's settings and actions (core/command_search.h).
+struct TextMatch {
+    MatchKind kind = MatchKind::Exact;
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
+};
+[[nodiscard]] std::optional<TextMatch> match_text(const std::string& text, const std::u32string& word);
 
 }  // namespace vault::core

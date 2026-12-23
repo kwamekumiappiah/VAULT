@@ -104,23 +104,28 @@ void CommandPalette::showEntries(std::vector<PaletteEntry> entries, const QStrin
     removeRows();
     entries_ = std::move(entries);
 
-    PaletteEntry::Kind section = PaletteEntry::Kind::Action;
+    QString section;
     bool first = true;
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const PaletteEntry& entry = entries_[i];
-        if (first || entry.kind != section) {  // a heading over each group
-            auto* heading = new QLabel(entry.kind == PaletteEntry::Kind::Item ? "Credentials" : "Actions", rowsHost_);
+        const QString group = !entry.group.isEmpty()                    ? entry.group
+                              : entry.kind == PaletteEntry::Kind::Item ? QString("Credentials")
+                                                                       : QString("Actions");
+        if (first || group != section) {  // a heading over each group
+            auto* heading = new QLabel(group, rowsHost_);
             heading->setObjectName("paletteHeading");
             rows_->addWidget(heading);
             heading->show();  // added to a showing palette: not shown by itself
-            section = entry.kind;
+            section = group;
             first = false;
         }
         auto* row = new QPushButton(rowsHost_);
         row->setObjectName("paletteRow");
         row->setFocusPolicy(Qt::NoFocus);
         row->setCursor(Qt::PointingHandCursor);
-        row->setMinimumHeight(entry.detail.isEmpty() || entry.kind == PaletteEntry::Kind::Action ? 40 : 50);
+        const bool twoLines = entry.kind == PaletteEntry::Kind::Item ? !entry.detail.isEmpty() || !entry.note.isEmpty()
+                                                                     : !entry.subtitle.isEmpty();
+        row->setMinimumHeight(twoLines ? 50 : 40);
         auto* line = new QHBoxLayout(row);
         line->setContentsMargins(8, 4, 10, 4);
         line->setSpacing(10);
@@ -150,6 +155,12 @@ void CommandPalette::showEntries(std::vector<PaletteEntry> entries, const QStrin
                 second += (second.isEmpty() ? QString() : QStringLiteral("  ·  ")) + entry.note;
             }
             auto* detail = passive(new QLabel(second, row));
+            detail->setObjectName("paletteDetail");
+            detail->setTextFormat(Qt::PlainText);
+            detail->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+            texts->addWidget(detail);
+        } else if (entry.kind == PaletteEntry::Kind::Action && !entry.subtitle.isEmpty()) {
+            auto* detail = passive(new QLabel(entry.subtitle, row));
             detail->setObjectName("paletteDetail");
             detail->setTextFormat(Qt::PlainText);
             detail->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);

@@ -79,6 +79,8 @@ add_library(vault_core STATIC
   src/core/vault_file.cpp
   src/core/history.h
   src/core/history.cpp
+  src/core/command_search.h
+  src/core/command_search.cpp
   src/core/preferences.h
   src/core/preferences.cpp
   src/core/csv.h
@@ -163,6 +165,8 @@ add_executable(vault
   src/ui/widgets/entry_detail.cpp
   src/ui/widgets/field_card.h
   src/ui/widgets/field_card.cpp
+  src/ui/widgets/halo_label.h
+  src/ui/widgets/halo_label.cpp
   src/ui/widgets/security_tab.h
   src/ui/widgets/security_tab.cpp
   src/ui/widgets/activity_tab.h

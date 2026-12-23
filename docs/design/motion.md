@@ -83,6 +83,9 @@ opened); they never decorate or slow a task down.
 | Import preview (B2) | the first items fade in when the dialog opens, after the file was read | `kFast` |
 | Imported (B2) | "Imported N items" with Undo, like a delete's Undo message | the toast's own |
 | Recovery key dialog (R6) | The master-password step cross-fades into the new code (`crossFade`) | `kFast` |
+| Detail: Security tab (D1) | The strength bar fills up from empty when an item is chosen | `kNormal` |
+| Detail: Activity tab (D1) | The timeline fades in when an item is chosen | `kNormal` |
+| Ctrl+K setting (S2) | A setting the palette went to glows blue (border and a light fill): in quickly, stays lit, then fades out | `kFast` in, `kHold` (1.5 s), `kShowpiece` out |
 
 ## Animations setting (M17)
 Settings → Appearance → Animations: Follow Windows (its "Animation effects" switch, read each time), On or Off.

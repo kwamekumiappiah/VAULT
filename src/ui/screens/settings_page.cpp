@@ -17,7 +17,11 @@
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QPainter>
+#include <QPointer>
+#include <QTimer>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 #include <QtGlobal>
 #include <algorithm>
 #include <utility>
@@ -27,8 +31,9 @@
 #include "core/vault_stats.h"  // time_ago
 #include "ui/glass.h"
 #include "ui/icons.h"
+#include "ui/motion.h"
 #include "ui/painting.h"
-#include "ui/palette.h"
+#include "ui/palette.h"
 #include "ui/tray.h"
 #include "ui/widgets/overlay_scroll_bar.h"
 #include "ui/widgets/toggle_switch.h"
@@ -169,6 +174,10 @@ public:
     SettingRow(const QString& iconName, const QString& title, const QString& hint, QWidget* control, QWidget* parent)
         : QWidget(parent), control_(control) {
         setObjectName("settingsRow");
+        // S2: found by the Ctrl+K palette (SettingsPage::searchTargets).
+        setProperty("searchTitle", title);
+        setProperty("searchHint", hint.trimmed());
+        setProperty("searchIcon", iconName);
         auto* icon = new QLabel(this);
         icon->setPixmap(iconPixmap(iconName, QColor(palette::kTextSecondary), 22));
         icon->setFixedWidth(kIcon);
@@ -1031,6 +1040,131 @@ QWidget* SettingsPage::buildRightColumn() {
     layout->addWidget(data, 1);
     rightCards_ = {theme, data};
     return column;
+}
+
+// --- S2: the Ctrl+K palette finds every setting ---
+
+namespace {
+
+// Words people may type for a setting that aren't in its name or description (by its title).
+QString extraWordsFor(const QString& title) {
+    static const std::pair<const char*, const char*> kWords[] = {
+        {"Theme", "dark light mode colour color night"},
+        {"Animations", "motion reduce movement effects"},
+        {"Clear copied passwords after", "clipboard timeout"},
+        {"Hide shown passwords after", "reveal timeout dots"},
+        {"Show website icons", "logos favicons internet offline"},
+        {"Keep previous passwords", "old password history"},
+        {"Master password", "change main password"},
+        {"Recovery key", "forgot forgotten lost reset code"},
+        {"Show tooltips", "help hints"},
+        {"Start VAULT with Windows", "startup boot login autostart"},
+        {"Start minimized to system tray", "startup hidden tray"},
+        {"Minimize to tray on close", "close x tray background"},
+        {"Show notifications", "popups alerts toasts"},
+        {"Remember recent searches", "history search"},
+    };
+    for (const auto& [name, words] : kWords) {
+        if (title.startsWith(QLatin1String(name), Qt::CaseInsensitive)) {
+            return words;
+        }
+    }
+    return {};
+}
+
+// A blue glow over a setting the palette went to: in quickly, then fading out.
+class SettingGlow : public QWidget {
+public:
+    explicit SettingGlow(QWidget* row) : QWidget(row) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setGeometry(row->rect());
+        auto* glow = new QVariantAnimation(this);
+        // In quickly, stays lit for kHold, then fades out slowly.
+        constexpr int total = motion::kFast + motion::kHold + motion::kShowpiece;
+        glow->setDuration(total);
+        glow->setKeyValueAt(0.0, 0.0);
+        glow->setKeyValueAt(static_cast<qreal>(motion::kFast) / total, 1.0);
+        glow->setKeyValueAt(static_cast<qreal>(motion::kFast + motion::kHold) / total, 1.0);
+        glow->setKeyValueAt(1.0, 0.0);
+        connect(glow, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+            strength_ = value.toReal();
+            update();
+        });
+        connect(glow, &QVariantAnimation::finished, this, &QObject::deleteLater);
+        show();
+        raise();
+        glow->start();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QColor fill(palette::kColorPrimary);
+        fill.setAlphaF(0.22 * strength_);
+        QColor edge(palette::kColorPrimary);
+        edge.setAlphaF(0.8 * strength_);
+        painter.setPen(QPen(edge, 1.5));
+        painter.setBrush(fill);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 10, 10);
+    }
+
+private:
+    qreal strength_ = 0;
+};
+
+}  // namespace
+
+std::vector<SettingsPage::SearchTarget> SettingsPage::searchTargets() const {
+    std::vector<SearchTarget> targets;
+    for (int section = 0; section < pages_->count() && section < static_cast<int>(std::size(kSections)); ++section) {
+        for (QWidget* row : pages_->widget(section)->findChildren<QWidget*>()) {
+            const QString title = row->property("searchTitle").toString();
+            if (title.isEmpty()) {
+                continue;
+            }
+            SearchTarget target;
+            target.section = section;
+            target.sectionName = kSections[section].title;
+            target.title = title;
+            target.hint = row->property("searchHint").toString();
+            target.icon = row->property("searchIcon").toString();
+            target.words = extraWordsFor(title);
+            target.row = row;
+            targets.push_back(std::move(target));
+        }
+    }
+    return targets;
+}
+
+std::vector<SettingsPage::SectionTarget> SettingsPage::sections() {
+    std::vector<SectionTarget> list;
+    for (int i = 0; i < static_cast<int>(std::size(kSections)); ++i) {
+        list.push_back({i, kSections[i].title, kSections[i].subtitle, kSections[i].icon});
+    }
+    return list;
+}
+
+void SettingsPage::showSectionAt(int index) { showSection(index, true); }
+
+void SettingsPage::showSetting(int section, QWidget* row) {
+    showSection(section, false);
+    QPointer<QWidget> target(row);
+    // Once the section is laid out: scroll it into view, then glow over it.
+    QTimer::singleShot(0, this, [target] {
+        if (target.isNull()) {
+            return;
+        }
+        for (QWidget* up = target->parentWidget(); up != nullptr; up = up->parentWidget()) {
+            if (auto* scroll = qobject_cast<QScrollArea*>(up)) {
+                scroll->ensureWidgetVisible(target, 0, 24);
+                break;
+            }
+        }
+        if (motion::enabled()) {
+            new SettingGlow(target);
+        }
+    });
 }
 
 void SettingsPage::showSection(int index, bool animate) {

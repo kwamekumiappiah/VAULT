@@ -25,6 +25,8 @@ struct PaletteEntry {
     QString note;           // "Found in notes" etc.: where it matched, never what it found
     QString icon;           // Lucide icon name for actions; items show their monogram
     QString website;        // an item's Website field, for its icon (W2)
+    QString group;          // the heading over it (S2); "" = "Credentials" or "Actions" by kind
+    QString subtitle;       // an action's second line (a setting's page, a page's description)
     std::function<void()> run;  // what choosing it does
 };
 

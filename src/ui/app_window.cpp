@@ -16,8 +16,8 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QCloseEvent>
-#include <QDateTime>
+#include <QCloseEvent>
+#include <QDateTime>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QSaveFile>
@@ -56,7 +56,7 @@
 #include "ui/glass.h"
 #include "ui/motion.h"
 #include "ui/palette.h"
-#include "ui/theme.h"
+#include "ui/theme.h"
 #include "ui/tray.h"
 #include "ui/layout_metrics.h"
 #include "ui/screens/settings_page.h"
@@ -1173,7 +1173,7 @@ void AppWindow::updatePalette() {
     const int width = std::max(480, box->width());
     const QPoint below = box->mapTo(palette_->parentWidget(), QPoint(box->width() / 2, box->height() + 8));
     palette_->place(QPoint(below.x() - width / 2, below.y()), width);
-    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), "No credentials or actions match.");
+    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), "Nothing in VAULT matches.");
 }
 
 bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
