@@ -2,6 +2,8 @@
 
 #include <QEasingCurve>
 
+#include "core/preferences.h"
+
 // VAULT's motion settings: the standard durations and easing for every animation, defined
 // once and used by name (like palette.h and typography.h). See docs/design/motion.md.
 namespace vault::ui::motion {
@@ -17,10 +19,10 @@ inline QEasingCurve easing() {
     return QEasingCurve(QEasingCurve::OutCubic);
 }
 
-// Whether to animate at all. Always on for now; the Reduce motion setting (M17) will switch
-// it off here, and every animation then jumps straight to its end.
-inline bool enabled() {
-    return true;
-}
+// Whether to animate at all (M17): Settings -> Appearance -> Animations. Off, every animation
+// jumps straight to its end. "Follow Windows" reads Windows' own "Animation effects" switch each
+// time, so a change there counts at once.
+bool enabled();
+void setChoice(core::MotionChoice choice);
 
 }  // namespace vault::ui::motion

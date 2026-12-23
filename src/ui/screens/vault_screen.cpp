@@ -254,7 +254,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     tabRow->addWidget(sortButton_);
     newButton_ = new QToolButton(listCard);
     newButton_->setObjectName("newItem");
-    newButton_->setIcon(icon("plus", QColor(palette::kTextPrimary), 20));
+    newButton_->setIcon(icon("plus", QColor(palette::kTextOnAccent), 20));
     newButton_->setIconSize(QSize(20, 20));
     newButton_->setFixedSize(44, 44);
     newButton_->setCursor(Qt::PointingHandCursor);

@@ -365,8 +365,10 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     vaultPage->setFixedHeight(44);
     vaultPage->setFocusPolicy(Qt::NoFocus);
     const RowParts vaultRow = buildRow(vaultPage, "Vault");
-    vaultRow.icon->setPixmap(iconPixmap("house", QColor(palette::kTextPrimary), kIconSize));
+    vaultRow.icon->setPixmap(iconPixmap("house", QColor(palette::kTextOnAccent), kIconSize));
+    vaultRow.icon->setObjectName("navPageIcon");
     vaultRow.text->setObjectName("navPageText");
+    vaultRow.text->setProperty("current", true);  // white on the blue pill (in both themes)
     nav->addWidget(vaultPage);
     nav->addSpacing(8);
 
@@ -892,6 +894,15 @@ void Sidebar::checkRowFor(const SidebarSelection& selection) {
         vaultPage_->setProperty("current", inVault);
         vaultPage_->style()->unpolish(vaultPage_);
         vaultPage_->style()->polish(vaultPage_);
+        // Off the blue pill the row is plain text: dark in the light theme, white in the dark one.
+        if (auto* text = vaultPage_->findChild<QLabel*>("navPageText")) {
+            text->setProperty("current", inVault);
+            text->style()->unpolish(text);
+            text->style()->polish(text);
+        }
+        if (auto* icon = vaultPage_->findChild<QLabel*>("navPageIcon")) {
+            icon->setPixmap(iconPixmap("house", QColor(inVault ? palette::kTextOnAccent : palette::kTextPrimary), kIconSize));
+        }
     }
 }
 

@@ -5,7 +5,8 @@
 
 #include "core/init.h"
 #include "ui/app_window.h"
-#include "ui/theme.h"
+#include "ui/theme.h"
+#include "ui/tray.h"
 
 int main(int argc, char* argv[]) {
     // Nothing is printed on a normal start; this error is the only console output.
@@ -18,7 +19,8 @@ int main(int argc, char* argv[]) {
     vault::ui::applyTheme(app);
 
     vault::ui::AppWindow window;
-    window.showMaximized();  // opens filling the screen; Restore gives the normal size
+    // Started by Windows (Start VAULT with Windows) with "Start minimized": only the tray icon.
+    window.startUp(QApplication::arguments().contains(vault::ui::kAutostartArgument));
 
     return app.exec();
 }

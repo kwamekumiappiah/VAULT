@@ -392,7 +392,9 @@ SecurityActionsCard::SecurityActionsCard(QWidget* parent) : QWidget(parent) {
     layout->addSpacing(4);
 
     auto add = [this, layout](const QString& iconName, const QString& text, const QString& tip, bool primary) {
-        auto* button = new QPushButton(icon(iconName, QColor(primary ? palette::kTextPrimary : palette::kColorSky), 20),
+        // Fix Top Issue with nothing to fix stays blue-iconed like the others, not grey.
+        auto* button = new QPushButton(icon(iconName, QColor(primary ? palette::kTextOnAccent : palette::kColorSky), 20,
+                                            &palette::kColorSky),
                                        text, this);
         button->setObjectName("securityAction");
         button->setProperty("primary", primary);

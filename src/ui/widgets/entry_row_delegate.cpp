@@ -394,7 +394,7 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         painter->setPen(QPen(glass::swatch("glass-inner"), 2.0));
         painter->setBrush(QColor(palette::kColorPrimary));
         painter->drawEllipse(badge);
-        painter->drawPixmap(badge.adjusted(3, 3, -3, -3).toRect(), iconPixmap("check", QColor(palette::kTextPrimary), 10));
+        painter->drawPixmap(badge.adjusted(3, 3, -3, -3).toRect(), iconPixmap("check", QColor(palette::kTextOnAccent), 10));
     }
     painter->restore();
 

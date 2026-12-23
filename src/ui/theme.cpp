@@ -1,6 +1,7 @@
 #include "ui/theme.h"
 
 #include <QApplication>
+#include <QWidget>
 #include <QFont>
 #include <QFontDatabase>
 #include <QStringList>
@@ -11,6 +12,7 @@
 
 #include "core/text_template.h"
 #include "ui/glass.h"
+#include "ui/icons.h"
 #include "ui/palette.h"
 #include "ui/typography.h"
 
@@ -73,11 +75,12 @@ QLabel#navText               { color: @text-primary; font-size: @size-nav; font-
 QLabel#navText[active="true"] { color: @text-primary; }
 QLabel#navText:disabled      { color: @text-disabled; }
 QLabel#navPageText           { color: @text-primary; font-size: @size-nav; font-weight: @weight-item; }
+QLabel#navPageText[current="true"] { color: @text-on-accent; }
 /* Badges use @bg-card so they stay visible on a hovered row */
 QLabel#countBadge            { background-color: @bg-card; color: @text-primary; border-radius: 8px;
                                padding: 0 8px; min-width: 12px;
                                font-size: @size-label; font-weight: @weight-label; }
-QLabel#countBadge[active="true"] { background-color: @color-primary; color: @text-primary; }
+QLabel#countBadge[active="true"] { background-color: @color-primary; color: @text-on-accent; }
 QFrame#divider               { background-color: @border-subtle; border: none; }
 
 /* Sidebar status card */
@@ -159,7 +162,7 @@ QPushButton#groupChip          { background-color: @bg-panel; border: 1px solid 
                                  padding: 5px 8px; color: @text-secondary; outline: none;
                                  font-size: @size-caption; font-weight: @weight-caption; }
 QPushButton#groupChip:hover:!checked { background-color: @bg-elevated; color: @text-primary; }
-QPushButton#groupChip:checked  { background-color: @color-primary; border-color: @color-primary; color: @text-primary; }
+QPushButton#groupChip:checked  { background-color: @color-primary; border-color: @color-primary; color: @text-on-accent; }
 QPushButton#groupChip:focus    { border-color: @color-cyan; }
 QPushButton#groupChip:disabled { background-color: transparent; color: @text-disabled; }
 /* The dialog's close button: like the window's, smaller */
@@ -171,8 +174,8 @@ QToolButton#pageButton { background-color: @bg-secondary; border: 1px solid @bor
 QToolButton#pageButton:hover    { background-color: @bg-elevated; }
 QToolButton#pageButton:disabled { background-color: transparent; border-color: transparent; }
 QLabel#pageTitleLabel  { color: @text-secondary; font-size: @size-label; font-weight: @weight-label; }
-QPushButton#dangerButton       { background-color: @danger; border: none; color: @text-primary; }
-QPushButton#dangerButton:hover { background-color: @danger; border: 1px solid @text-primary; }
+QPushButton#dangerButton       { background-color: @danger; border: none; color: @text-on-accent; }
+QPushButton#dangerButton:hover { background-color: @danger; border: 1px solid @text-on-accent; }
 QPushButton#dangerButton:disabled { background-color: @bg-elevated; color: @text-disabled; border: none; }
 
 /* Inputs */
@@ -187,7 +190,7 @@ QPushButton          { background-color: @bg-elevated; border: 1px solid @border
                        padding: 8px 16px; font-size: @size-label; font-weight: @weight-label; }
 QPushButton:hover    { background-color: @bg-card; }
 QPushButton:disabled { color: @text-disabled; }
-QPushButton#primaryButton          { background-color: @color-primary; border: none; color: @text-primary; }
+QPushButton#primaryButton          { background-color: @color-primary; border: none; color: @text-on-accent; }
 QPushButton#primaryButton:hover    { background-color: @color-blue; }
 QPushButton#primaryButton:disabled { background-color: @bg-elevated; color: @text-disabled; }
 QPushButton#smallButton            { padding: 4px 12px; border-radius: 8px; }
@@ -283,7 +286,7 @@ QLabel#healthCheck           { color: @text-secondary; font-size: @size-secondar
 /* "N credentials need a look": no box on hover (the icon stays lined up with the checks above);
    the words turn sky blue instead, so it still reads as something to click. */
 QPushButton#healthIssuesRow  { background: transparent; border: none; padding: 0; text-align: left; outline: none; }
-QPushButton#healthIssuesRow:hover QLabel#healthCheck, QPushButton#healthIssuesRow:focus QLabel#healthCheck { color: @color-sky; }
+QPushButton#healthIssuesRow[link="true"]:hover QLabel#healthCheck, QPushButton#healthIssuesRow[link="true"]:focus QLabel#healthCheck { color: @color-sky; }
 QPushButton#quickAction      { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px;
                                color: @text-primary; font-size: @size-label; font-weight: @weight-label; padding: 8px 6px; }
 QPushButton#quickAction:hover   { background-color: @glass-hover; border-color: @color-sky; }
@@ -316,7 +319,7 @@ QPushButton#securityAction   { background-color: @glass-inner; border: 1px solid
 QPushButton#securityAction:hover    { background-color: @glass-hover; border-color: @color-sky; }
 QPushButton#securityAction:pressed  { background-color: @bg-card; }
 QPushButton#securityAction:focus    { outline: none; border-color: @color-cyan; }
-QPushButton#securityAction[primary="true"]       { background-color: @color-primary; border-color: @color-primary; }
+QPushButton#securityAction[primary="true"]       { background-color: @color-primary; border-color: @color-primary; color: @text-on-accent; }
 QPushButton#securityAction[primary="true"]:hover { background-color: @color-blue; border-color: @color-cyan; }
 QPushButton#securityAction[primary="true"]:disabled { background-color: @color-deep-blue; border-color: @color-deep-blue;
                                                       color: @text-secondary; }
@@ -440,7 +443,8 @@ QPushButton#settingsSection:hover:!checked { background-color: @glass-hover; }
 QPushButton#settingsSection:checked { background-color: @color-primary; }
 QLabel#settingsSectionTitle   { background: transparent; color: @text-primary; font-size: @size-nav; font-weight: @weight-nav; }
 QLabel#settingsSectionHint    { background: transparent; color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
-QLabel#settingsSectionHint[selected="true"] { color: @text-primary; }
+QLabel#settingsSectionHint[selected="true"] { color: @text-on-accent; }
+QLabel#settingsSectionTitle[selected="true"] { color: @text-on-accent; }
 QLabel#settingsSectionIcon    { background: transparent; }
 QLabel#settingsGroupTitle     { color: @text-primary; font-size: @size-subsection; font-weight: @weight-subsection; background: transparent; }
 QFrame#settingsGroup          { background-color: @glass-inner; border: 1px solid @border-subtle; border-radius: 12px; }
@@ -615,10 +619,13 @@ void applyTheme(QApplication& app) {
     // grid, which makes Inter look thinner and tighter on Windows.
     font.setHintingPreference(QFont::PreferNoHinting);
     app.setFont(font);
+    applyStyleSheet(app);
+}
 
+void applyStyleSheet(QApplication& app) {
     std::vector<std::pair<std::string, std::string>> values;
     for (const auto& swatch : palette::kAll) {
-        values.emplace_back(swatch.name, swatch.hex);
+        values.emplace_back(swatch.name, *swatch.hex);
     }
     for (const type::Level& level : type::kAll) {
         values.emplace_back(std::string("size-") + level.name, std::to_string(level.px) + "px");
@@ -626,7 +633,7 @@ void applyTheme(QApplication& app) {
     }
     values.emplace_back("font-mono", std::string("\"") + type::kFamilyMono + "\"");
     for (const glass::Swatch& swatch : glass::kAll) {  // palette colours with transparency
-        const QColor colour = glass::tint(swatch.colour, swatch.opacity);
+        const QColor colour = glass::tint(*swatch.colour, swatch.opacity);
         values.emplace_back(swatch.name, QString("rgba(%1, %2, %3, %4)").arg(colour.red()).arg(colour.green())
                                              .arg(colour.blue()).arg(swatch.opacity, 0, 'f', 3).toStdString());
     }
@@ -635,6 +642,18 @@ void applyTheme(QApplication& app) {
         std::cerr << "VAULT: stylesheet uses unknown name @" << name << '\n';
     }
     app.setStyleSheet(QString::fromStdString(result.text));
+}
+
+void setColourTheme(QApplication& app, palette::Theme theme) {
+    if (palette::theme() == theme) {
+        return;
+    }
+    palette::setTheme(theme);
+    applyStyleSheet(app);  // every @colour in the stylesheet
+    recolourIcons();       // icons drawn once, when their screen was made
+    for (QWidget* widget : QApplication::allWidgets()) {
+        widget->update();  // painted parts read the palette as they paint
+    }
 }
 
 QFont wordmarkFont(int pixelSize) {

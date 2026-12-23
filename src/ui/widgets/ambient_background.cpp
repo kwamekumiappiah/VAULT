@@ -140,6 +140,13 @@ bool AmbientBackground::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void AmbientBackground::paintEvent(QPaintEvent* event) {
+    if (drawnAt_ != palette::generation()) {  // the theme changed: everything is drawn again
+        drawnAt_ = palette::generation();
+        cache_ = QPixmap();
+        base_ = QPixmap();
+        frosted_ = QPixmap();
+        bannerCache_ = QPixmap();
+    }
     if (cache_.size() != size() * devicePixelRatioF()) {
         cache_ = render();  // also makes frosted_
     }
@@ -253,6 +260,11 @@ QPixmap AmbientBackground::bannerPicture(const QSize& size) const {
     shade.setColorAt(0.55, glass::tint(palette::kBgMain, 0.45));
     shade.setColorAt(1.0, Qt::transparent);
     painter.fillRect(QRectF(QPointF(0, 0), area), shade);
+    if (palette::theme() == palette::Theme::Light) {
+        // The picture is a night sky: in the light theme a pale veil over it keeps it a soft,
+        // light picture, so no dark patch shows through the top of the panels (M17).
+        painter.fillRect(QRectF(QPointF(0, 0), area), glass::tint(palette::kBgMain, 0.78));
+    }
     painter.end();
     return QPixmap::fromImage(picture);
 }

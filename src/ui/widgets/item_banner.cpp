@@ -155,7 +155,7 @@ QPixmap ItemBanner::banner(const QPixmap& icon, const QPixmap& picture, Cached& 
                             .arg(height())
                             .arg(icon.isNull() ? qint64(0) : icon.cacheKey())
                             .arg(picture.isNull() ? qint64(0) : picture.cacheKey()) +
-                        QString::number(ratio);
+                        QString::number(ratio) + '|' + QString::number(palette::generation());  // a theme switch: drawn again
     if (cache.key == key) {
         return cache.pixmap;
     }
@@ -237,7 +237,7 @@ QPixmap ItemBanner::banner(const QPixmap& icon, const QPixmap& picture, Cached& 
     }
 
     // Diagonal glass light from the top right, like the streaks in the design.
-    const QColor light(palette::kTextPrimary);
+    const QColor light(palette::kTextOnAccent);  // white light, in both themes
     for (int i = 0; i < 4; ++i) {
         const qreal x = area.width() * (0.42 + 0.16 * i);
         const qreal thick = area.width() * (0.035 + 0.012 * (i % 2));

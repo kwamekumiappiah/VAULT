@@ -66,7 +66,7 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     const qreal right = track.right() - 3 - knob;
     const QRectF knobRect(left + (right - left) * position_, track.top() + 3, knob, knob);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(isEnabled() ? palette::kTextPrimary : palette::kTextDisabled));
+    p.setBrush(QColor(isEnabled() ? palette::kTextOnAccent : palette::kTextDisabled));
     p.drawEllipse(knobRect);
 }
 

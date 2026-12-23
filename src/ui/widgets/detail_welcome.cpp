@@ -157,7 +157,7 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
 
     auto* newItem = new QPushButton("New credential", content_);
     newItem->setObjectName("primaryButton");
-    newItem->setIcon(icon("plus", QColor(palette::kTextPrimary), 16));
+    newItem->setIcon(icon("plus", QColor(palette::kTextOnAccent), 16));
     newItem->setCursor(Qt::PointingHandCursor);
     search_ = new QPushButton("Search", content_);
     search_->setIcon(icon("search", QColor(palette::kTextSecondary), 16));

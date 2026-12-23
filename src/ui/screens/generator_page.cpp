@@ -262,7 +262,7 @@ protected:
             tick.moveTo(box.left() + box.width() * 0.26, box.top() + box.height() * 0.52);
             tick.lineTo(box.left() + box.width() * 0.43, box.top() + box.height() * 0.69);
             tick.lineTo(box.left() + box.width() * 0.75, box.top() + box.height() * 0.33);
-            p.setPen(QPen(QColor(palette::kTextPrimary), 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setPen(QPen(QColor(palette::kTextOnAccent), 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.setBrush(Qt::NoBrush);
             p.drawPath(tick);
         }
@@ -915,7 +915,7 @@ QFrame* GeneratorPage::buildPasswordCard() {
     auto* generateButton = new QPushButton("Generate Password", card);
     generateButton_ = generateButton;
     generateButton->setObjectName("primaryButton");
-    generateButton->setIcon(icon("zap", QColor(palette::kTextPrimary), 20));
+    generateButton->setIcon(icon("zap", QColor(palette::kTextOnAccent), 20));
     auto* copyButton = new QPushButton("Copy", card);
     copyButton_ = copyButton;
     copyButton->setIcon(icon("copy", QColor(palette::kTextPrimary), 20));
@@ -990,7 +990,7 @@ QWidget* GeneratorPage::buildPickStrip() {
     connect(back, &QPushButton::clicked, this, [this] { emit pickCancelled(); });
     auto* use = new QPushButton("Use Password", strip);
     use->setObjectName("primaryButton");
-    use->setIcon(icon("check", QColor(palette::kTextPrimary), 16));
+    use->setIcon(icon("check", QColor(palette::kTextOnAccent), 16));
     use->setCursor(Qt::PointingHandCursor);
     use->setAutoDefault(false);
     use->setToolTip("Put the generated password into the credential (Ctrl+S)");

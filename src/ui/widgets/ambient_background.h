@@ -49,6 +49,7 @@ private:
     QRect bannerRect_;
     QList<QPointer<QWidget>> glowPanels_;
     QPixmap cache_;
+    int drawnAt_ = 0;  // palette::generation() the pictures were drawn at (M17)
     QPixmap base_;               // light and banner, without the glows
     QPixmap frosted_;            // the background blurred, for the glass to show
     mutable QPixmap bannerCache_;

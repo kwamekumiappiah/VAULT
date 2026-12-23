@@ -28,7 +28,8 @@
 #include "ui/glass.h"
 #include "ui/icons.h"
 #include "ui/painting.h"
-#include "ui/palette.h"
+#include "ui/palette.h"
+#include "ui/tray.h"
 #include "ui/widgets/overlay_scroll_bar.h"
 #include "ui/widgets/toggle_switch.h"
 
@@ -394,9 +395,10 @@ QFrame* SettingsPage::buildSectionsCard() {
         row->addWidget(icon);
         row->addLayout(words, 1);
         sections_->addButton(button, index);
-        connect(button, &QPushButton::toggled, this, [title, sub](bool on) {
+        connect(button, &QPushButton::toggled, this, [title, sub, icon, name = QString(info.icon)](bool on) {
             setSelectedLook(title, on);
             setSelectedLook(sub, on);
+            icon->setPixmap(iconPixmap(name, QColor(on ? palette::kTextOnAccent : palette::kTextPrimary), 22));
         });
         layout->addWidget(button);
         ++index;
@@ -457,25 +459,51 @@ QWidget* SettingsPage::buildGeneral() {
 
     layout->addSpacing(8);
     layout->addWidget(groupTitle("Application", body));
+    // M17: Windows start-up and the tray (the choices live in preferences.txt, outside the vault,
+    // because they count before unlocking; the start-up entry is read from Windows itself).
     auto* application = new Group(body);
-    struct Later {
-        const char* icon;
-        const char* title;
-        const char* hint;
-    };
-    for (const Later& item : {Later{"app-window", "Start VAULT with Windows", "Launch automatically when you sign in"},
-                              Later{"laptop", "Start minimized to system tray", "Keep VAULT in the background"},
-                              Later{"bell", "Show notifications", "Get alerts for important events"},
-                              Later{"power", "Minimize to tray on close", "Keep VAULT running in the background"}}) {
-        auto* toggle = new ToggleSwitch;
-        toggle->setEnabled(false);
-        QWidget* row = settingRow(item.icon, item.title, item.hint, toggle, application);
-        row->setEnabled(false);
-        row->setToolTip("Coming in a later milestone");
-        application->add(row);
-    }
+    startWithWindows_ = new ToggleSwitch;
+    startMinimized_ = new ToggleSwitch;
+    notifications_ = new ToggleSwitch;
+    closeToTray_ = new ToggleSwitch;
+    application->add(settingRow("app-window", "Start VAULT with Windows",
+                                "Opens when you sign in to Windows, always locked.", startWithWindows_, application));
+    QWidget* minimizedRow = settingRow("laptop", "Start minimized to system tray",
+                                       "When Windows starts VAULT, it waits as an icon by the clock instead of a window.",
+                                       startMinimized_, application);
+    application->add(minimizedRow);
+    application->add(settingRow("bell", "Show notifications",
+                                "Small pop-ups: VAULT locked while hidden, still running in the tray, or a backup is "
+                                "due. Never a password, name or website.",
+                                notifications_, application));
+    QWidget* closeRow = settingRow("power", "Minimize to tray on close",
+                                   "The close button hides VAULT by the clock instead of quitting. Quit from the "
+                                   "tray icon's menu.",
+                                   closeToTray_, application);
+    application->add(closeRow);
     layout->addWidget(application);
-    layout->addWidget(note("Windows start-up and the system tray arrive in a later milestone.", body));
+    if (!Tray::available()) {  // Windows offers no notification area: nothing to hide in
+        for (QWidget* row : {minimizedRow, closeRow}) {
+            row->setEnabled(false);
+            row->setToolTip("Windows shows no notification area here");
+        }
+    }
+    connect(startWithWindows_, &ToggleSwitch::toggled, this, [this](bool on) {
+        if (!fillingAppearance_) {
+            emit startWithWindowsChanged(on);
+        }
+    });
+    for (ToggleSwitch* toggle : {startMinimized_, notifications_, closeToTray_}) {
+        connect(toggle, &ToggleSwitch::toggled, this, [this] {
+            if (!fillingAppearance_) {
+                core::Preferences next = appearance_;
+                next.start_minimized = startMinimized_->isChecked();
+                next.notifications = notifications_->isChecked();
+                next.close_to_tray = closeToTray_->isChecked();
+                chooseAppearance(next);
+            }
+        });
+    }
 
     layout->addSpacing(8);
     layout->addWidget(groupTitle("Language", body));
@@ -768,10 +796,42 @@ QWidget* SettingsPage::buildAppearance() {
     layout->setSpacing(10);
     layout->addWidget(groupTitle("Theme", body));
     auto* group = new Group(body);
-    auto* dark = label("Dark", "settingsValue", body);
-    group->add(settingRow("moon", "Theme mode", "VAULT's dark theme, using the Midnight Azure palette.", dark, group));
+    themeMode_ = combo(body);
+    themeMode_->addItem("Dark", static_cast<int>(core::ThemeChoice::Dark));
+    themeMode_->addItem("Light", static_cast<int>(core::ThemeChoice::Light));
+    themeMode_->addItem("Follow Windows", static_cast<int>(core::ThemeChoice::System));
+    group->add(settingRow("palette", "Theme mode",
+                          "Dark is VAULT's own look. Follow Windows switches when Windows does (Settings > "
+                          "Personalization > Colors).",
+                          themeMode_, group));
     layout->addWidget(group);
-    layout->addWidget(note("Light mode, following Windows, accent colours and Reduce motion arrive in M17 (Polish).", body));
+
+    layout->addSpacing(8);
+    layout->addWidget(groupTitle("Motion", body));
+    auto* motionGroup = new Group(body);
+    animations_ = combo(body);
+    animations_->addItem("Follow Windows", static_cast<int>(core::MotionChoice::System));
+    animations_->addItem("On", static_cast<int>(core::MotionChoice::On));
+    animations_->addItem("Off", static_cast<int>(core::MotionChoice::Off));
+    motionGroup->add(settingRow("zap", "Animations",
+                                "Off: nothing slides or fades; everything appears at once. Follow Windows uses its "
+                                "\"Animation effects\" switch.",
+                                animations_, motionGroup));
+    layout->addWidget(motionGroup);
+    connect(themeMode_, &QComboBox::currentIndexChanged, this, [this] {
+        if (!fillingAppearance_) {
+            core::Preferences next = appearance_;
+            next.theme = static_cast<core::ThemeChoice>(themeMode_->currentData().toInt());
+            chooseAppearance(next);
+        }
+    });
+    connect(animations_, &QComboBox::currentIndexChanged, this, [this] {
+        if (!fillingAppearance_) {
+            core::Preferences next = appearance_;
+            next.motion = static_cast<core::MotionChoice>(animations_->currentData().toInt());
+            chooseAppearance(next);
+        }
+    });
     layout->addStretch(1);
     return body;
 }
@@ -821,7 +881,7 @@ QWidget* SettingsPage::buildRightColumn() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(16);
 
-    // Theme & Appearance: Dark is VAULT's only theme for now.
+    // Theme & Appearance: Light, Follow Windows (System) or Dark (M17).
     auto* theme = new QFrame(column);
     theme->setObjectName("generatorCard");
     makeGlass(theme);
@@ -838,26 +898,37 @@ QWidget* SettingsPage::buildRightColumn() {
     tiles->setSpacing(8);
     auto* themeChoice = new QButtonGroup(tilesRow);
     themeChoice->setExclusive(true);
-    for (const auto& [iconName, name, current] :
-         {std::tuple{"sun", "Light", false}, std::tuple{"monitor", "System", false}, std::tuple{"moon", "Dark", true}}) {
+    for (const auto& [iconName, name, choice] :
+         {std::tuple{"sun", "Light", core::ThemeChoice::Light}, std::tuple{"monitor", "System", core::ThemeChoice::System},
+          std::tuple{"moon", "Dark", core::ThemeChoice::Dark}}) {
         auto* tile = new QPushButton(tilesRow);
         tile->setObjectName("themeTile");
         tile->setCheckable(true);
-        tile->setChecked(current);
+        tile->setChecked(choice == appearance_.theme);
         themeChoice->addButton(tile);
+        themeTiles_.push_back(tile);
+        connect(tile, &QPushButton::clicked, this, [this, theme = choice] {
+            if (!fillingAppearance_ && appearance_.theme != theme) {
+                core::Preferences next = appearance_;
+                next.theme = theme;
+                chooseAppearance(next);
+            }
+        });
         // Choosing another tile: the highlight fades over to it (the picture is taken before it moves).
         connect(tile, &QPushButton::pressed, tilesRow, [tile, tilesRow] {
             if (!tile->isChecked()) {
                 crossFade(tilesRow);
             }
         });
-        tile->setEnabled(current);
+        tile->setCursor(Qt::PointingHandCursor);
         tile->setFixedHeight(66);
-        tile->setToolTip(current ? QString("VAULT's theme") : QString("Coming in M17 (Polish)"));
+        tile->setToolTip(choice == core::ThemeChoice::System ? QString("Light or dark, as Windows is set")
+                         : choice == core::ThemeChoice::Light ? QString("Light colours")
+                                                              : QString("VAULT's own dark look"));
         auto* tileIcon = new QLabel(tile);
-        tileIcon->setPixmap(iconPixmap(iconName, QColor(current ? palette::kTextPrimary : palette::kTextDisabled), 20));
+        tileIcon->setPixmap(iconPixmap(iconName, QColor(palette::kTextPrimary), 20));
         tileIcon->setAlignment(Qt::AlignCenter);
-        auto* tileText = label(name, current ? "themeTileText" : "themeTileTextOff", tile);
+        auto* tileText = label(name, "themeTileText", tile);
         tileText->setAlignment(Qt::AlignCenter);
         auto* tileLayout = new QVBoxLayout(tile);
         tileLayout->setContentsMargins(4, 8, 4, 8);
@@ -867,7 +938,7 @@ QWidget* SettingsPage::buildRightColumn() {
         tiles->addWidget(tile);
     }
     themeLayout->addWidget(tilesRow);
-    themeLayout->addWidget(note("Light, System and accent colours arrive in M17.", theme));
+
 
     // Data & Maintenance: everything here needs the vault on disk first.
     auto* data = new QFrame(column);
@@ -1125,6 +1196,41 @@ QList<QWidget*> SettingsPage::glassPanels() const {
 
 void SettingsPage::setRightColumnVisible(bool visible) {
     rightColumn_->setVisible(visible);
+}
+
+void SettingsPage::setAppearance(const core::Preferences& appearance) {
+    appearance_ = appearance;
+    fillingAppearance_ = true;
+    const int theme = static_cast<int>(appearance.theme);
+    const core::ThemeChoice tileOrder[] = {core::ThemeChoice::Light, core::ThemeChoice::System, core::ThemeChoice::Dark};
+    for (std::size_t i = 0; i < themeTiles_.size() && i < 3; ++i) {
+        themeTiles_[i]->setChecked(tileOrder[i] == appearance.theme);
+    }
+    if (themeMode_ != nullptr) {
+        themeMode_->setCurrentIndex(std::max(0, themeMode_->findData(theme)));
+    }
+    if (animations_ != nullptr) {
+        animations_->setCurrentIndex(std::max(0, animations_->findData(static_cast<int>(appearance.motion))));
+    }
+    if (startMinimized_ != nullptr) {
+        startMinimized_->setChecked(appearance.start_minimized);
+        notifications_->setChecked(appearance.notifications);
+        closeToTray_->setChecked(appearance.close_to_tray);
+    }
+    fillingAppearance_ = false;
+}
+
+void SettingsPage::setStartWithWindows(bool on) {
+    fillingAppearance_ = true;
+    if (startWithWindows_ != nullptr) {
+        startWithWindows_->setChecked(on);
+    }
+    fillingAppearance_ = false;
+}
+
+void SettingsPage::chooseAppearance(const core::Preferences& appearance) {
+    setAppearance(appearance);  // the tiles and the list show the same choice
+    emit appearanceChanged(appearance);
 }
 
 void SettingsPage::showLastBackup(bool animate) {

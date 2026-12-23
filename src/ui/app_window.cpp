@@ -16,7 +16,12 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QCloseEvent>
+#include <QDateTime>
 #include <QFileDialog>
+#include <QGuiApplication>
+#include <QSaveFile>
+#include <QStyleHints>
 #include <QFileInfo>
 #include <QLocale>
 #include <QTimer>
@@ -49,6 +54,10 @@
 #include "ui/screens/unlock_screen.h"
 #include "ui/generator_support.h"
 #include "ui/glass.h"
+#include "ui/motion.h"
+#include "ui/palette.h"
+#include "ui/theme.h"
+#include "ui/tray.h"
 #include "ui/layout_metrics.h"
 #include "ui/screens/settings_page.h"
 #include "ui/screens/vault_screen.h"
@@ -172,7 +181,7 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_, &VaultScreen::lockRequested, this, &AppWindow::lock);
     connect(vaultScreen_, &VaultScreen::quitRequested, this, [this] {
         lock();   // wipe the clipboard and clear the screens first
-        close();
+        quitApp();
     });
     connect(vaultScreen_, &VaultScreen::copyRequested, this, &AppWindow::onCopyRequested);
     connect(vaultScreen_, &VaultScreen::notify, this, [this](const QString& message) { toast_->showMessage(message); });
@@ -260,6 +269,36 @@ AppWindow::AppWindow(QWidget* parent)
     connect(&autoLockTick_, &QTimer::timeout, this, &AppWindow::updateAutoLock);
     qApp->installEventFilter(this);  // mouse and keyboard use anywhere in VAULT counts as activity
     applySettings(settings_);
+
+    // M17: the theme and animations, from the small file next to the vault (they apply on the
+    // Unlock screen too). Follow Windows switches the moment Windows does.
+    connect(vaultScreen_->settingsPage(), &SettingsPage::appearanceChanged, this, &AppWindow::changeAppearance);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { applyAppearance(); });
+
+    // M17: the tray icon, and Windows start-up. VAULT quits when it's closed (closeEvent), not
+    // when its last window goes: hidden in the tray, it keeps running.
+    qApp->setQuitOnLastWindowClosed(false);
+    tray_ = new Tray(this);
+    connect(tray_, &Tray::openRequested, this, &AppWindow::showFromTray);
+    connect(tray_, &Tray::lockRequested, this, [this] {
+        if (unlocked()) {
+            lockBecause("VAULT locked from the tray.");
+        }
+    });
+    connect(tray_, &Tray::quitRequested, this, [this] {
+        if (unlocked()) {
+            lock();  // wipe the clipboard and clear the screens first
+        }
+        quitApp();
+    });
+    vaultScreen_->settingsPage()->setStartWithWindows(startsWithWindows());
+    connect(vaultScreen_->settingsPage(), &SettingsPage::startWithWindowsChanged, this, [this](bool on) {
+        if (!setStartWithWindows(on)) {
+            toast_->showMessage("Windows didn't accept the change to its start-up list.", 5000);
+        }
+        vaultScreen_->settingsPage()->setStartWithWindows(startsWithWindows());  // what Windows really has
+    });
+    loadAppearance();
 
     lock();  // the app always starts locked
 }
@@ -362,6 +401,9 @@ void AppWindow::updateAutoLock() {
 void AppWindow::lockBecause(const QString& reason) {
     lock();
     toast_->showMessage(reason, 6000);
+    if (!isVisible() && appearance_.notifications) {
+        tray_->notify("VAULT locked", reason);  // hidden in the tray: the toast can't be seen
+    }
 }
 
 // --- Opening the vault file (M16) ---
@@ -701,6 +743,107 @@ void AppWindow::manageBackups() {
 // Export and Import (B2)
 // ---------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------
+// Appearance (M17)
+// ---------------------------------------------------------------------------------------------
+
+std::filesystem::path AppWindow::preferencesPath() const { return vaultPath_.parent_path() / "preferences.txt"; }
+
+void AppWindow::loadAppearance() {
+    QFile in(QString::fromStdWString(preferencesPath().wstring()));
+    if (in.open(QIODevice::ReadOnly)) {
+        const QByteArray text = in.read(4096);  // a few short lines; anything longer isn't ours
+        appearance_ = core::parse_preferences(std::string_view(text.constData(), static_cast<std::size_t>(text.size())));
+    }
+    vaultScreen_->settingsPage()->setAppearance(appearance_);
+    applyAppearance();
+}
+
+void AppWindow::applyAppearance() {
+    motion::setChoice(appearance_.motion);
+    const bool windowsLight = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+    setColourTheme(*qApp, core::use_light_theme(appearance_.theme, windowsLight) ? palette::Theme::Light
+                                                                                   : palette::Theme::Dark);
+}
+
+void AppWindow::changeAppearance(const core::Preferences& appearance) {
+    appearance_ = appearance;
+    applyAppearance();  // at once
+    const QString path = QString::fromStdWString(preferencesPath().wstring());
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile out(path);  // written whole, then put in place: never half a file
+    const std::string text = core::format_preferences(appearance_);
+    if (!out.open(QIODevice::WriteOnly) || out.write(text.data(), static_cast<qint64>(text.size())) < 0 || !out.commit()) {
+        toast_->showMessage("Couldn't save the theme choice: it applies until VAULT closes.", 5000);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tray and Windows start-up (M17)
+// ---------------------------------------------------------------------------------------------
+
+void AppWindow::startUp(bool startedByWindows) {
+    if (startedByWindows && appearance_.start_minimized && Tray::available()) {
+        updateTray();  // only the icon by the clock; clicking it opens the Unlock screen
+        return;
+    }
+    shownOnce_ = true;
+    showMaximized();  // opens filling the screen; Restore gives the normal size
+}
+
+void AppWindow::updateTray() {
+    if (tray_ == nullptr) {
+        return;
+    }
+    tray_->setShown(Tray::available() && (appearance_.close_to_tray || !isVisible()));
+    tray_->setLockEnabled(unlocked());
+}
+
+void AppWindow::showFromTray() {
+    if (!shownOnce_) {
+        shownOnce_ = true;
+        showMaximized();
+    } else {
+        show();
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+    }
+    raise();
+    activateWindow();
+    updateTray();
+}
+
+void AppWindow::hideToTray() {
+    hide();
+    if (settings_.lock_on_minimize && unlocked()) {
+        lock();  // like minimizing; a pop-up says so below instead of a toast nobody sees
+    }
+    updateTray();
+    if (appearance_.notifications && !toldAboutTray_) {
+        toldAboutTray_ = true;
+        tray_->notify("VAULT is still running",
+                      "It's in the notification area by the clock. Quit it from the icon's menu.");
+    }
+}
+
+void AppWindow::quitApp() {
+    quitting_ = true;
+    close();
+}
+
+void AppWindow::closeEvent(QCloseEvent* event) {
+    if (!quitting_ && appearance_.close_to_tray && Tray::available()) {
+        event->ignore();  // Minimize to tray on close: hidden, still running
+        hideToTray();
+        return;
+    }
+    if (unlocked()) {
+        lock();  // wipe the clipboard and everything decrypted before going
+    }
+    QMainWindow::closeEvent(event);
+    tray_->setShown(false);
+    QCoreApplication::quit();
+}
+
 void AppWindow::exportVault() {
     if (!session_.is_unlocked() || working_) {
         return;
@@ -970,6 +1113,17 @@ void AppWindow::showVault() {
     sidebarHost_->show();
     placeBanner();
     vaultScreen_->focusList();
+    updateTray();
+    // M17: once per run, a reminder when a backup is due (nothing about the items, only that).
+    if (appearance_.notifications && !backupReminded_ &&
+        core::backup_reminder_due(settings_.last_backup_at, QDateTime::currentSecsSinceEpoch(), !vault_.entries.empty())) {
+        backupReminded_ = true;
+        tray_->notify("Time for a backup",
+                      settings_.last_backup_at == 0
+                          ? QString("You haven't backed up your vault yet. Settings > Data & Maintenance > Backup Vault.")
+                          : QString("Your last backup is over %1 days old. Settings > Data & Maintenance > Backup Vault.")
+                                .arg(core::kBackupReminderDays));
+    }
 }
 
 void AppWindow::placeBanner() {
@@ -1006,6 +1160,7 @@ void AppWindow::lock() {
     sidebarHost_->hide();
     showStartScreen();
     placeBanner();  // no banner while locked
+    updateTray();
 }
 
 void AppWindow::updatePalette() {

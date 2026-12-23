@@ -24,7 +24,7 @@ QColor tint(const char* paletteColour, double opacity) {
 QColor swatch(const char* name) {
     for (const Swatch& entry : kAll) {
         if (std::strcmp(entry.name, name) == 0) {
-            return tint(entry.colour, entry.opacity);
+            return tint(*entry.colour, entry.opacity);
         }
     }
     return Qt::transparent;
@@ -47,7 +47,7 @@ void paintGlassPanel(QPainter& painter, const QRectF& rect, qreal radius, const 
     // A sheen inside the top, and a slight shade inside the bottom: the glass is curved.
     const qreal sheenDepth = std::min<qreal>(box.height() / 3, 160);
     QLinearGradient sheen(box.topLeft(), QPointF(box.left(), box.top() + sheenDepth));
-    sheen.setColorAt(0.0, glass::tint(palette::kTextPrimary, 0.11));
+    sheen.setColorAt(0.0, glass::tint(palette::kTextOnAccent, 0.11));  // white light, in both themes
     sheen.setColorAt(1.0, Qt::transparent);
     painter.fillPath(shape, sheen);
     QLinearGradient shade(QPointF(box.left(), box.bottom() - std::min<qreal>(box.height() / 4, 120)), box.bottomLeft());

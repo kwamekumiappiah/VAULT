@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QStyle>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 #include <QtMath>
@@ -246,19 +247,25 @@ VaultHealthCard::VaultHealthCard(QWidget* parent) : QWidget(parent) {
     issuesRow_ = new QPushButton(this);
     issuesRow_->setObjectName("healthIssuesRow");  // no hover box: its text lights up instead
     issuesRow_->setCursor(Qt::PointingHandCursor);
-    // A button sizes itself by its own (empty) text, not by the labels inside it: give it room
-    // for the line, or the words are cut at the top and bottom.
-    issuesRow_->setMinimumHeight(32);
     issuesIcon_ = new QLabel(issuesRow_);
     issuesText_ = new ElidedLabel(QString(), issuesRow_);
     issuesText_->setObjectName("healthCheck");
+    // A button sizes itself by its own (empty) text, not by the labels inside it: give it exactly
+    // the room of one checklist line (its styled text, or the icon if taller), so the words aren't
+    // cut and it sits as close to the line above as the other lines do.
+    issuesText_->ensurePolished();
+    issuesRow_->setFixedHeight(std::max(18, issuesText_->sizeHint().height()));
     auto* issuesLine = new QHBoxLayout(issuesRow_);
-    issuesLine->setContentsMargins(0, 2, 0, 2);
+    issuesLine->setContentsMargins(0, 0, 0, 0);
     issuesLine->setSpacing(10);
     issuesLine->addWidget(issuesIcon_);
     issuesLine->addWidget(issuesText_, 1);
     checks->addWidget(issuesRow_);
-    connect(issuesRow_, &QPushButton::clicked, this, &VaultHealthCard::issuesRequested);
+    connect(issuesRow_, &QPushButton::clicked, this, [this] {
+        if (issuesRow_->property("link").toBool()) {
+            emit issuesRequested();
+        }
+    });
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(18, 16, 18, 16);
@@ -291,7 +298,13 @@ void VaultHealthCard::setState(const HealthState& state) {
                  fine ? QString("No security issues")
                       : QString::fromUtf8("%1 %2 need a look  ›").arg(state.issues).arg(state.issues == 1 ? "credential" : "credentials"));
     }
-    issuesRow_->setEnabled(!fine);
+    // Nothing to fix: still enabled, so its tick keeps its colour like the lines above (a disabled
+    // button would grey it); it just isn't a link then.
+    issuesRow_->setProperty("link", !fine);
+    issuesRow_->setCursor(fine ? Qt::ArrowCursor : Qt::PointingHandCursor);
+    issuesRow_->setFocusPolicy(fine ? Qt::NoFocus : Qt::TabFocus);
+    issuesRow_->style()->unpolish(issuesRow_);
+    issuesRow_->style()->polish(issuesRow_);
     issuesRow_->setToolTip(fine ? QString() : QString("Open the Security page"));
 }
 

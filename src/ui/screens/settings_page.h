@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/entry.h"
+#include "core/preferences.h"
 #include "core/settings.h"
 
 class QButtonGroup;
@@ -36,6 +37,9 @@ public:
     explicit SettingsPage(QWidget* parent = nullptr);
 
     void setSettings(const core::Settings& settings);  // fills the controls (no signal)
+    // M17: the theme and animations (kept outside the vault: see core/preferences.h). No signal.
+    void setAppearance(const core::Preferences& appearance);
+    void setStartWithWindows(bool on);  // what Windows' start-up list says (no signal)
     void setCategories(const std::vector<core::Category>& categories);  // for "Default category"
     void setPresetNames(const QStringList& names);  // your saved generator presets, for "Start with"
     QList<QWidget*> glassPanels() const;
@@ -54,6 +58,8 @@ signals:
     void restoreRequested();               // Data & Maintenance → Restore Backup (B1)
     void manageBackupsRequested();         // Data & Maintenance → Manage Backups (B1)
     void exportRequested();                // Data & Maintenance → Export Vault (B2)
+    void appearanceChanged(const vault::core::Preferences& appearance);  // theme, animations, tray (M17)
+    void startWithWindowsChanged(bool on);                               // Application → Start with Windows
     void importRequested();                // Data & Maintenance → Import Data (B2)
 
 private:
@@ -99,6 +105,17 @@ private:
     ToggleSwitch* lockOnMinimize_ = nullptr;
     ToggleSwitch* rememberSearches_ = nullptr;
     ToggleSwitch* showTooltips_ = nullptr;
+    // M17: Appearance
+    core::Preferences appearance_;
+    std::vector<QPushButton*> themeTiles_;  // Light, System, Dark (the right column)
+    QComboBox* themeMode_ = nullptr;        // the same choice, in the Appearance section
+    QComboBox* animations_ = nullptr;
+    ToggleSwitch* startWithWindows_ = nullptr;  // Application (M17)
+    ToggleSwitch* startMinimized_ = nullptr;
+    ToggleSwitch* notifications_ = nullptr;
+    ToggleSwitch* closeToTray_ = nullptr;
+    bool fillingAppearance_ = false;
+    void chooseAppearance(const core::Preferences& appearance);  // shows it and says so (the signal)
     ToggleSwitch* websiteIcons_ = nullptr;  // W2
     ToggleSwitch* recentGenerations_ = nullptr;
     QComboBox* recentMinutes_ = nullptr;

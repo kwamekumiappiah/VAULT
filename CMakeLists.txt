@@ -77,6 +77,8 @@ add_library(vault_core STATIC
   src/core/crypto.cpp
   src/core/vault_file.h
   src/core/vault_file.cpp
+  src/core/preferences.h
+  src/core/preferences.cpp
   src/core/csv.h
   src/core/csv.cpp
   src/core/transfer.h
@@ -106,17 +108,21 @@ add_executable(vault
   src/ui/app_window.h
   src/ui/app_window.cpp
   src/ui/palette.h
+  src/ui/palette.cpp
   src/ui/typography.h
   src/ui/layout_metrics.h
   src/ui/glass.h
   src/ui/glass.cpp
   src/ui/motion.h
+  src/ui/motion.cpp
   src/ui/icons.h
   src/ui/icons.cpp
   src/ui/painting.h
   src/ui/painting.cpp
   src/ui/theme.h
   src/ui/theme.cpp
+  src/ui/tray.h
+  src/ui/tray.cpp
   src/ui/widgets/title_bar.h
   src/ui/widgets/title_bar.cpp
   src/ui/native_window.h

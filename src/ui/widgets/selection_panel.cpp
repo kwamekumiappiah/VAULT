@@ -55,7 +55,7 @@ SelectionPanel::SelectionPanel(QWidget* parent) : QWidget(parent) {
 
     move_ = actionButton("folder", "Move to category", nullptr, body, QColor(palette::kTextSecondary));
     favorite_ = actionButton("star", "Add to Favorites", nullptr, body, QColor(palette::kFavorite));
-    delete_ = actionButton("trash", QString(), "dangerButton", body, QColor(palette::kTextPrimary));
+    delete_ = actionButton("trash", QString(), "dangerButton", body, QColor(palette::kTextOnAccent));
     auto* clearButton = actionButton("x", "Clear selection", nullptr, body, QColor(palette::kTextSecondary));
 
     auto* listTitle = new QLabel("Selected", body);

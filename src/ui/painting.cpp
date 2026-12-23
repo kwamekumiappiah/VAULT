@@ -23,9 +23,10 @@ namespace vault::ui {
 namespace {
 
 // Accent colours monograms are picked from (palette accents that read well on navy).
-constexpr std::array<const char*, 8> kMonogramColours = {
-    palette::kColorPrimary, palette::kColorCyan, palette::kColorSky, palette::kColorBlue,
-    palette::kSuccess,      palette::kWarning,   palette::kDanger,   palette::kFavorite,
+// The names' addresses: each holds the current theme's colour (M17).
+const std::array<const char* const*, 8> kMonogramColours = {
+    &palette::kColorPrimary, &palette::kColorCyan, &palette::kColorSky, &palette::kColorBlue,
+    &palette::kSuccess,      &palette::kWarning,   &palette::kDanger,   &palette::kFavorite,
 };
 
 }  // namespace
@@ -41,7 +42,7 @@ QString monogramLetter(const QString& title) {
 
 QColor monogramColour(const QString& title) {
     const std::size_t index = core::monogram_colour(title.toStdString(), kMonogramColours.size());
-    return QColor(kMonogramColours[index]);
+    return QColor(*kMonogramColours[index]);
 }
 
 void paintMonogram(QPainter& painter, const QRectF& rect, const QString& title) {

@@ -7,6 +7,7 @@
 #include "core/auto_lock.h"
 #include "core/entry.h"
 #include "core/password_generator.h"
+#include "core/preferences.h"
 #include "core/settings.h"
 #include "core/vault_session.h"
 
@@ -23,6 +24,7 @@ class ClipboardGuard;
 class CommandPalette;
 class TitleBar;
 class Toast;
+class Tray;
 class SetupScreen;
 class UnlockScreen;
 class VaultScreen;
@@ -36,10 +38,13 @@ class AppWindow : public QMainWindow {
 public:
     explicit AppWindow(QWidget* parent = nullptr);
     ~AppWindow() override;
+    // M17: shows the window, or (started by Windows with "Start minimized") only the tray icon.
+    void startUp(bool startedByWindows);
 
 protected:
     void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
@@ -94,6 +99,12 @@ private:
     // or an import (B2).
     enum class ToastUndo { Delete, Restore, Import };
     ToastUndo toastUndo_ = ToastUndo::Delete;
+    core::Preferences appearance_;  // M17: theme, animations and the tray
+    Tray* tray_ = nullptr;
+    bool quitting_ = false;        // closing to quit, not to the tray
+    bool shownOnce_ = false;       // the window has been shown (not only the tray icon)
+    bool toldAboutTray_ = false;   // "still running" pop-up: once per run
+    bool backupReminded_ = false;  // backup reminder: once per run
     core::VaultSession::ImportResult lastImport_;  // what Undo after an import takes away
     // The master password's strength level (only the level), scored as it is typed in; handed to
     // the Vault Health card once the vault opens.
@@ -114,6 +125,15 @@ private:
     void restoreBackup();  // B1: Settings → Restore Backup, or from the Unlock / Setup screen
     void manageBackups();  // B1: Settings → Manage Backups
     void exportVault();  // B2: Settings → Export Vault
+    // M17: the theme and animations (core/preferences.h), in preferences.txt next to the vault.
+    [[nodiscard]] std::filesystem::path preferencesPath() const;
+    void loadAppearance();
+    void applyAppearance();  // the colours and motion as chosen (and as Windows is, for Follow Windows)
+    void changeAppearance(const core::Preferences& appearance);  // chosen in Settings: applied and saved
+    void updateTray();    // the icon shows while VAULT can hide there, or is hidden; Lock now if unlocked
+    void showFromTray();  // the tray icon (or its pop-up) was clicked
+    void hideToTray();    // the close button, with "Minimize to tray on close"
+    void quitApp();       // really quits (Quit, Ctrl+Q, the tray menu)
     void importData();   // B2: Settings → Import Data
     void undoImport();   // B2: Undo in the toast after an import
     void switchBack();     // B1: the safety copy back in place (Undo after a restore)
