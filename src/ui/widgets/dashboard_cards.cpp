@@ -244,8 +244,11 @@ VaultHealthCard::VaultHealthCard(QWidget* parent) : QWidget(parent) {
 
     // "No security issues" or "N issues found ›": a button, so it can open the Security page.
     issuesRow_ = new QPushButton(this);
-    issuesRow_->setObjectName("attentionRow");
+    issuesRow_->setObjectName("healthIssuesRow");  // no hover box: its text lights up instead
     issuesRow_->setCursor(Qt::PointingHandCursor);
+    // A button sizes itself by its own (empty) text, not by the labels inside it: give it room
+    // for the line, or the words are cut at the top and bottom.
+    issuesRow_->setMinimumHeight(32);
     issuesIcon_ = new QLabel(issuesRow_);
     issuesText_ = new ElidedLabel(QString(), issuesRow_);
     issuesText_->setObjectName("healthCheck");

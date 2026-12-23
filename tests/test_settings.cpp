@@ -29,6 +29,7 @@ int main() {
         CHECK(defaults.generator_preset == "Strong");
         CHECK(defaults.password_length == 20);
         CHECK(defaults.passphrase_words == 5);
+        CHECK(defaults.show_tooltips);  // explanations on until switched off
 
         Settings privacy;
         privacy.reveal_hide_seconds = 0;  // never stays never

@@ -88,6 +88,7 @@ private:
     QComboBox* revealHide_ = nullptr;
     ToggleSwitch* lockOnMinimize_ = nullptr;
     ToggleSwitch* rememberSearches_ = nullptr;
+    ToggleSwitch* showTooltips_ = nullptr;
     ToggleSwitch* recentGenerations_ = nullptr;
     QComboBox* recentMinutes_ = nullptr;
     QComboBox* generatorPreset_ = nullptr;

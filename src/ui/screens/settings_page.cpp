@@ -420,6 +420,17 @@ QWidget* SettingsPage::buildGeneral() {
     connect(defaultCategory_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
 
     layout->addSpacing(8);
+    layout->addWidget(groupTitle("Help", body));
+    showTooltips_ = new ToggleSwitch;
+    auto* help = new Group(body);
+    help->add(settingRow("info", "Show tooltips",
+                         "Short explanations when you point at buttons, checks and rows. Turn off if they get in "
+                         "the way.",
+                         showTooltips_, help));
+    layout->addWidget(help);
+    connect(showTooltips_, &ToggleSwitch::toggled, this, [this] { changed(); });
+
+    layout->addSpacing(8);
     layout->addWidget(groupTitle("Application", body));
     auto* application = new Group(body);
     struct Later {
@@ -913,6 +924,7 @@ void SettingsPage::setSettings(const core::Settings& settings) {
     revealHide_->setCurrentIndex(std::max(0, revealHide_->findData(settings_.reveal_hide_seconds)));
     lockOnMinimize_->setCheckedNow(settings_.lock_on_minimize);
     rememberSearches_->setCheckedNow(settings_.remember_searches);
+    showTooltips_->setCheckedNow(settings_.show_tooltips);
     recentGenerations_->setCheckedNow(settings_.recent_generations);
     recentMinutes_->setCurrentIndex(std::max(0, recentMinutes_->findData(settings_.recent_minutes)));
     {
@@ -971,6 +983,7 @@ void SettingsPage::changed() {
     next.reveal_hide_seconds = revealHide_->currentData().toInt();
     next.lock_on_minimize = lockOnMinimize_->isChecked();
     next.remember_searches = rememberSearches_->isChecked();
+    next.show_tooltips = showTooltips_->isChecked();
     next.recent_generations = recentGenerations_->isChecked();
     next.recent_minutes = recentMinutes_->currentData().toInt();
     next.generator_preset = generatorPreset_->currentData().toString().toStdString();

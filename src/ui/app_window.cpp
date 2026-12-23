@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QKeyEvent>
 #include <QStackedWidget>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QDir>
 #include <QStandardPaths>
@@ -244,6 +245,20 @@ void AppWindow::saveSettings(const core::Settings& settings) {
 
 void AppWindow::applySettings(const core::Settings& settings) {
     settings_ = core::sanitized(settings);
+    // Show tooltips: with them off, the "point here to read more" cursor goes too (widgets made
+    // later read the application's flag; see setHelpCursor in security_cards.cpp).
+    if (qApp->property("vaultTooltipsOff").toBool() == settings_.show_tooltips) {
+        qApp->setProperty("vaultTooltipsOff", !settings_.show_tooltips);
+        for (QWidget* widget : QApplication::allWidgets()) {
+            if (widget->property("helpCursor").toBool()) {
+                if (settings_.show_tooltips) {
+                    widget->setCursor(Qt::WhatsThisCursor);
+                } else {
+                    widget->unsetCursor();
+                }
+            }
+        }
+    }
     clipboard_->setClearAfter(settings_.clipboard_seconds);
     vaultScreen_->applySettings(settings_);
     // A changed time starts again from the full new time.
@@ -511,6 +526,12 @@ void AppWindow::updatePalette() {
 }
 
 bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
+    // Settings → General → Show tooltips off: no tooltip anywhere in VAULT (the event that asks
+    // for one is dropped here, before any widget sees it).
+    if (event->type() == QEvent::ToolTip && !settings_.show_tooltips) {
+        QToolTip::hideText();
+        return true;
+    }
     // Any use of VAULT (in any of its windows) restarts the auto-lock time. Only the fact that
     // something happened is used, never what was typed.
     switch (event->type()) {

@@ -162,7 +162,8 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.reveal_hide_seconds == b.reveal_hide_seconds && a.lock_on_minimize == b.lock_on_minimize &&
            a.remember_searches == b.remember_searches && a.recent_generations == b.recent_generations &&
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
-           a.password_length == b.password_length && a.passphrase_words == b.passphrase_words;
+           a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
+           a.show_tooltips == b.show_tooltips;
 }
 
 GeneratorPreset preset(const std::string& name, GeneratorPreset::Kind kind, int length) {
@@ -480,6 +481,7 @@ int main() {
         custom.generator_preset = "Memorable";
         custom.password_length = 32;
         custom.passphrase_words = 7;
+        custom.show_tooltips = false;
         CHECK(same_settings(sanitized(custom), custom));  // every value is a real choice
         CHECK(s.save_settings(custom).ok());
         CHECK(same_settings(s.settings(), custom));

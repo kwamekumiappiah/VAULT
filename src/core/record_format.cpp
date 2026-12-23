@@ -46,6 +46,9 @@ constexpr Spec small_int(std::uint8_t tag, std::int64_t max = kMaxSmallNumber) {
 }
 constexpr Spec position_int(std::uint8_t tag) { return {tag, Type::Int, true, 8, 0, kInt64Max}; }
 constexpr Spec boolean(std::uint8_t tag) { return {tag, Type::Bool, true, 1, 0, 1}; }
+// A yes/no added later: records saved before it existed leave it out, and the reader then uses
+// the default.
+constexpr Spec optional_boolean(std::uint8_t tag) { return {tag, Type::Bool, false, 1, 0, 1}; }
 constexpr Spec text(std::uint8_t tag, std::size_t max_bytes) { return {tag, Type::Text, true, max_bytes, 0, 0}; }
 constexpr Spec list(std::uint8_t tag, std::size_t item_bytes, std::size_t max_items) {
     return {tag, Type::List, true, item_bytes, 0, static_cast<std::int64_t>(max_items)};
@@ -145,7 +148,9 @@ constexpr std::uint8_t kRecentMinutes = 11;
 constexpr std::uint8_t kGeneratorPreset = 12;
 constexpr std::uint8_t kPasswordLength = 13;
 constexpr std::uint8_t kPassphraseWords = 14;
-constexpr std::array<Spec, 14> kSpecs = {{
+// R5: show tooltips. Optional: settings saved before R5 don't have it (tooltips stay on).
+constexpr std::uint8_t kShowTooltips = 15;
+constexpr std::array<Spec, 15> kSpecs = {{
     small_int(kAutoLockMinutes),
     small_int(kLockWarningSeconds),
     boolean(kLockFromUnlock),
@@ -160,6 +165,7 @@ constexpr std::array<Spec, 14> kSpecs = {{
     text(kGeneratorPreset, kMaxPresetNameBytes),
     small_int(kPasswordLength),
     small_int(kPassphraseWords),
+    optional_boolean(kShowTooltips),
 }};
 }  // namespace settings
 
@@ -750,6 +756,9 @@ std::optional<Bytes> encode_settings(const Settings& value) {
     w.text(s::kGeneratorPreset, clean.generator_preset);
     w.integer(s::kPasswordLength, clean.password_length);
     w.integer(s::kPassphraseWords, clean.passphrase_words);
+    if (!clean.show_tooltips) {
+        w.flag(s::kShowTooltips, false);  // left out while on (the default), like records saved before R5
+    }
     return finish(std::move(body), w);
 }
 
@@ -910,6 +919,7 @@ std::optional<Settings> decode_settings(const Bytes& body) {
     value.generator_preset = f.text(s::kGeneratorPreset);
     value.password_length = f.small(s::kPasswordLength);
     value.passphrase_words = f.small(s::kPassphraseWords);
+    value.show_tooltips = !f.has(s::kShowTooltips) || f.flag(s::kShowTooltips);  // left out: on
     return sanitized(value);  // values from disk are always brought into range
 }
 

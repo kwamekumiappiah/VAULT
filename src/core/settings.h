@@ -28,6 +28,9 @@ struct Settings {
     std::string generator_preset = "Strong";  // "Strong", "Memorable", "PIN" or a saved rule's name
     int password_length = 20;                 // Strong: characters
     int passphrase_words = 5;                 // Memorable: words
+
+    // Appearance
+    bool show_tooltips = true;  // explanations when pointing at buttons and rows (R5)
 };
 
 // The choices the Settings page offers.

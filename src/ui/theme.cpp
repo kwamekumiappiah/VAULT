@@ -276,6 +276,10 @@ QToolButton#addTag:hover     { border-color: @color-sky; background-color: @glas
 
 /* Dashboard (R4): Vault Health, Quick Actions, Insights; and the Security page */
 QLabel#healthCheck           { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-body; background: transparent; }
+/* "N credentials need a look": no box on hover (the icon stays lined up with the checks above);
+   the words turn sky blue instead, so it still reads as something to click. */
+QPushButton#healthIssuesRow  { background: transparent; border: none; padding: 0; text-align: left; outline: none; }
+QPushButton#healthIssuesRow:hover QLabel#healthCheck, QPushButton#healthIssuesRow:focus QLabel#healthCheck { color: @color-sky; }
 QPushButton#quickAction      { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px;
                                color: @text-primary; font-size: @size-label; font-weight: @weight-label; padding: 8px 6px; }
 QPushButton#quickAction:hover   { background-color: @glass-hover; border-color: @color-sky; }

@@ -1,5 +1,6 @@
 #include "ui/widgets/security_cards.h"
 
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -39,12 +40,24 @@ QHBoxLayout* titleLine(const QString& iconName, const QString& text, QWidget* pa
     return line;
 }
 
+// The arrow with a question mark, saying "point here to read more", but only while tooltips
+// are on (Settings → General → Show tooltips). AppWindow switches every such widget back to the
+// plain arrow when they are turned off, and keeps "vaultTooltipsOff" on the application.
+void setHelpCursor(QWidget* widget) {
+    widget->setProperty("helpCursor", true);
+    if (qApp->property("vaultTooltipsOff").toBool()) {
+        widget->unsetCursor();
+    } else {
+        widget->setCursor(Qt::WhatsThisCursor);
+    }
+}
+
 // An (i) with a tooltip.
 QLabel* infoMark(const QString& tip, QWidget* parent) {
     auto* info = new QLabel(parent);
     info->setPixmap(iconPixmap("info", QColor(palette::kColorSky), 18));
     info->setToolTip(tip);
-    info->setCursor(Qt::WhatsThisCursor);
+    setHelpCursor(info);
     return info;
 }
 
@@ -267,7 +280,7 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
         statusLayout->addWidget(row.statusIcon);
         statusLayout->addWidget(row.statusText);
         host->setToolTip(tips[i]);
-        host->setCursor(Qt::WhatsThisCursor);  // there is something to read here
+        setHelpCursor(host);  // there is something to read here
         auto* rowLayout = new QHBoxLayout(host);
         rowLayout->setContentsMargins(0, 6, 0, 6);
         rowLayout->setSpacing(12);
@@ -594,7 +607,7 @@ void OverviewCard::setState(const SecurityState& state) {
         firstRow = false;
         auto* row = new QWidget(legendHost_);
         row->setToolTip(part.tip);
-        row->setCursor(Qt::WhatsThisCursor);
+        setHelpCursor(row);
         auto* mark = new QLabel(row);
         mark->setPixmap(dot(OverviewRing::partColour(part.index), dpr));
         const QString label = part.index == 6 ? QString::fromUtf8("Checking… (%1)").arg(part.count)
@@ -745,7 +758,7 @@ void RecommendationsCard::setState(const SecurityState& state) {
         auto* row = new QFrame(rows_);
         row->setObjectName("recommendationRow");
         row->setToolTip(why + "\n\nReview shows exactly these credentials in the vault.");
-        row->setCursor(Qt::WhatsThisCursor);
+        setHelpCursor(row);
         auto* titleLabel = new ElidedLabel(title, row);
         titleLabel->setObjectName("recommendationTitle");
         auto* detailLabel = new ElidedLabel(detail, row);

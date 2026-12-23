@@ -116,7 +116,8 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.reveal_hide_seconds == b.reveal_hide_seconds && a.lock_on_minimize == b.lock_on_minimize &&
            a.remember_searches == b.remember_searches && a.recent_generations == b.recent_generations &&
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
-           a.password_length == b.password_length && a.passphrase_words == b.passphrase_words;
+           a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
+           a.show_tooltips == b.show_tooltips;
 }
 
 bool same_preset(const GeneratorPreset& a, const GeneratorPreset& b) {
@@ -438,6 +439,7 @@ int main() {
         custom.generator_preset = "My bank \xE2\x82\xAC";
         custom.password_length = 64;
         custom.passphrase_words = 3;
+        custom.show_tooltips = false;
         const auto custom_back = decode_settings(encode_settings(custom).value_or(Bytes{}));
         CHECK(custom_back.has_value() && same_settings(*custom_back, custom));
 
@@ -467,6 +469,12 @@ int main() {
         const auto handmade = decode_settings(padded(b));
         CHECK(handmade.has_value() && handmade->auto_lock_minutes == 10);  // 9 -> nearest choice
         CHECK(handmade.has_value() && !handmade->default_category.has_value());
+        // Saved before R5, so it has no tooltips field (tag 15): tooltips stay on.
+        CHECK(handmade.has_value() && handmade->show_tooltips);
+        Bytes with_tooltips_off = b;
+        field_bool(with_tooltips_off, 15, 0);
+        const auto quiet = decode_settings(padded(with_tooltips_off));
+        CHECK(quiet.has_value() && !quiet->show_tooltips);
 
         // Numbers outside [0, kMaxSmallNumber] are refused (they could overflow sums later).
         Bytes neg = b;
