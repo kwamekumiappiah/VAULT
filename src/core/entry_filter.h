@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,11 +20,13 @@ struct EntryFilter {
     bool without_website = false;             // true = only entries with no website
     std::vector<std::string> tags;            // empty = any; else the entry has at least one of them
     std::vector<SearchField> search_fields;   // where `query` looks (the field chips); empty = everywhere
-    std::int64_t now = 0;                     // Unix time for updated: (0 = updated: is ignored)
+    std::int64_t now = 0;                     // Unix time for updated: and is:old (0 = updated: is ignored)
+    // R5: what the password check found, for is:weak / is:fair / is:reused (null = nothing yet).
+    std::shared_ptr<const PasswordFlags> password_flags;
 };
 
 // The search to run for this filter: `query` read by parse_search, plus `search_fields`
-// (added to any in: typed in the query).
+// (added to any in: typed in the query), `now` and `password_flags`.
 [[nodiscard]] SearchQuery search_query(const EntryFilter& filter);
 
 // True if the entry should be listed for this filter. All set parts must match.

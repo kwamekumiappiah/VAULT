@@ -35,9 +35,24 @@ struct Entry {
     std::int64_t updated_at = 0;              // Unix time in seconds
     std::int64_t last_used_at = 0;            // Unix time of the last copy/reveal/open; 0 = never
     // R4: when the password itself was last set or changed (not any edit). 0 = not known (a
-    // credential saved before R4): use created_at instead, see password_date().
+    // credential saved before R4): use created_at instead, see password_date() below.
     std::int64_t password_changed_at = 0;
 };
+
+// Older than this, a password counts as old (365 days).
+inline constexpr std::int64_t kOldPasswordSeconds = 365LL * 24 * 60 * 60;
+
+// When the password was last set: password_changed_at, or created_at for credentials saved
+// before VAULT kept that date.
+[[nodiscard]] inline std::int64_t password_date(const Entry& entry) {
+    return entry.password_changed_at != 0 ? entry.password_changed_at : entry.created_at;
+}
+
+// True if the entry has a password that was set kOldPasswordSeconds or more before `now` (Unix
+// time). The Security Center's "old" (core/vault_audit.h) and the search's is:old both use it.
+[[nodiscard]] inline bool password_is_old(const Entry& entry, std::int64_t now) {
+    return entry.has_password && now - password_date(entry) >= kOldPasswordSeconds;
+}
 
 // Everything in an unlocked vault.
 struct VaultData {

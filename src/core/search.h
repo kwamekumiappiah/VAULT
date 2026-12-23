@@ -2,13 +2,26 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "core/entry.h"
 
 namespace vault::core {
+
+// What the Security Center's password check found, for is:weak, is:fair and is:reused (R5).
+// Only credential ids: no password and no fingerprint. core/vault_audit.h's password_flags()
+// makes it from an AuditReport; the caller hands it to the search (SearchQuery::password_flags).
+struct PasswordFlags {
+    std::unordered_set<std::int64_t> weak;    // Strength::Weak
+    std::unordered_set<std::int64_t> fair;    // Strength::Fair
+    std::unordered_set<std::int64_t> reused;  // shares its password with another credential
+};
+[[nodiscard]] bool operator==(const PasswordFlags& a, const PasswordFlags& b);
+[[nodiscard]] bool operator!=(const PasswordFlags& a, const PasswordFlags& b);
 
 // Where a search word was found, most important first. The password is never searched.
 enum class SearchField { Title, Subtitle, Website, Username, Tags, Category, Notes };
@@ -26,6 +39,8 @@ enum class MatchKind {
 // What was typed, split into words to find and filters:
 //   tag:work   cat:finance (or category:)   site:github   is:fav
 //   no:password   no:website   no:category
+//   is:weak  is:fair  is:reused  (what the password check found: SearchQuery::password_flags)
+//   is:old  (a password not changed for a year: password_is_old, measured from SearchQuery::now)
 //   in:title  in:description  in:website  in:username  in:tags  in:category  in:notes
 //   (where to look; several can be given)
 //   tag:streaming,work  cat:work,finance  (comma = either)   tag:"road trip"  (quotes: spaces)
@@ -51,12 +66,22 @@ struct SearchQuery {
     bool without_password = false;
     bool without_website = false;
     bool without_category = false;
+    // R5: is:weak (Strength::Weak only), is:fair (Fair only), is:reused, is:old.
+    bool weak_only = false;
+    bool fair_only = false;
+    bool reused_only = false;
+    bool old_only = false;  // needs `now` (while now is 0, is:old matches nothing)
+    // What the password check found, set by the caller like `now`. While there is none (null:
+    // nothing checked yet, or the vault is locked), is:weak, is:fair and is:reused match nothing.
+    std::shared_ptr<const PasswordFlags> password_flags;
     // in:title, in:notes, ...: search only these fields (empty = every field). The words must
     // still all be found, but only in these fields.
     std::vector<SearchField> fields;
 
     // Nothing to find and no filter: every entry matches, in the usual order.
     [[nodiscard]] bool empty() const;
+    // True if it has is:weak, is:fair or is:reused: its results change when password_flags does.
+    [[nodiscard]] bool uses_password_flags() const { return weak_only || fair_only || reused_only; }
     // True if `field` is searched (no in: = all are).
     [[nodiscard]] bool searches(SearchField field) const;
 };
@@ -123,11 +148,11 @@ struct SearchGroup {
 [[nodiscard]] std::string set_filter(const std::string& text, const std::string& key,
                                      const std::vector<std::string>& values, bool joined);
 
-// `text` with every filter removed (tag:, cat:, is:fav, no:, in:, updated:, site:), keeping the
-// words, -words included. "Clear all" on the filter chips.
+// `text` with every filter removed (tag:, cat:, is:, no:, in:, updated:, site:, user:), keeping
+// the words, -words included. "Clear all" on the filter chips.
 [[nodiscard]] std::string without_filters(const std::string& text);
 
-// Adds or removes one value-less switch such as "is:fav" or "no:password".
+// Adds or removes one value-less switch such as "is:fav", "is:weak" or "no:password".
 [[nodiscard]] std::string set_switch(const std::string& text, const std::string& token, bool on);
 
 // The name used for a field in in: and in labels: "title", "description", "website",

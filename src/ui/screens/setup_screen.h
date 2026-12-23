@@ -53,7 +53,6 @@ private:
     Requirement requirement(const QString& text, QWidget* parent);
     void setMet(Requirement& requirement, bool met);
     void setVisible(QLineEdit* box, QAction* eye, bool visible);
-    static void spaceDots(QLineEdit* box);  // room between hidden dots; none for the placeholder
     void fitCard();                         // tall enough for every wrapped line
     void update();
     void updateCapsLock();

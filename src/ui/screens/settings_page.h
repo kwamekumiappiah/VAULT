@@ -40,6 +40,7 @@ public:
     QList<QWidget*> glassPanels() const;
     void setRightColumnVisible(bool visible);  // hidden on narrow windows, like the dashboard
     void showFirstSection();                   // General, when the page opens
+    void showSecuritySection();                // Security & Privacy (the Security Center's Quick Action)
 
 signals:
     void settingsChanged(const vault::core::Settings& settings);

@@ -4,8 +4,10 @@
 #include <QStringList>
 #include <QWidget>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/entry.h"
@@ -17,7 +19,6 @@
 #include "core/vault_audit.h"
 #include "core/vault_session.h"
 #include "ui/widgets/command_palette.h"
-#include "ui/widgets/dashboard_cards.h"  // SecuritySection: a slot parameter
 #include "ui/widgets/filter_bar.h"  // FilterBar::Chip: a slot parameter
 #include "ui/widgets/sidebar.h"  // SidebarSelection: MOC needs the full type for a slot parameter
 
@@ -95,6 +96,7 @@ public slots:
 signals:
     void bannerAreaChanged();  // the layout moved: the window re-places the banner
     void lockRequested();
+    void changeMasterPasswordRequested();  // the Security Center's Quick Action
     void quitRequested();  // lock and close VAULT (sidebar power button)
     // Asks the app to copy `text`. `sensitive` = start the clipboard-clear countdown.
     // `what` is a non-secret name for messages, e.g. "Username".
@@ -318,7 +320,10 @@ private:
     void startAudit();
     void auditStep();
     void updateHealth();                        // queue what changed, then refresh the cards and page
-    void openSecurity(std::optional<SecuritySection> section = std::nullopt);
+    void openSecurity();                        // the Security Center (R5)
+    void showSecurityState();                   // the Security Center shows report_ and the settings
+    // Review (Security Center, Insights): All Items, narrowed down by this search, e.g. "is:weak".
+    void review(const QString& filter);
     class VaultHealthCard* healthCard_ = nullptr;
     class QuickActionsCard* quickCard_ = nullptr;
     class InsightsCard* insightsCard_ = nullptr;
@@ -326,6 +331,9 @@ private:
     core::crypto::SecureKey auditKey_;          // random per unlock, wiped on lock
     std::unordered_map<std::int64_t, core::PasswordCheck> checks_;
     std::unordered_map<std::int64_t, std::int64_t> checkedDate_;  // password_changed_at when checked
+    std::unordered_set<std::int64_t> unreadable_;  // R5: passwords that could not be decrypted
+    // R5: what the check found (credential ids only), for the search's is:weak / is:fair / is:reused.
+    std::shared_ptr<const core::PasswordFlags> passwordFlags_;
     std::vector<std::int64_t> auditQueue_;
     class QTimer* auditTimer_ = nullptr;
     core::AuditReport report_;

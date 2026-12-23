@@ -45,6 +45,7 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     passwordEdit_ = new QLineEdit(card);
     passwordEdit_->setEchoMode(QLineEdit::Password);
     passwordEdit_->setPlaceholderText("Master password");
+    spaceOutDots(passwordEdit_);  // room between the dots, like Setup and the editor
     passwordEdit_->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
 
     capsNote_ = new QLabel("Caps Lock is on.", card);

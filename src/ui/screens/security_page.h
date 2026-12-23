@@ -1,47 +1,48 @@
 #pragma once
 
+#include <QList>
 #include <QWidget>
 
-#include <vector>
+#include "ui/widgets/security_cards.h"
 
-#include "core/entry.h"
-#include "core/vault_audit.h"
-#include "ui/widgets/dashboard_cards.h"
-
-class QLabel;
 class QScrollArea;
-class QVBoxLayout;
 
 namespace vault::ui {
 
-// The Security page (R4): every credential that needs a look, in four sections (weak, reused,
-// old, no password), each with Open (shows it in the vault) and Change password (opens its
-// editor). It only shows the audit's results: no password is ever on this page.
+// The Security Center (R5, docs/design/reference/security.png), shown in place of the vault's
+// columns: five tiles (Vault Health, Total Items, Weak Passwords, Reused Passwords, Missing
+// Website), then Security Score, Security Checks and Quick Actions, then the Password Security
+// Overview chart and the Security Recommendations. It only shows the audit's results: levels,
+// counts and settings. No password, and no credential's title, is ever on this page.
 class SecurityPage : public QWidget {
     Q_OBJECT
 
 public:
     explicit SecurityPage(QWidget* parent = nullptr);
 
-    void setData(const std::vector<core::Entry>& entries, const core::AuditReport& report, bool checking,
-                 std::int64_t now);
-    void showSection(SecuritySection section);  // scrolls to it
-    void clear();                               // on lock: no titles left behind
+    void setState(const SecurityState& state);
+    void clear();  // on lock: no numbers left behind
+    QList<QWidget*> glassPanels() const { return panels_; }
 
 signals:
-    void openRequested(qlonglong id);
-    void changeRequested(qlonglong id);
+    void reviewRequested(const QString& filter);  // list these credentials, e.g. "is:weak"
+    void changeMasterRequested();
+    void generatorRequested();
+    void settingsRequested();
 
 private:
-    QWidget* addSection(SecuritySection section, const QString& iconName, const QString& title,
-                        const QString& why, int count);
-    QWidget* addRow(QVBoxLayout* into, const core::Entry& entry, const QString& detail, bool addPassword);
-
     QScrollArea* scroll_ = nullptr;
-    QWidget* body_ = nullptr;
-    QVBoxLayout* sections_ = nullptr;
-    QLabel* summary_ = nullptr;
-    std::vector<std::pair<SecuritySection, QWidget*>> anchors_;
+    SecurityStatTile* health_ = nullptr;
+    SecurityStatTile* total_ = nullptr;
+    SecurityStatTile* weak_ = nullptr;
+    SecurityStatTile* reused_ = nullptr;
+    SecurityStatTile* noWebsite_ = nullptr;
+    SecurityScoreCard* score_ = nullptr;
+    SecurityChecksCard* checks_ = nullptr;
+    SecurityActionsCard* actions_ = nullptr;
+    OverviewCard* overview_ = nullptr;
+    RecommendationsCard* recommendations_ = nullptr;
+    QList<QWidget*> panels_;
 };
 
 }  // namespace vault::ui

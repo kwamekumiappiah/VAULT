@@ -200,6 +200,7 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_->settingsPage(), &SettingsPage::settingsChanged, this, &AppWindow::saveSettings);
     connect(vaultScreen_->settingsPage(), &SettingsPage::changeMasterPasswordRequested, this,
             &AppWindow::changeMasterPassword);
+    connect(vaultScreen_, &VaultScreen::changeMasterPasswordRequested, this, &AppWindow::changeMasterPassword);
     connect(lockWarning_, &Toast::actionTriggered, this, [this] {
         autoLock_.restart(core::AutoLock::Clock::now());  // "Stay unlocked": starts over in either mode
         updateAutoLock();

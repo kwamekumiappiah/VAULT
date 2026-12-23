@@ -14,9 +14,6 @@ class QVariantAnimation;
 
 namespace vault::ui {
 
-// The sections of the Security page; Insights rows open one of them.
-enum class SecuritySection { Weak, Reused, Old, NoPassword };
-
 // The ring on the Vault Health card: a gauge from 0 to 100 with the score in the middle.
 // It fills up from 0 when the score first appears, and slides when the score changes.
 class HealthRing : public QWidget {
@@ -26,7 +23,7 @@ public:
     explicit HealthRing(QWidget* parent = nullptr);
     void setScore(std::optional<int> score, bool checking);
     void clear();
-    QSize sizeHint() const override { return {170, 110}; }
+    QSize sizeHint() const override { return {200, 160}; }
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -91,8 +88,8 @@ public:
     void clear();
 
 signals:
-    void sectionRequested(vault::ui::SecuritySection section);
-    void securityRequested();  // the › in the title
+    void reviewRequested(const QString& filter);  // a row: list those credentials, e.g. "is:weak"
+    void securityRequested();  // the â€º in the title
 
 private:
     QWidget* rows_ = nullptr;

@@ -1,5 +1,6 @@
 #include "ui/widgets/dashboard_cards.h"
 
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -7,7 +8,9 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
+#include <QtMath>
 
+#include <algorithm>
 #include <cmath>
 
 #include "ui/glass.h"
@@ -26,8 +29,14 @@ namespace {
 QString scoreWord(int score) {
     return score >= 80 ? QString("Secure") : score >= 50 ? QString("Fair") : QString("At risk");
 }
-QColor scoreColour(int score) {
-    return QColor(score >= 80 ? palette::kColorCyan : score >= 50 ? palette::kWarning : palette::kDanger);
+const char* scorePaletteColour(int score) {
+    return score >= 80 ? palette::kColorCyan : score >= 50 ? palette::kWarning : palette::kDanger;
+}
+
+// The point on a circle at `degrees` (anticlockwise from 3 o'clock, as Qt counts).
+QPointF onCircle(const QPointF& centre, qreal radius, qreal degrees) {
+    const qreal radians = qDegreesToRadians(degrees);
+    return {centre.x() + radius * std::cos(radians), centre.y() - radius * std::sin(radians)};
 }
 
 QLabel* cardTitle(const QString& iconName, const QString& text, QWidget* parent, QHBoxLayout*& line) {
@@ -54,7 +63,7 @@ void setCheck(QLabel* icon, QLabel* text, bool fine, const QString& words) {
 // --- HealthRing ---
 
 HealthRing::HealthRing(QWidget* parent) : QWidget(parent) {
-    setMinimumSize(150, 104);
+    setMinimumSize(160, 130);
     fill_ = new QVariantAnimation(this);
     fill_->setDuration(motion::kShowpiece);
     fill_->setEasingCurve(motion::easing());
@@ -91,46 +100,119 @@ void HealthRing::clear() {
 void HealthRing::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const qreal pen = 12;
-    const qreal side = std::min<qreal>(width() - pen, (height() - pen / 2) * 2 * 0.86);
-    const QRectF arcRect((width() - side) / 2, pen / 2 + 2, side, side);
-    constexpr int kStart = 200 * 16;  // a 220° arc, open at the bottom (Qt: degrees * 16, anticlockwise)
-    constexpr int kSpan = -220 * 16;
 
-    QPen track(glass::swatch("glass-line"), pen, Qt::SolidLine, Qt::RoundCap);
-    painter.setPen(track);
-    painter.drawArc(arcRect, kStart, kSpan);
+    // A 270° gauge, open at the bottom: from 225° (bottom left) clockwise over the top to -45°.
+    constexpr qreal kStartDeg = 225;
+    constexpr qreal kSweepDeg = 270;
+    const qreal pen = 14;
+    const qreal glow = 12;  // room for the soft glow around the arc
+    const qreal pad = pen / 2 + glow / 2 + 2;
+    // The arc's bottom ends sit sin(45°) of the radius below the centre.
+    const qreal radius = std::max<qreal>(20, std::min((width() - 2 * pad) / 2, (height() - 2 * pad) / (1 + std::sqrt(0.5))));
+    const QPointF centre(width() / 2.0, pad + radius);
+    const QRectF arcRect(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius);
+    const auto qtAngle = [](qreal degrees) { return static_cast<int>(std::lround(degrees * 16)); };
 
-    if (score_ && shown_ > 0.5) {
-        const QColor colour = scoreColour(*score_);
-        QConicalGradient gradient(arcRect.center(), 200);
-        gradient.setColorAt(0.0, QColor(palette::kColorPrimary));
-        gradient.setColorAt(0.61, colour);
-        gradient.setColorAt(1.0, QColor(palette::kColorPrimary));
-        QPen value(QBrush(score_ >= 80 ? QBrush(gradient) : QBrush(colour)), pen, Qt::SolidLine, Qt::RoundCap);
-        painter.setPen(value);
-        painter.drawArc(arcRect, kStart, static_cast<int>(std::lround(kSpan * shown_ / 100.0)));
+    const bool hasScore = score_.has_value();
+    const qreal fraction = hasScore ? std::clamp<qreal>(shown_ / 100.0, 0, 1) : 0;
+    const char* colourName = hasScore ? scorePaletteColour(*score_) : palette::kColorPrimary;
+    const QColor colour(colourName);
+
+    // A faint pool of blue light inside the gauge, so the middle isn't empty.
+    QRadialGradient pool(centre, radius);
+    pool.setColorAt(0.0, glass::tint(hasScore ? colourName : palette::kGlowBlue, 0.16));
+    pool.setColorAt(0.75, glass::tint(palette::kGlowBlue, 0.05));
+    pool.setColorAt(1.0, glass::tint(palette::kGlowBlue, 0.0));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(pool);
+    painter.drawEllipse(centre, radius, radius);
+    painter.setBrush(Qt::NoBrush);
+
+    // The track.
+    painter.setPen(QPen(glass::swatch("glass-line"), pen, Qt::SolidLine, Qt::RoundCap));
+    painter.drawArc(arcRect, qtAngle(kStartDeg), qtAngle(-kSweepDeg));
+
+    // Tick marks inside the arc: the ones up to the score light up as it fills.
+    constexpr int kTicks = 36;
+    const qreal tickOuter = radius - pen / 2 - 6;
+    const qreal tickInner = tickOuter - 6;
+    for (int i = 0; i <= kTicks; ++i) {
+        const qreal at = static_cast<qreal>(i) / kTicks;
+        const qreal degrees = kStartDeg - kSweepDeg * at;
+        const bool lit = hasScore && at <= fraction + 1e-6;
+        const bool major = i % 9 == 0;
+        painter.setPen(QPen(lit ? glass::tint(colourName, major ? 0.95 : 0.7) : glass::swatch("glass-line"),
+                            major ? 2.0 : 1.4, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(onCircle(centre, tickOuter, degrees), onCircle(centre, major ? tickInner - 3 : tickInner, degrees));
     }
 
-    // The score and its word, in the ring's middle.
-    const QRectF middle(arcRect.left(), arcRect.top() + side * 0.22, side, side * 0.36);
-    painter.setFont(uiFont(type::kSection));
+    if (hasScore && fraction > 0.005) {
+        const int span = qtAngle(-kSweepDeg * fraction);
+        // A soft glow under the arc.
+        painter.setPen(QPen(glass::tint(colourName, 0.18), pen + glow, Qt::SolidLine, Qt::RoundCap));
+        painter.drawArc(arcRect, qtAngle(kStartDeg), span);
+        // The value: blue to cyan along the arc when secure, else its warning colour.
+        // (The gradient's seam sits at 270°, in the gap at the bottom.)
+        QConicalGradient gradient(centre, 270);
+        gradient.setColorAt(0.0, colour);
+        gradient.setColorAt(0.125, colour);
+        gradient.setColorAt(0.875, QColor(palette::kColorPrimary));
+        gradient.setColorAt(1.0, QColor(palette::kColorPrimary));
+        painter.setPen(QPen(*score_ >= 80 ? QBrush(gradient) : QBrush(colour), pen, Qt::SolidLine, Qt::RoundCap));
+        painter.drawArc(arcRect, qtAngle(kStartDeg), span);
+        // A bright knob where the value ends.
+        const QPointF knob = onCircle(centre, radius, kStartDeg - kSweepDeg * fraction);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(glass::tint(colourName, 0.35));
+        painter.drawEllipse(knob, pen * 0.85, pen * 0.85);
+        painter.setBrush(QColor(palette::kTextPrimary));
+        painter.drawEllipse(knob, pen * 0.36, pen * 0.36);
+        painter.setBrush(Qt::NoBrush);
+    }
+
+    // In the middle: a shield (when there is room), the score in large type, and its word.
+    const bool roomy = radius >= 58;
+    const QFont numberFont = uiFont(roomy ? type::kTitle : type::kSection);
+    const QFont percentFont = uiFont(roomy ? type::kCard : type::kBody);
+    const QFont wordFont = uiFont(roomy ? type::kBody : type::kCaption);
+    const QFontMetricsF numberMetrics(numberFont);
+    const QFontMetricsF percentMetrics(percentFont);
+    const qreal numberTop = centre.y() - numberMetrics.height() / 2 + (roomy ? 6 : 0);
+
+    if (roomy) {
+        const int iconSize = 22;
+        const QPixmap shield = iconPixmap(hasScore && *score_ < 50 ? "shield-exclamation-point" : "shield-check",
+                                          hasScore ? colour : QColor(palette::kTextMuted), iconSize);
+        painter.drawPixmap(QPointF(centre.x() - iconSize / 2.0, numberTop - iconSize - 2), shield);
+    }
+
+    const QString number = hasScore ? QString::number(static_cast<int>(std::lround(shown_))) : QString::fromUtf8("—");
+    const QString percent = hasScore ? QString("%") : QString();
+    const qreal numberWidth = numberMetrics.horizontalAdvance(number);
+    const qreal percentWidth = percentMetrics.horizontalAdvance(percent);
+    const qreal left = centre.x() - (numberWidth + percentWidth) / 2;
+    const qreal baseline = numberTop + numberMetrics.ascent();
     painter.setPen(QColor(palette::kTextPrimary));
-    const QString number = score_ ? QString("%1%").arg(static_cast<int>(std::lround(shown_))) : QString::fromUtf8("—");
-    painter.drawText(middle, Qt::AlignHCenter | Qt::AlignBottom, number);
-    painter.setFont(uiFont(type::kCaption));
+    painter.setFont(numberFont);
+    painter.drawText(QPointF(left, baseline), number);
+    painter.setPen(QColor(palette::kTextSecondary));
+    painter.setFont(percentFont);
+    painter.drawText(QPointF(left + numberWidth + 1, baseline), percent);
+
     QString word;
     QColor wordColour(palette::kTextMuted);
     if (checking_) {
         word = QString::fromUtf8("Checking…");
-    } else if (score_) {
+    } else if (hasScore) {
         word = scoreWord(*score_);
-        wordColour = scoreColour(*score_);
+        wordColour = colour;
     } else {
         word = "No passwords yet";
     }
+    painter.setFont(wordFont);
     painter.setPen(wordColour);
-    painter.drawText(QRectF(middle.left(), middle.bottom() + 2, middle.width(), 20), Qt::AlignHCenter | Qt::AlignTop, word);
+    painter.drawText(QRectF(arcRect.left(), numberTop + numberMetrics.height(), arcRect.width(), QFontMetricsF(wordFont).height() + 4),
+                     Qt::AlignHCenter | Qt::AlignTop, word);
 }
 
 // --- VaultHealthCard ---
@@ -266,7 +348,7 @@ InsightsCard::InsightsCard(QWidget* parent) : QWidget(parent) {
     auto* more = new QPushButton(icon("chevron-right", QColor(palette::kTextSecondary), 18), QString(), this);
     more->setObjectName("cardArrow");
     more->setCursor(Qt::PointingHandCursor);
-    more->setToolTip("Open the Security page");
+    more->setToolTip("Open the Security Center");
     titleLine->addWidget(more);
     connect(more, &QPushButton::clicked, this, &InsightsCard::securityRequested);
 
@@ -289,31 +371,29 @@ void InsightsCard::setReport(const core::AuditReport& report, bool checking) {
         delete item;
     }
     struct Line {
-        SecuritySection section;
+        const char* filter;  // the search that lists them (core::review_filter)
         const char* iconName;
         QString text;
     };
     std::vector<Line> lines;
     const int weak = static_cast<int>(report.weak.size());
     if (weak > 0) {
-        lines.push_back({SecuritySection::Weak, "shield-exclamation-point",
+        lines.push_back({core::review_filter(core::Recommendation::StrengthenWeak), "shield-exclamation-point",
                          QString("%1 weak %2").arg(weak).arg(weak == 1 ? "password" : "passwords")});
     }
-    for (const auto& group : report.reused) {
-        lines.push_back({SecuritySection::Reused, "copy",
-                         QString("1 password used %1 times").arg(group.size())});
-        if (lines.size() >= 4) {
-            break;
-        }
+    const int reused = report.reused_count();
+    if (reused > 0) {
+        lines.push_back({core::review_filter(core::Recommendation::UpdateReused), "copy",
+                         QString("%1 reused passwords").arg(reused)});
     }
     const int old = static_cast<int>(report.old.size());
     if (old > 0) {
-        lines.push_back({SecuritySection::Old, "clock",
+        lines.push_back({core::review_filter(core::Recommendation::ChangeOld), "clock",
                          QString("%1 not changed in over a year").arg(old)});
     }
     const int none = static_cast<int>(report.no_password.size());
     if (none > 0) {
-        lines.push_back({SecuritySection::NoPassword, "key-round",
+        lines.push_back({core::review_filter(core::Recommendation::AddPasswords), "key-round",
                          QString("%1 without a password").arg(none)});
     }
 
@@ -364,8 +444,9 @@ void InsightsCard::setReport(const core::AuditReport& report, bool checking) {
         rowLayout->addWidget(iconLabel);
         rowLayout->addWidget(text, 1);
         rowLayout->addWidget(arrow);
-        const SecuritySection section = line.section;
-        connect(row, &QPushButton::clicked, this, [this, section] { emit sectionRequested(section); });
+        row->setToolTip("Show them in the vault");
+        const QString filter = QString::fromLatin1(line.filter);
+        connect(row, &QPushButton::clicked, this, [this, filter] { emit reviewRequested(filter); });
         rowsLayout_->addWidget(row);
     }
 }

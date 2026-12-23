@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace vault::core {
 
@@ -22,12 +23,9 @@ std::optional<Fingerprint> password_fingerprint(const crypto::SecureKey& key, st
     return out;
 }
 
-std::int64_t password_date(const Entry& entry) {
-    return entry.password_changed_at != 0 ? entry.password_changed_at : entry.created_at;
-}
-
 int AuditReport::issues() const {
     std::set<std::int64_t> ids(weak.begin(), weak.end());
+    ids.insert(fair.begin(), fair.end());
     ids.insert(old.begin(), old.end());
     ids.insert(no_password.begin(), no_password.end());
     for (const std::vector<std::int64_t>& group : reused) {
@@ -36,29 +34,52 @@ int AuditReport::issues() const {
     return static_cast<int>(ids.size());
 }
 
+int AuditReport::reused_count() const {
+    std::size_t count = 0;
+    for (const std::vector<std::int64_t>& group : reused) {
+        count += group.size();  // the groups never share a credential
+    }
+    return static_cast<int>(count);
+}
+
+bool AuditReport::checking() const {
+    return checked + static_cast<int>(unreadable.size()) < with_password;
+}
+
 AuditReport audit_vault(const std::vector<Entry>& entries,
-                        const std::unordered_map<std::int64_t, PasswordCheck>& checks, std::int64_t now) {
+                        const std::unordered_map<std::int64_t, PasswordCheck>& checks, std::int64_t now,
+                        const std::unordered_set<std::int64_t>& unreadable) {
     AuditReport report;
+    report.total = static_cast<int>(entries.size());
     // Groups by fingerprint; std::map keeps the result the same from run to run.
     std::map<Fingerprint, std::vector<std::int64_t>> by_fingerprint;
     std::vector<const Entry*> old;
 
     for (const Entry& entry : entries) {
+        if (entry.url.empty()) {
+            report.no_website.push_back(entry.id);
+        }
         if (!entry.has_password) {
             report.no_password.push_back(entry.id);
             continue;
         }
         ++report.with_password;
-        if (now - password_date(entry) >= kOldPasswordSeconds) {
+        if (password_is_old(entry, now)) {
             old.push_back(&entry);
+        }
+        if (unreadable.count(entry.id) != 0) {
+            report.unreadable.push_back(entry.id);
+            continue;  // can't be checked
         }
         const auto check = checks.find(entry.id);
         if (check == checks.end()) {
             continue;  // not checked yet
         }
         ++report.checked;
-        if (check->second.strength < Strength::Good) {
+        if (check->second.strength == Strength::Weak) {
             report.weak.push_back(entry.id);
+        } else if (check->second.strength == Strength::Fair) {
+            report.fair.push_back(entry.id);
         }
         by_fingerprint[check->second.fingerprint].push_back(entry.id);
     }
@@ -81,8 +102,8 @@ AuditReport audit_vault(const std::vector<Entry>& entries,
 
     for (const Entry& entry : entries) {
         const auto check = checks.find(entry.id);
-        if (entry.has_password && check != checks.end() && check->second.strength >= Strength::Good
-            && reused.count(entry.id) == 0) {
+        if (entry.has_password && check != checks.end() && unreadable.count(entry.id) == 0 &&
+            check->second.strength >= Strength::Good && reused.count(entry.id) == 0) {
             ++report.healthy;
         }
     }
@@ -90,6 +111,105 @@ AuditReport audit_vault(const std::vector<Entry>& entries,
         report.score = report.healthy * 100 / report.checked;
     }
     return report;
+}
+
+// --- The Security Center (R5) ---
+
+HealthLevel health_level(int score) {
+    if (score >= 90) {
+        return HealthLevel::Excellent;
+    }
+    if (score >= 75) {
+        return HealthLevel::Good;
+    }
+    return score >= 50 ? HealthLevel::Fair : HealthLevel::AtRisk;
+}
+
+int PasswordBuckets::total() const {
+    return strong + fair + weak + reused + no_password + unreadable + unchecked;
+}
+
+PasswordBuckets password_buckets(const AuditReport& report) {
+    std::set<std::int64_t> reused;
+    for (const std::vector<std::int64_t>& group : report.reused) {
+        reused.insert(group.begin(), group.end());
+    }
+    const auto not_reused = [&reused](const std::vector<std::int64_t>& ids) {
+        return static_cast<int>(
+            std::count_if(ids.begin(), ids.end(), [&reused](std::int64_t id) { return reused.count(id) == 0; }));
+    };
+    PasswordBuckets buckets;
+    buckets.strong = report.healthy;
+    buckets.fair = not_reused(report.fair);
+    buckets.weak = not_reused(report.weak);
+    buckets.reused = static_cast<int>(reused.size());
+    buckets.no_password = static_cast<int>(report.no_password.size());
+    buckets.unreadable = static_cast<int>(report.unreadable.size());
+    buckets.unchecked = report.with_password - report.checked - buckets.unreadable;
+    return buckets;
+}
+
+int percent_tenths(int part, int total) {
+    if (total <= 0) {
+        return 0;
+    }
+    const long long scaled = static_cast<long long>(part) * 1000 + total / 2;
+    return static_cast<int>(scaled / total);
+}
+
+std::vector<RecommendationItem> recommendations(const AuditReport& report) {
+    const std::pair<Recommendation, int> all[] = {
+        {Recommendation::UpdateReused, report.reused_count()},
+        {Recommendation::StrengthenWeak, static_cast<int>(report.weak.size())},
+        {Recommendation::ImproveFair, static_cast<int>(report.fair.size())},
+        {Recommendation::ChangeOld, static_cast<int>(report.old.size())},
+        {Recommendation::AddPasswords, static_cast<int>(report.no_password.size())},
+        {Recommendation::AddWebsites, static_cast<int>(report.no_website.size())},
+    };
+    std::vector<RecommendationItem> out;
+    for (const auto& [kind, count] : all) {
+        if (count > 0) {
+            out.push_back({kind, count});
+        }
+    }
+    return out;
+}
+
+const char* review_filter(Recommendation kind) {
+    switch (kind) {
+    case Recommendation::UpdateReused:   return "is:reused";
+    case Recommendation::StrengthenWeak: return "is:weak";
+    case Recommendation::ImproveFair:    return "is:fair";
+    case Recommendation::ChangeOld:      return "is:old";
+    case Recommendation::AddPasswords:   return "no:password";
+    case Recommendation::AddWebsites:    return "no:website";
+    }
+    return "";
+}
+
+SecurityChecks security_checks(const AuditReport& report, std::optional<Strength> master, int auto_lock_minutes) {
+    SecurityChecks checks;
+    if (master) {
+        checks.master = *master >= Strength::Strong ? CheckState::Pass : CheckState::Warn;
+    }
+    checks.auto_lock = auto_lock_minutes > 0 ? CheckState::Pass : CheckState::Warn;
+    if (!report.reused.empty()) {
+        checks.uniqueness = CheckState::Warn;
+    } else {
+        checks.uniqueness = report.checking() ? CheckState::Pending : CheckState::Pass;
+    }
+    checks.integrity = report.unreadable.empty() ? CheckState::Pass : CheckState::Fail;
+    return checks;
+}
+
+PasswordFlags password_flags(const AuditReport& report) {
+    PasswordFlags flags;
+    flags.weak.insert(report.weak.begin(), report.weak.end());
+    flags.fair.insert(report.fair.begin(), report.fair.end());
+    for (const std::vector<std::int64_t>& group : report.reused) {
+        flags.reused.insert(group.begin(), group.end());
+    }
+    return flags;
 }
 
 }  // namespace vault::core

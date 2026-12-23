@@ -9,6 +9,7 @@ namespace vault::core {
 SearchQuery search_query(const EntryFilter& filter) {
     SearchQuery query = parse_search(filter.query);
     query.now = filter.now;
+    query.password_flags = filter.password_flags;
     for (SearchField field : filter.search_fields) {
         if (std::find(query.fields.begin(), query.fields.end(), field) == query.fields.end()) {
             query.fields.push_back(field);

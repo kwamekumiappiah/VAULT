@@ -287,10 +287,41 @@ QFrame#insightsFine          { background-color: @glass-inner; border: 1px solid
 QFrame#insightsFine QLabel   { background: transparent; }
 QLabel#insightsFineTitle     { color: @text-primary; font-size: @size-body; font-weight: @weight-label; }
 QLabel#insightsFineText      { color: @text-secondary; font-size: @size-caption; font-weight: @weight-caption; }
-QFrame#securityRow           { background-color: @bg-secondary; border: 1px solid @border-subtle; border-radius: 10px; }
-QFrame#securityRow QLabel    { background: transparent; }
-QPushButton#smallButton[accent="true"]       { background-color: @color-primary; border: none; color: @text-primary; }
-QPushButton#smallButton[accent="true"]:hover { background-color: @color-blue; }
+
+/* Security Center (R5): tiles, score, checks, quick actions, overview chart, recommendations */
+QScrollArea#securityScroll, QScrollArea#securityScroll > QWidget > QWidget#securityBody { background: transparent; border: none; }
+QLabel#securityIconTile      { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }
+QLabel#securityTileLabel     { background: transparent; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#securityTileValue     { background: transparent; color: @text-primary; font-size: @size-section; font-weight: @weight-section; }
+/* A value's colour by its meaning (security_cards.cpp setTone); named, so it wins over the rules above */
+QLabel#securityTileValue[tone="success"], QLabel#securityCheckState[tone="success"] { color: @success; }
+QLabel#securityTileValue[tone="warning"], QLabel#securityCheckState[tone="warning"] { color: @warning; }
+QLabel#securityTileValue[tone="danger"],  QLabel#securityCheckState[tone="danger"]  { color: @danger; }
+QLabel#securityTileValue[tone="info"],    QLabel#securityCheckState[tone="info"]    { color: @info; }
+QLabel#securityTileValue[tone="muted"],   QLabel#securityCheckState[tone="muted"]   { color: @text-muted; }
+QLabel#securityScoreText     { background: transparent; color: @text-secondary; font-size: @size-body; font-weight: @weight-secondary; }
+QLabel#securityCheckName     { background: transparent; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#securityCheckState    { background: transparent; font-size: @size-body; font-weight: @weight-body; }
+QPushButton#securityAction   { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 10px;
+                               color: @text-primary; font-size: @size-body; font-weight: @weight-body;
+                               padding: 0 14px; text-align: left; }
+QPushButton#securityAction:hover    { background-color: @glass-hover; border-color: @color-sky; }
+QPushButton#securityAction:pressed  { background-color: @bg-card; }
+QPushButton#securityAction:focus    { outline: none; border-color: @color-cyan; }
+QPushButton#securityAction[primary="true"]       { background-color: @color-primary; border-color: @color-primary; }
+QPushButton#securityAction[primary="true"]:hover { background-color: @color-blue; border-color: @color-cyan; }
+QPushButton#securityAction[primary="true"]:disabled { background-color: @color-deep-blue; border-color: @color-deep-blue;
+                                                      color: @text-secondary; }
+QLabel#overviewName          { background: transparent; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QLabel#overviewShare         { background: transparent; color: @text-primary; font-size: @size-body; font-weight: @weight-body; }
+QFrame#recommendationRow     { background-color: @glass-inner; border: 1px solid @glass-line; border-radius: 12px; }
+QFrame#recommendationRow QLabel { background: transparent; }
+QLabel#recommendationTitle   { color: @text-primary; font-size: @size-subsection; font-weight: @weight-label; }
+QLabel#recommendationText    { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
+QPushButton#reviewButton     { background-color: @glass-raised; border: 1px solid @color-blue; border-radius: 10px;
+                               color: @text-primary; padding: 8px 22px; font-size: @size-label; font-weight: @weight-label; }
+QPushButton#reviewButton:hover { background-color: @color-deep-blue; border-color: @color-cyan; }
+QPushButton#reviewButton:focus { outline: none; border-color: @color-cyan; }
 
 /* Detail card with nothing chosen: the welcome panel */
 QLabel#welcomeTitle          { color: @text-primary; font-size: @size-card; font-weight: @weight-card; }

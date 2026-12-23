@@ -177,6 +177,8 @@ add_executable(vault
   src/ui/widgets/dashboard_cards.cpp
   src/ui/screens/security_page.h
   src/ui/screens/security_page.cpp
+  src/ui/widgets/security_cards.h
+  src/ui/widgets/security_cards.cpp
   src/ui/screens/vault_screen.h
   src/ui/screens/vault_screen.cpp
   src/ui/screens/generator_page.h

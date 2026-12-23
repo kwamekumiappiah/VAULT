@@ -220,10 +220,18 @@ std::u32string fold(const std::string& text) {
     return fold_text(text).text;
 }
 
+bool operator==(const PasswordFlags& a, const PasswordFlags& b) {
+    return a.weak == b.weak && a.fair == b.fair && a.reused == b.reused;
+}
+
+bool operator!=(const PasswordFlags& a, const PasswordFlags& b) {
+    return !(a == b);
+}
+
 bool SearchQuery::empty() const {
     return words.empty() && excluded.empty() && tags.empty() && categories.empty() && sites.empty() && users.empty() &&
-           !favorites_only && !without_password && !without_website && !without_category &&
-           updated == UpdatedWithin::Any;
+           !favorites_only && !without_password && !without_website && !without_category && !weak_only &&
+           !fair_only && !reused_only && !old_only && updated == UpdatedWithin::Any;
 }
 
 namespace {
@@ -363,7 +371,8 @@ std::string without_filters(const std::string& text) {
         const SearchQuery one = parse_search(token);
         if (one.words.size() + one.excluded.size() == 1 && one.tags.empty() && one.categories.empty() &&
             one.sites.empty() && one.users.empty() && one.fields.empty() && one.updated == UpdatedWithin::Any && !one.favorites_only &&
-            !one.without_password && !one.without_website && !one.without_category) {
+            !one.without_password && !one.without_website && !one.without_category && !one.weak_only &&
+            !one.fair_only && !one.reused_only && !one.old_only) {
             kept.push_back(token);  // a word (or -word), not a filter
         }
     }
@@ -442,6 +451,14 @@ SearchQuery parse_search(const std::string& text) {
             query.without_website = true;
         } else if (folded == U"no:category" || folded == U"no:cat") {
             query.without_category = true;
+        } else if (folded == U"is:weak") {
+            query.weak_only = true;
+        } else if (folded == U"is:fair") {
+            query.fair_only = true;
+        } else if (folded == U"is:reused") {
+            query.reused_only = true;
+        } else if (folded == U"is:old") {
+            query.old_only = true;
         } else if (folded.size() > 1 && folded[0] == U'-') {
             query.excluded.push_back(folded.substr(1));
         } else {
@@ -512,6 +529,17 @@ SearchResult search_entry(const Entry& entry, const SearchQuery& query, const st
     // Filters first: all must hold.
     if ((query.favorites_only && !entry.favorite) || (query.without_password && entry.has_password) ||
         (query.without_website && !entry.url.empty()) || (query.without_category && entry.category_id)) {
+        return result;
+    }
+    if (query.uses_password_flags()) {  // what the password check found (nothing yet: no match)
+        const PasswordFlags* flags = query.password_flags.get();
+        if (flags == nullptr || (query.weak_only && flags->weak.count(entry.id) == 0) ||
+            (query.fair_only && flags->fair.count(entry.id) == 0) ||
+            (query.reused_only && flags->reused.count(entry.id) == 0)) {
+            return result;
+        }
+    }
+    if (query.old_only && (query.now <= 0 || !password_is_old(entry, query.now))) {
         return result;
     }
     int filterHits = 0;  // chosen tags / categories it has: more of them ranks it higher

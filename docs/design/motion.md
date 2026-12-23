@@ -35,7 +35,11 @@ opened); they never decorate or slow a task down.
 | Entry detail | Cross-fades from one entry to the next; the tab underline slides to the chosen tab | `kFast` / `kNormal` |
 | Selection panel (X1) | The details cross-fade into the "N credentials selected" panel and back | cross-fade, `kFast` |
 | Vault Health ring (R4) | The ring fills from empty to the score the first time it appears, then slides to a new score | `kShowpiece` |
-| Security page (R4) | Cross-fades in like the other pages | cross-fade, `kFast` |
+| Security Center (R5) | Cross-fades in like the other pages | cross-fade, `kFast` |
+| Security Center: score gauge | Fills from empty to the score when the page opens with a score, then slides to a new score (the Vault Health ring) | `kShowpiece` |
+| Security Center: overview chart | The segments sweep round from the top when the chart first has data, then slide to their new sizes when the counts change | `kShowpiece` / `kNormal` |
+| Security Center: checks | A check's icon and word cross-fade when its state changes (e.g. Checking… → No duplicates) | cross-fade, `kFast` |
+| Security Center: recommendations | The list cross-fades when a recommendation appears or goes (not while the check is still running) | cross-fade, `kFast` |
 | Entry list: rearranging | Rows slide to their new places when an item is moved (drag, Alt+↑/↓, Move up/down/to top/to bottom); the moved one passes over the others, which fade as they're covered. A cancelled drag slides back | `kNormal` |
 | Entry list: tabs | The blue pill (and its glow) slides from the old tab to the chosen one | `kNormal` |
 | Filter chips | When a filter is added or removed, the chips row cross-fades into its new look (a chip turning blue with its value, or back) | cross-fade, `kFast` |
@@ -60,6 +64,7 @@ opened); they never decorate or slow a task down.
 | Editor: strength hint | The advice under the bar cross-fades when it changes to another sentence | `kFast` |
 | Settings: sections | The chosen section's content cross-fades in | `kFast` |
 | Settings: toggle switch | The knob slides across and the track blends to blue | `kFast` |
+| Settings: theme tiles | Choosing another theme tile: its highlight fades in as the old one fades out (clicking the chosen tile again changes nothing) | cross-fade, `kFast` |
 | Status card: auto-lock | The bar drains with the time left; amber in the warning seconds | (follows the clock) |
 | Setup: requirements | Each grey circle fades into a green tick (and back) | `kFast` cross-fade |
 | Setup: notes | "Matches" / "Doesn't match yet" and the strength advice fade from one sentence to the next | `kFast` cross-fade |

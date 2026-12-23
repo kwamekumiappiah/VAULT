@@ -20,6 +20,11 @@ namespace vault::ui {
 // master password while it's typed). The caller wipes the result.
 [[nodiscard]] std::string masterPasswordBytes(const QLineEdit* box);
 
+// Room between the dots of a hidden password, so they can be counted; none for the placeholder
+// or a shown password. Follows the box's typing from then on; call it again after changing the
+// box's echo mode (show / hide).
+void spaceOutDots(QLineEdit* box);
+
 // A short left-right shake (a wrong password). Nothing happens with Reduce motion.
 void shakeWidget(QWidget* widget);
 

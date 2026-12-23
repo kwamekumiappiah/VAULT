@@ -770,14 +770,27 @@ QWidget* SettingsPage::buildRightColumn() {
     themeLayout->setSpacing(12);
     themeLayout->addLayout(heading("palette", "Theme & Appearance", "Personalize the look and feel of VAULT.", theme));
     themeLayout->addWidget(label("Theme Mode", "settingsGroupTitle", theme));
-    auto* tiles = new QHBoxLayout;
+    // One theme is always chosen: an exclusive group, so clicking the chosen tile again keeps its
+    // highlight instead of switching it off.
+    auto* tilesRow = new QWidget(theme);
+    auto* tiles = new QHBoxLayout(tilesRow);
+    tiles->setContentsMargins(0, 0, 0, 0);
     tiles->setSpacing(8);
+    auto* themeChoice = new QButtonGroup(tilesRow);
+    themeChoice->setExclusive(true);
     for (const auto& [iconName, name, current] :
          {std::tuple{"sun", "Light", false}, std::tuple{"monitor", "System", false}, std::tuple{"moon", "Dark", true}}) {
-        auto* tile = new QPushButton(theme);
+        auto* tile = new QPushButton(tilesRow);
         tile->setObjectName("themeTile");
         tile->setCheckable(true);
         tile->setChecked(current);
+        themeChoice->addButton(tile);
+        // Choosing another tile: the highlight fades over to it (the picture is taken before it moves).
+        connect(tile, &QPushButton::pressed, tilesRow, [tile, tilesRow] {
+            if (!tile->isChecked()) {
+                crossFade(tilesRow);
+            }
+        });
         tile->setEnabled(current);
         tile->setFixedHeight(66);
         tile->setToolTip(current ? QString("VAULT's theme") : QString("Coming in M17 (Polish)"));
@@ -793,7 +806,7 @@ QWidget* SettingsPage::buildRightColumn() {
         tileLayout->addWidget(tileText);
         tiles->addWidget(tile);
     }
-    themeLayout->addLayout(tiles);
+    themeLayout->addWidget(tilesRow);
     themeLayout->addWidget(note("Light, System and accent colours arrive in M17.", theme));
 
     // Data & Maintenance: everything here needs the vault on disk first.
@@ -861,6 +874,10 @@ void SettingsPage::showSection(int index, bool animate) {
 
 void SettingsPage::showFirstSection() {
     showSection(0, false);
+}
+
+void SettingsPage::showSecuritySection() {
+    showSection(static_cast<int>(Section::Security), true);
 }
 
 void SettingsPage::setCategories(const std::vector<core::Category>& categories) {

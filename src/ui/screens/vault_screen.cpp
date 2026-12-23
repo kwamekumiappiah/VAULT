@@ -71,6 +71,7 @@
 #include "ui/widgets/entry_detail.h"
 #include "ui/widgets/selection_panel.h"
 #include "ui/screens/security_page.h"
+#include "ui/widgets/dashboard_cards.h"
 #include "ui/generator_support.h"
 #include "ui/widgets/detail_welcome.h"
 #include "ui/widgets/entry_editor.h"
@@ -419,7 +420,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
             [this] { sidebar_->select(SidebarSelection{SidebarSelection::Kind::Generator, 0}); });
     connect(quickCard_, &QuickActionsCard::securityRequested, this, [this] { openSecurity(); });
     connect(quickCard_, &QuickActionsCard::lockRequested, this, &VaultScreen::lockRequested);
-    connect(insightsCard_, &InsightsCard::sectionRequested, this, [this](SecuritySection s) { openSecurity(s); });
+    connect(insightsCard_, &InsightsCard::reviewRequested, this, &VaultScreen::review);
     connect(insightsCard_, &InsightsCard::securityRequested, this, [this] { openSecurity(); });
     auditTimer_ = new QTimer(this);
     auditTimer_->setInterval(10);
@@ -445,17 +446,16 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     // The Settings page: the same three columns again.
     settings_ = new SettingsPage(pages_);
     pages_->addWidget(settings_);
-    // The Security page (R4).
+    // The Security Center (R5).
     security_ = new SecurityPage(pages_);
     pages_->addWidget(security_);
-    connect(security_, &SecurityPage::openRequested, this, [this](qlonglong id) {
-        sidebar_->select(SidebarSelection{});  // All Credentials, so it is surely in the list
-        selectEntry(id);
-    });
-    connect(security_, &SecurityPage::changeRequested, this, [this](qlonglong id) {
-        sidebar_->select(SidebarSelection{});
-        selectEntry(id);
-        editEntry(id);
+    connect(security_, &SecurityPage::reviewRequested, this, &VaultScreen::review);
+    connect(security_, &SecurityPage::changeMasterRequested, this, &VaultScreen::changeMasterPasswordRequested);
+    connect(security_, &SecurityPage::generatorRequested, this,
+            [this] { sidebar_->select(SidebarSelection{SidebarSelection::Kind::Generator, 0}); });
+    connect(security_, &SecurityPage::settingsRequested, this, [this] {
+        sidebar_->select(SidebarSelection{SidebarSelection::Kind::Settings, 0});
+        settings_->showSecuritySection();
     });
     connect(generator_, &GeneratorPage::copyRequested, this,
             [this](const QString& password) { emit copyRequested(password, true, "Password"); });
@@ -587,6 +587,8 @@ void VaultScreen::clearSensitiveData() {
     auditKey_.wipe();
     checks_.clear();
     checkedDate_.clear();
+    unreadable_.clear();
+    passwordFlags_.reset();
     auditQueue_.clear();
     report_ = core::AuditReport{};
     masterStrength_.reset();
@@ -733,6 +735,7 @@ QList<QWidget*> VaultScreen::glassPanels() const {
     panels.append(dashboardCards_);
     panels.append(generator_->glassPanels());
     panels.append(settings_->glassPanels());
+    panels.append(security_->glassPanels());
     return panels;
 }
 
@@ -769,6 +772,7 @@ void VaultScreen::applySelection(const SidebarSelection& selection) {
     }
     if (selection.kind == Kind::Security) {
         showPage(Page::Security);
+        showSecurityState();  // filled once shown, so the gauge and the chart animate in
         return;
     }
     showPage(Page::Vault);
@@ -1333,7 +1337,8 @@ void VaultScreen::onEntrySelectionChanged() {
 
 core::EntryFilter VaultScreen::currentFilter() const {
     core::EntryFilter filter = sidebarFilter_;  // the search text holds every filter (the chips write it)
-    filter.now = QDateTime::currentSecsSinceEpoch();  // for updated:
+    filter.now = QDateTime::currentSecsSinceEpoch();  // for updated: and is:old
+    filter.password_flags = passwordFlags_;           // for is:weak, is:fair and is:reused
     return filter;
 }
 
@@ -1980,8 +1985,8 @@ void VaultScreen::showPage(Page page) {
         pageSubtitle_->setText("Create strong, secure passwords for your accounts.");
         break;
     case Page::Security:
-        pageTitle_->setText("Security");
-        pageSubtitle_->setText("Find weak, reused and old passwords, and fix them one by one.");
+        pageTitle_->setText("Security Center");
+        pageSubtitle_->setText("Monitor your vault's security, find risks, and keep your data protected.");
         break;
     case Page::Settings:
         pageTitle_->setText("Settings");
@@ -2274,6 +2279,7 @@ void VaultScreen::showSavedEntry(std::int64_t id, bool inserted) {
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
     settings_->setCategories(vault_->categories);
     model_->setEntries(vault_->entries);
+    updateHealth();  // a new or changed password is checked, and every card and count follows
     applyFilter(false);
     if (model_->rowOf(id) < 0) {
         // The view hides it (another category, Favorites, Recent, a search or a tag filter):
@@ -2511,6 +2517,7 @@ void VaultScreen::deleteEntry(std::int64_t id) {
     sidebar_->setData(vault_->categories, core::count_entries(vault_->entries));
     settings_->setCategories(vault_->categories);
     model_->setEntries(vault_->entries);
+    updateHealth();       // the health cards and the Security Center forget it at once
     applyFilter(false);   // the row has its own animation
     rowDelegate_->showRemoved(picture, at, below);
     focusList();
@@ -2642,6 +2649,7 @@ void VaultScreen::savePresets() {
 void VaultScreen::startAudit() {
     checks_.clear();
     checkedDate_.clear();
+    unreadable_.clear();  // a new scan tries the damaged ones again
     auditQueue_.clear();
     if (!core::crypto::SecureKey::generate(auditKey_).ok()) {
         auditKey_.wipe();  // no key: no fingerprints; the cards say nothing was checked
@@ -2664,7 +2672,10 @@ void VaultScreen::auditStep() {
         }
         core::SecretBytes bytes;
         if (!session_->password_of(id, bytes).ok()) {
-            continue;  // gone or damaged: not counted
+            bytes.clear();
+            unreadable_.insert(id);  // could not be decrypted: Data integrity says so
+            checkedDate_[id] = entry->password_changed_at;
+            continue;
         }
         const std::string_view password(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         const std::optional<core::Fingerprint> fingerprint = core::password_fingerprint(auditKey_, password);
@@ -2691,20 +2702,30 @@ void VaultScreen::updateHealth() {
     for (const core::Entry& entry : vault_->entries) {
         live[entry.id] = &entry;
     }
+    const auto isStale = [this, &live](std::int64_t id) {
+        const auto found = live.find(id);
+        return found == live.end() || !found->second->has_password
+               || checkedDate_[id] != found->second->password_changed_at;
+    };
     for (auto it = checks_.begin(); it != checks_.end();) {
-        const auto found = live.find(it->first);
-        const bool stale = found == live.end() || !found->second->has_password
-                           || checkedDate_[it->first] != found->second->password_changed_at;
-        if (stale) {
+        if (isStale(it->first)) {
             checkedDate_.erase(it->first);
             it = checks_.erase(it);
         } else {
             ++it;
         }
     }
+    for (auto it = unreadable_.begin(); it != unreadable_.end();) {  // a new password may be readable
+        if (isStale(*it)) {
+            checkedDate_.erase(*it);
+            it = unreadable_.erase(it);
+        } else {
+            ++it;
+        }
+    }
     if (!auditKey_.empty()) {
         for (auto it = vault_->entries.rbegin(); it != vault_->entries.rend(); ++it) {  // top of the list first
-            if (it->has_password && checks_.count(it->id) == 0
+            if (it->has_password && checks_.count(it->id) == 0 && unreadable_.count(it->id) == 0
                 && std::find(auditQueue_.begin(), auditQueue_.end(), it->id) == auditQueue_.end()) {
                 auditQueue_.push_back(it->id);
             }
@@ -2714,8 +2735,18 @@ void VaultScreen::updateHealth() {
         }
     }
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
-    report_ = core::audit_vault(vault_->entries, checks_, now);
+    report_ = core::audit_vault(vault_->entries, checks_, now, unreadable_);
     const bool checking = !auditQueue_.empty();
+
+    // is:weak / is:fair / is:reused follow what the check found; the list is redone only when
+    // the search uses them and the answer changed.
+    auto flags = std::make_shared<const core::PasswordFlags>(core::password_flags(report_));
+    if (passwordFlags_ == nullptr || *passwordFlags_ != *flags) {
+        passwordFlags_ = std::move(flags);
+        if (core::search_query(currentFilter()).uses_password_flags()) {
+            applyFilter(false);
+        }
+    }
 
     HealthState state;
     state.score = report_.score;
@@ -2725,19 +2756,29 @@ void VaultScreen::updateHealth() {
     state.autoLockMinutes = autoLockMinutes_;
     healthCard_->setState(state);
     insightsCard_->setReport(report_, checking);
-    if (pages_->currentWidget() == security_ || !checking) {  // while checking, the hidden page waits
-        security_->setData(vault_->entries, report_, checking, now);
+    if (pages_->currentWidget() == security_) {  // a hidden Security Center is filled when it is opened
+        showSecurityState();
     }
 }
 
-void VaultScreen::openSecurity(std::optional<SecuritySection> section) {
+void VaultScreen::showSecurityState() {
+    if (vault_ == nullptr) {
+        return;
+    }
+    SecurityState state;
+    state.report = report_;
+    state.master = masterStrength_;
+    state.autoLockMinutes = autoLockMinutes_;
+    security_->setState(state);
+}
+
+void VaultScreen::openSecurity() {
     sidebar_->select(SidebarSelection{SidebarSelection::Kind::Security, 0});
-    if (vault_ != nullptr) {
-        security_->setData(vault_->entries, report_, !auditQueue_.empty(), QDateTime::currentSecsSinceEpoch());
-    }
-    if (section) {
-        security_->showSection(*section);
-    }
+}
+
+void VaultScreen::review(const QString& filter) {
+    showOnly(filter.toStdString());  // All Items, with the search (and its chip) set to it
+    focusList();
 }
 
 // --- Several at once (X1) ---

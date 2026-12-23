@@ -33,8 +33,6 @@ namespace vault::ui {
 
 namespace {
 
-constexpr qreal kMaskSpacing = 4.0;  // px between the dots of a hidden password, as in the editor
-
 QLabel* text(const QString& words, const char* objectName, QWidget* parent) {
     auto* label = new QLabel(words, parent);
     label->setObjectName(objectName);
@@ -228,15 +226,6 @@ void SetupScreen::setMet(Requirement& need, bool met) {
     need.text->style()->polish(need.text);
 }
 
-void SetupScreen::spaceDots(QLineEdit* box) {
-    const bool dots = box->echoMode() == QLineEdit::Password && !box->text().isEmpty();
-    QFont font = box->font();
-    if (font.letterSpacing() != (dots ? kMaskSpacing : 0.0)) {
-        font.setLetterSpacing(QFont::AbsoluteSpacing, dots ? kMaskSpacing : 0.0);
-        box->setFont(font);
-    }
-}
-
 void SetupScreen::fitCard() {
     // Wrapped labels don't tell their layout how tall they get at this width, so ask the card's
     // layout for its height at its fixed width and keep the card at least that tall.
@@ -250,7 +239,7 @@ void SetupScreen::showEvent(QShowEvent* event) {
 
 void SetupScreen::setVisible(QLineEdit* box, QAction* eye, bool visible) {
     box->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
-    spaceDots(box);
+    spaceOutDots(box);
     eye->setIcon(icon(visible ? "eye-off" : "eye", QColor(palette::kTextSecondary), 16));
     eye->setToolTip(visible ? "Hide password" : "Show password");
 }
@@ -305,8 +294,8 @@ void SetupScreen::update() {
     setMet(longEnough_, check.long_enough);
     setMet(strongEnough_, check.strong_enough);
     setMet(matches_, check.matches);
-    spaceDots(password_);
-    spaceDots(confirm_);
+    spaceOutDots(password_);
+    spaceOutDots(confirm_);
     createButton_->setEnabled(check.ready() && understood_->isChecked());
     createButton_->setToolTip(createButton_->isEnabled() ? QString()
                               : check.ready()           ? QString("Turn on \"I understand\" first.")

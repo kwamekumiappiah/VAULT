@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -371,6 +372,73 @@ int main() {
         CHECK((all == std::vector<std::size_t>{2, 1, 0}));  // no search: A to Z as before
         filter.query = "piggy";
         CHECK(vault::core::count_tabs(entries, filter).all == 1);
+    }
+
+    // --- R5: is:weak, is:fair, is:reused (from the password check) and is:old ---
+    {
+        using vault::core::PasswordFlags;
+        const SearchQuery q = parse_search("bank IS:Weak is:fair is:reused is:old");
+        CHECK(q.weak_only && q.fair_only && q.reused_only && q.old_only);
+        CHECK((q.words == std::vector<std::u32string>{U"bank"}));
+        CHECK(q.uses_password_flags());
+        CHECK(!parse_search("is:old").uses_password_flags());  // old needs no check, only the dates
+        CHECK(!parse_search("is:weak").empty());
+        CHECK(!parse_search("is:old").empty());
+        CHECK(parse_search("is:strong").words.size() == 1);  // unknown: an ordinary word
+        CHECK(vault::core::without_filters("bank is:weak is:reused is:old is:fair") == "bank");
+        CHECK(vault::core::set_switch("bank is:weak", "is:weak", false) == "bank");
+        CHECK(vault::core::set_switch("bank", "is:reused", true) == "bank is:reused");
+        CHECK(vault::core::set_switch("bank is:Reused", "is:reused", true) == "bank is:reused");  // never twice
+
+        Entry weak = make(1, "Weak One");
+        Entry fair = make(2, "Fair Two");
+        Entry reused = make(3, "Reused Three");
+        Entry fine = make(4, "Fine Four");
+        const std::vector<Entry> entries = {weak, fair, reused, fine};
+        PasswordFlags flags;
+        flags.weak = {1};
+        flags.fair = {2};
+        flags.reused = {1, 3};
+
+        SearchQuery query = parse_search("is:weak");
+        CHECK(!search_entry(weak, query, "").matched);  // no check yet: matches nothing
+        query.password_flags = std::make_shared<const PasswordFlags>(flags);
+        CHECK(search_entry(weak, query, "").matched);
+        CHECK(!search_entry(fair, query, "").matched);
+        CHECK(!search_entry(fine, query, "").matched);
+
+        // Through the list's filter, which hands the flags on.
+        EntryFilter filter;
+        filter.query = "is:reused";
+        CHECK(arrange(entries, filter, ListTab::All, SortOrder::Custom).empty());
+        CHECK(vault::core::count_tabs(entries, filter).all == 0);
+        filter.password_flags = std::make_shared<const PasswordFlags>(flags);
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::Custom) == std::vector<std::size_t>{0, 2}));
+        CHECK(vault::core::count_tabs(entries, filter).all == 2);
+        CHECK(vault::core::search_query(filter).password_flags == filter.password_flags);
+        filter.query = "is:fair";
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::Custom) == std::vector<std::size_t>{1}));
+        filter.query = "is:reused three";  // with words: both must hold
+        CHECK((arrange(entries, filter, ListTab::All, SortOrder::Custom) == std::vector<std::size_t>{2}));
+        CHECK(vault::core::matches(reused, filter));
+        CHECK(!vault::core::matches(weak, filter));
+
+        // is:old: from the password's date, measured from `now` (0: can't tell, nothing).
+        constexpr std::int64_t kDay = 24 * 60 * 60;
+        Entry old = make(5, "Old Five");
+        old.created_at = 100 * kDay;
+        Entry changed = make(6, "Changed Six");
+        changed.created_at = 100 * kDay;
+        changed.password_changed_at = 600 * kDay;  // set again lately
+        Entry none = make(7, "None Seven");
+        none.created_at = 100 * kDay;
+        none.has_password = false;
+        SearchQuery stale = parse_search("is:old");
+        CHECK(!search_entry(old, stale, "").matched);
+        stale.now = 700 * kDay;
+        CHECK(search_entry(old, stale, "").matched);
+        CHECK(!search_entry(changed, stale, "").matched);
+        CHECK(!search_entry(none, stale, "").matched);  // no password: nothing to change
     }
 
     return vault::test::result();

@@ -2,254 +2,155 @@
 
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QLabel>
-#include <QPushButton>
 #include <QScrollArea>
-#include <QScrollBar>
-#include <QTimer>
 #include <QVBoxLayout>
 
-#include <unordered_map>
-
 #include "ui/glass.h"
-#include "ui/icons.h"
-#include "ui/palette.h"
-#include "ui/widgets/elided_label.h"
-#include "ui/widgets/overlay_scroll_bar.h"
+#include "ui/layout_metrics.h"
 
 namespace vault::ui {
 
 namespace {
 
-// "3 months", "2 years": how long ago, in plain words.
-QString ageText(std::int64_t seconds) {
-    const std::int64_t days = seconds / 86400;
-    if (days >= 730) {
-        return QString("%1 years").arg(days / 365);
+const char* healthWord(core::HealthLevel level) {
+    switch (level) {
+    case core::HealthLevel::Excellent: return "Excellent";
+    case core::HealthLevel::Good:      return "Good";
+    case core::HealthLevel::Fair:      return "Fair";
+    case core::HealthLevel::AtRisk:    return "At risk";
     }
-    if (days >= 365) {
-        return QString("over a year");
+    return "";
+}
+
+const char* healthTone(core::HealthLevel level) {
+    switch (level) {
+    case core::HealthLevel::Excellent: return "success";
+    case core::HealthLevel::Good:      return "info";
+    case core::HealthLevel::Fair:      return "warning";
+    case core::HealthLevel::AtRisk:    return "danger";
     }
-    return QString("%1 months").arg(std::max<std::int64_t>(1, days / 30));
+    return "plain";
+}
+
+// A count's colour: green when there is nothing to fix, else `problem`.
+const char* countTone(int count, const char* problem) {
+    return count == 0 ? "success" : problem;
 }
 
 }  // namespace
 
 SecurityPage::SecurityPage(QWidget* parent) : QWidget(parent) {
-    auto* card = new QFrame(this);
-    card->setObjectName("card");
-    makeGlass(card);
-
-    scroll_ = new QScrollArea(card);
-    scroll_->setObjectName("detailScroll");
+    scroll_ = new QScrollArea(this);
+    scroll_->setObjectName("securityScroll");
     scroll_->setWidgetResizable(true);
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    body_ = new QWidget;
-    body_->setObjectName("detailScrollBody");
-    scroll_->setWidget(body_);
-    new OverlayScrollBar(scroll_, card);
+    auto* body = new QWidget;
+    body->setObjectName("securityBody");
+    scroll_->setWidget(body);
 
-    auto* title = new QLabel("Password security", body_);
-    title->setObjectName("cardTitle");
-    summary_ = new QLabel(body_);
-    summary_->setObjectName("welcomeText");
-    summary_->setWordWrap(true);
-    auto* privacy = new QLabel("VAULT checks your passwords on this PC only, one at a time; nothing is sent anywhere, "
-                               "and no password is kept after it is checked.",
-                               body_);
-    privacy->setObjectName("hint");
-    privacy->setWordWrap(true);
-
-    auto* sectionsHost = new QWidget(body_);
-    sections_ = new QVBoxLayout(sectionsHost);
-    sections_->setContentsMargins(0, 0, 0, 0);
-    sections_->setSpacing(16);
-
-    auto* layout = new QVBoxLayout(body_);
-    layout->setContentsMargins(28, 24, 28, 24);
-    layout->setSpacing(8);
-    layout->addWidget(title);
-    layout->addWidget(summary_);
-    layout->addWidget(privacy);
-    layout->addSpacing(12);
-    layout->addWidget(sectionsHost);
-    layout->addStretch(1);
-
-    auto* cardLayout = new QVBoxLayout(card);
-    cardLayout->setContentsMargins(0, 0, 0, 0);
-    cardLayout->addWidget(scroll_);
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 0, 0, 0);
-    outer->addWidget(card);
-}
-
-QWidget* SecurityPage::addSection(SecuritySection section, const QString& iconName, const QString& title,
-                                  const QString& why, int count) {
-    auto* box = new QFrame(body_);
-    box->setObjectName("welcomeSection");
-    auto* icon = new QLabel(box);
-    icon->setPixmap(iconPixmap(iconName, QColor(count > 0 ? palette::kWarning : palette::kSuccess), 20));
-    auto* heading = new QLabel(QString("%1  ·  %2").arg(title).arg(count), box);
-    heading->setObjectName("welcomeTitle");
-    auto* whyLabel = new QLabel(count > 0 ? why : QString("Nothing here. Well done."), box);
-    whyLabel->setObjectName("hint");
-    whyLabel->setWordWrap(true);
-    auto* head = new QHBoxLayout;
-    head->setSpacing(10);
-    head->addWidget(icon);
-    head->addWidget(heading, 1);
-    auto* layout = new QVBoxLayout(box);
-    layout->setContentsMargins(16, 14, 16, 14);
-    layout->setSpacing(6);
-    layout->addLayout(head);
-    layout->addWidget(whyLabel);
-    sections_->addWidget(box);
-    anchors_.emplace_back(section, box);
-    return box;
-}
-
-QWidget* SecurityPage::addRow(QVBoxLayout* into, const core::Entry& entry, const QString& detail, bool addPassword) {
-    auto* row = new QFrame;
-    row->setObjectName("securityRow");
-    auto* title = new ElidedLabel(QString::fromStdString(entry.title), row);
-    title->setObjectName("welcomeRowTitle");
-    auto* detailLabel = new ElidedLabel(detail, row);
-    detailLabel->setObjectName("welcomeRowDetail");
-    auto* words = new QVBoxLayout;
-    words->setSpacing(1);
-    words->addWidget(title);
-    words->addWidget(detailLabel);
-    auto* open = new QPushButton("Open", row);
-    open->setObjectName("smallButton");
-    open->setCursor(Qt::PointingHandCursor);
-    open->setToolTip("Show it in the vault");
-    auto* change = new QPushButton(addPassword ? "Add password" : "Change password", row);
-    change->setObjectName("smallButton");
-    change->setProperty("accent", true);
-    change->setCursor(Qt::PointingHandCursor);
-    auto* line = new QHBoxLayout(row);
-    line->setContentsMargins(10, 6, 6, 6);
-    line->setSpacing(8);
-    line->addLayout(words, 1);
-    line->addWidget(open);
-    line->addWidget(change);
-    const qlonglong id = entry.id;
-    connect(open, &QPushButton::clicked, this, [this, id] { emit openRequested(id); });
-    connect(change, &QPushButton::clicked, this, [this, id] { emit changeRequested(id); });
-    into->addWidget(row);
-    return row;
-}
-
-void SecurityPage::setData(const std::vector<core::Entry>& entries, const core::AuditReport& report, bool checking,
-                           std::int64_t now) {
-    const int keep = scroll_->verticalScrollBar()->value();
-    clear();
-    std::unordered_map<std::int64_t, const core::Entry*> byId;
-    for (const core::Entry& entry : entries) {
-        byId[entry.id] = &entry;
-    }
-    auto detailOf = [](const core::Entry& entry) {
-        QStringList parts;
-        if (!entry.username.empty()) {
-            parts << QString::fromStdString(entry.username);
-        }
-        if (!entry.url.empty()) {
-            parts << QString::fromStdString(entry.url);
-        }
-        return parts.isEmpty() ? QString("No username or website") : parts.join(QString::fromUtf8("  ·  "));
+    // Each card is a glass panel holding one of the widgets.
+    auto glassCard = [this, body](QWidget* content) {
+        auto* card = new QFrame(body);
+        card->setObjectName("card");
+        makeGlass(card);
+        auto* inside = new QVBoxLayout(card);
+        inside->setContentsMargins(0, 0, 0, 0);
+        content->setParent(card);
+        inside->addWidget(content);
+        panels_.append(card);
+        return card;
     };
 
-    const int issues = report.issues();
-    summary_->setText(checking ? QString::fromUtf8("Checking your passwords… %1 of %2 done.")
-                                     .arg(report.checked).arg(report.with_password)
-                      : issues == 0 ? QString("Every credential looks fine.")
-                                    : QString("%1 %2 could be safer. Start at the top: weak and reused passwords matter most.")
-                                          .arg(issues).arg(issues == 1 ? "credential" : "credentials"));
+    health_ = new SecurityStatTile("shield-check", "Vault Health");
+    health_->setInfo("Your Security Score in a word. Excellent: 90 or more. Good: 75 to 89.\n"
+                     "Fair: 50 to 74. At risk: below 50.");
+    total_ = new SecurityStatTile("key", "Total Items");
+    total_->setToolTip("Every credential in your vault.");
+    weak_ = new SecurityStatTile("triangle-exclamation-point", "Weak Passwords");
+    weak_->setToolTip("Passwords that are easy to guess: short, very common, or built from obvious patterns.");
+    reused_ = new SecurityStatTile("copy", "Reused Passwords");
+    reused_->setToolTip("Credentials that share their password with another one. One leak opens all of them.");
+    noWebsite_ = new SecurityStatTile("link", "Missing Website");
+    noWebsite_->setToolTip("Credentials without a website saved. Not a risk, but VAULT can't open the site for you.");
+    auto* tiles = new QHBoxLayout;
+    tiles->setSpacing(layout::kGap);
+    for (SecurityStatTile* tile : {health_, total_, weak_, reused_, noWebsite_}) {
+        QFrame* card = glassCard(tile);
+        card->setFixedHeight(96);
+        tiles->addWidget(card, 1);
+    }
 
-    // Weak
-    {
-        QWidget* box = addSection(SecuritySection::Weak, "shield-exclamation-point", "Weak passwords",
-                                  "Easy to guess: short, common, or made of words and patterns attackers try first.",
-                                  static_cast<int>(report.weak.size()));
-        auto* layout = static_cast<QVBoxLayout*>(box->layout());
-        for (const std::int64_t id : report.weak) {
-            if (const auto it = byId.find(id); it != byId.end()) {
-                addRow(layout, *it->second, detailOf(*it->second), false);
-            }
-        }
-    }
-    // Reused
-    {
-        int count = 0;
-        for (const auto& group : report.reused) {
-            count += static_cast<int>(group.size());
-        }
-        QWidget* box = addSection(SecuritySection::Reused, "copy", "Reused passwords",
-                                  "One leak unlocks all of them. Give each its own password.", count);
-        auto* layout = static_cast<QVBoxLayout*>(box->layout());
-        for (const auto& group : report.reused) {
-            auto* label = new QLabel(QString("The same password, used %1 times:").arg(group.size()), box);
-            label->setObjectName("welcomeSectionTitle");
-            layout->addSpacing(4);
-            layout->addWidget(label);
-            for (const std::int64_t id : group) {
-                if (const auto it = byId.find(id); it != byId.end()) {
-                    addRow(layout, *it->second, detailOf(*it->second), false);
-                }
-            }
-        }
-    }
-    // Old
-    {
-        QWidget* box = addSection(SecuritySection::Old, "clock", "Old passwords",
-                                  "Not changed in over a year. Changing them limits the harm of a leak nobody noticed.",
-                                  static_cast<int>(report.old.size()));
-        auto* layout = static_cast<QVBoxLayout*>(box->layout());
-        for (const std::int64_t id : report.old) {
-            if (const auto it = byId.find(id); it != byId.end()) {
-                addRow(layout, *it->second,
-                       QString("Password set %1 ago").arg(ageText(now - core::password_date(*it->second))), false);
-            }
-        }
-    }
-    // No password
-    {
-        QWidget* box = addSection(SecuritySection::NoPassword, "key-round", "Without a password",
-                                  "Fine for a note or a sign-in by link; otherwise add the password.",
-                                  static_cast<int>(report.no_password.size()));
-        auto* layout = static_cast<QVBoxLayout*>(box->layout());
-        for (const std::int64_t id : report.no_password) {
-            if (const auto it = byId.find(id); it != byId.end()) {
-                addRow(layout, *it->second, detailOf(*it->second), true);
-            }
-        }
-    }
-    scroll_->verticalScrollBar()->setValue(keep);  // a refresh doesn't jump back to the top
+    score_ = new SecurityScoreCard;
+    checks_ = new SecurityChecksCard;
+    actions_ = new SecurityActionsCard;
+    auto* middle = new QHBoxLayout;
+    middle->setSpacing(layout::kGap);
+    middle->addWidget(glassCard(score_), 4);
+    middle->addWidget(glassCard(checks_), 6);
+    middle->addWidget(glassCard(actions_), 4);
+
+    overview_ = new OverviewCard;
+    recommendations_ = new RecommendationsCard;
+    auto* bottom = new QHBoxLayout;
+    bottom->setSpacing(layout::kGap);
+    bottom->addWidget(glassCard(overview_), 5);
+    bottom->addWidget(glassCard(recommendations_), 7);
+
+    auto* rows = new QVBoxLayout(body);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(layout::kGap);
+    rows->addLayout(tiles);
+    rows->addLayout(middle, 5);
+    rows->addLayout(bottom, 4);
+
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(scroll_);
+
+    connect(recommendations_, &RecommendationsCard::reviewRequested, this, &SecurityPage::reviewRequested);
+    connect(actions_, &SecurityActionsCard::reviewRequested, this, &SecurityPage::reviewRequested);
+    connect(actions_, &SecurityActionsCard::changeMasterRequested, this, &SecurityPage::changeMasterRequested);
+    connect(actions_, &SecurityActionsCard::generatorRequested, this, &SecurityPage::generatorRequested);
+    connect(actions_, &SecurityActionsCard::settingsRequested, this, &SecurityPage::settingsRequested);
+    clear();
 }
 
-void SecurityPage::showSection(SecuritySection section) {
-    // After the page has been laid out (it may have only just been shown), scroll to the section.
-    QTimer::singleShot(0, this, [this, section] {
-        for (const auto& [which, widget] : anchors_) {
-            if (which == section) {
-                sections_->activate();         // place the new sections now, not on the next pass
-                body_->layout()->activate();
-                body_->resize(scroll_->viewport()->width(), body_->layout()->sizeHint().height());
-                scroll_->verticalScrollBar()->setValue(widget->mapTo(body_, QPoint(0, 0)).y() - 16);
-                return;
-            }
-        }
-    });
+void SecurityPage::setState(const SecurityState& state) {
+    const core::AuditReport& report = state.report;
+    const bool checking = report.checking();
+
+    if (report.score) {
+        const core::HealthLevel level = core::health_level(*report.score);
+        health_->setValue(healthWord(level), healthTone(level));
+    } else {
+        health_->setValue(checking ? QString::fromUtf8("Checking…") : QString::fromUtf8("—"), "muted");
+    }
+    total_->setValue(QString::number(report.total), "plain");
+    // Weak and reused are only known once checked; until then the count can only grow.
+    const int weak = static_cast<int>(report.weak.size());
+    weak_->setValue(QString::number(weak), checking && weak == 0 ? "muted" : countTone(weak, "danger"));
+    const int reused = report.reused_count();
+    reused_->setValue(QString::number(reused), checking && reused == 0 ? "muted" : countTone(reused, "warning"));
+    const int noWebsite = static_cast<int>(report.no_website.size());
+    noWebsite_->setValue(QString::number(noWebsite), countTone(noWebsite, "warning"));
+
+    score_->setState(state);
+    checks_->setState(state);
+    actions_->setState(state);
+    overview_->setState(state);
+    recommendations_->setState(state);
 }
 
 void SecurityPage::clear() {
-    anchors_.clear();
-    while (QLayoutItem* item = sections_->takeAt(0)) {
-        delete item->widget();
-        delete item;
+    for (SecurityStatTile* tile : {health_, total_, weak_, reused_, noWebsite_}) {
+        tile->setValue(QString(), "plain");
     }
-    summary_->clear();
+    score_->clear();
+    checks_->clear();
+    actions_->clear();
+    overview_->clear();
+    recommendations_->clear();
 }
 
 }  // namespace vault::ui

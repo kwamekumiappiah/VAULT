@@ -93,6 +93,7 @@ QLineEdit* ChangeMasterDialog::box(const QString& placeholder) {
     edit->setMaxLength(256);
     edit->setPlaceholderText(placeholder);
     edit->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
+    spaceOutDots(edit);  // room between the dots, like Setup and the editor
     return edit;
 }
 

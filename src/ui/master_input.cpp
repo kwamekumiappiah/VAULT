@@ -1,6 +1,7 @@
 #include "ui/master_input.h"
 
 #include <QByteArray>
+#include <QFont>
 #include <QLineEdit>
 #include <QString>
 #include <QVariantAnimation>
@@ -11,6 +12,17 @@
 namespace vault::ui {
 
 namespace {
+
+constexpr qreal kMaskSpacing = 4.0;  // px between the dots of a hidden password, as in the editor
+
+void updateDotSpacing(QLineEdit* box) {
+    const bool dots = box->echoMode() == QLineEdit::Password && !box->text().isEmpty();
+    QFont font = box->font();
+    if (font.letterSpacing() != (dots ? kMaskSpacing : 0.0)) {
+        font.setLetterSpacing(QFont::AbsoluteSpacing, dots ? kMaskSpacing : 0.0);
+        box->setFont(font);
+    }
+}
 
 // Writes zeros through a volatile pointer, so the compiler can't skip it as "unused".
 void zero(void* data, std::size_t size) {
@@ -51,6 +63,14 @@ std::string takeMasterPassword(QLineEdit* box) {
     std::string result = masterPasswordBytes(box);
     box->clear();
     return result;
+}
+
+void spaceOutDots(QLineEdit* box) {
+    if (!box->property("dotsSpaced").toBool()) {  // follow the typing (once per box)
+        box->setProperty("dotsSpaced", true);
+        QObject::connect(box, &QLineEdit::textChanged, box, [box] { updateDotSpacing(box); });
+    }
+    updateDotSpacing(box);
 }
 
 void shakeWidget(QWidget* widget) {
