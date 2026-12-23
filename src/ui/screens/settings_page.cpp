@@ -878,33 +878,33 @@ QWidget* SettingsPage::buildRightColumn() {
     dataLayout->setSpacing(8);
     dataLayout->addLayout(heading("database", "Data & Maintenance", "Manage your vault data and storage.", data));
     dataLayout->addSpacing(4);
-    // B1: Backup and Restore work; Export and Import come in B2.
+    // B1: Backup, Restore and Manage Backups; B2: Export and Import.
     for (const auto& [iconName, title, hint, which] :
          {std::tuple{"hard-drive", "Backup Vault", "Save an encrypted copy, e.g. on a USB stick", 0},
           std::tuple{"cloud-upload", "Restore Backup", "Replace this vault with a backup", 1},
           std::tuple{"archive", "Manage Backups", "Your backups, and undo a restore", 4},
-          std::tuple{"external-link", "Export Vault", "Export your data", 2},
-          std::tuple{"import", "Import Data", "From another password manager", 3}}) {
-        const bool works = which < 2 || which == 4;
+          std::tuple{"external-link", "Export Vault", "A CSV file for another password manager", 2},
+          std::tuple{"import", "Import Data", "From Chrome, Bitwarden, 1Password and others", 3}}) {
         auto* row = new DataRowButton(data);
         row->setObjectName("dataRow");
         QSizePolicy grows(QSizePolicy::Preferred, QSizePolicy::Preferred);
         grows.setHeightForWidth(true);  // taller when the hint wraps
         row->setSizePolicy(grows);
-        row->setEnabled(works);
         row->setMinimumHeight(54);
-        if (works) {
+        {
             row->setCursor(Qt::PointingHandCursor);
-            row->setToolTip(which == 0   ? QString("The copy is your vault itself, still encrypted: it opens with the "
+            row->setToolTip(which == 2   ? QString("Writes every password, NOT encrypted, to a CSV file you can import "
+                                                   "elsewhere. It asks for your master password first.")
+                            : which == 3 ? QString("Reads a CSV file exported from another password manager or a "
+                                                   "browser. You see what will be added before anything is saved.")
+                            : which == 0 ? QString("The copy is your vault itself, still encrypted: it opens with the "
                                                    "master password (or recovery key) the vault has now.")
                             : which == 1 ? QString("Pick a backup file. Your current vault is kept next to it as a "
                                                    "safety copy.")
                                          : QString("See the backups you made, restore one, or switch back to the vault "
                                                    "from before your last restore."));
-        } else {
-            row->setToolTip("Coming in B2");
         }
-        const QColor tint(works ? palette::kColorSky : palette::kTextDisabled);
+        const QColor tint(palette::kColorSky);
         auto* rowIcon = new QLabel(row);
         rowIcon->setPixmap(iconPixmap(iconName, tint, 20));
         auto* words = new QVBoxLayout;
@@ -914,7 +914,7 @@ QWidget* SettingsPage::buildRightColumn() {
         hintLabel->setWordWrap(true);  // a long hint wraps; the row grows to fit it
         words->addWidget(hintLabel);
         auto* chevron = new QLabel(row);
-        chevron->setPixmap(iconPixmap("chevron-right", QColor(works ? palette::kTextMuted : palette::kTextDisabled), 16));
+        chevron->setPixmap(iconPixmap("chevron-right", QColor(palette::kTextMuted), 16));
         auto* rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(12, 6, 10, 6);
         rowLayout->setSpacing(10);
@@ -928,6 +928,10 @@ QWidget* SettingsPage::buildRightColumn() {
             connect(row, &QPushButton::clicked, this, &SettingsPage::restoreRequested);
         } else if (which == 4) {
             connect(row, &QPushButton::clicked, this, &SettingsPage::manageBackupsRequested);
+        } else if (which == 2) {
+            connect(row, &QPushButton::clicked, this, &SettingsPage::exportRequested);
+        } else if (which == 3) {
+            connect(row, &QPushButton::clicked, this, &SettingsPage::importRequested);
         }
     }
     lastBackup_ = new QWidget(data);

@@ -17,6 +17,7 @@
 #include "core/settings.h"
 #include "core/site_icon.h"
 #include "core/storage.h"
+#include "core/transfer.h"
 
 // An open, unlocked vault (M16): the one object the app talks to for everything that is stored.
 //
@@ -303,6 +304,28 @@ public:
     [[nodiscard]] static bool discard_before_restore(const std::filesystem::path& vault);
     // Takes a backup off settings().backups (the file itself stays). Needs the vault unlocked.
     [[nodiscard]] session::Status forget_backup(std::string_view path);
+
+    // --- Import and export (B2) ---
+
+    struct ImportResult {
+        std::vector<std::int64_t> credential_ids;  // what was added, for Undo
+        std::vector<std::int64_t> category_ids;    // categories made for the file's folders
+    };
+    // Adds `items` (as read by transfer::read_import; duplicates the person chose to skip already
+    // taken out) at the end of "My order", in ONE transaction: all of them or none. A folder
+    // becomes the category of the same name (upper/lower case ignored), made if there is none.
+    // The passwords are encrypted like any other; the caller wipes `items` afterwards.
+    [[nodiscard]] session::Status import_items(const std::vector<transfer::ImportedItem>& items, std::int64_t now,
+                                               ImportResult& result);
+    // Undo for import_items: deletes those credentials (the ones still there) and those
+    // categories if nothing is in them now.
+    [[nodiscard]] session::Status undo_import(const ImportResult& imported);
+    // Writes every credential, passwords included and NOT encrypted, to the CSV file `target`
+    // (transfer::export_header / export_row), after checking `master_password`. Written as
+    // `target`.part, then renamed. Each password is decrypted only while its line is written,
+    // and the line is wiped. `exported`: how many credentials.
+    [[nodiscard]] session::Status export_csv(const std::filesystem::path& target, std::string_view master_password,
+                                             std::size_t& exported);
 
     // What opens the backup: its master password, or its recovery code plus a new master password
     // (Argon2id at cost) that the restored vault gets.

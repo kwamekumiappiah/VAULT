@@ -77,6 +77,10 @@ add_library(vault_core STATIC
   src/core/crypto.cpp
   src/core/vault_file.h
   src/core/vault_file.cpp
+  src/core/csv.h
+  src/core/csv.cpp
+  src/core/transfer.h
+  src/core/transfer.cpp
   src/core/vault_session.h
   src/core/vault_session.cpp
   src/core/vault_audit.h
@@ -127,6 +131,10 @@ add_executable(vault
   src/ui/dialogs/confirm_dialog.cpp
   src/ui/dialogs/recovery_key_dialog.h
   src/ui/dialogs/recovery_key_dialog.cpp
+  src/ui/dialogs/export_dialog.h
+  src/ui/dialogs/export_dialog.cpp
+  src/ui/dialogs/import_dialog.h
+  src/ui/dialogs/import_dialog.cpp
   src/ui/dialogs/backups_dialog.h
   src/ui/dialogs/backups_dialog.cpp
   src/ui/dialogs/restore_backup_dialog.h

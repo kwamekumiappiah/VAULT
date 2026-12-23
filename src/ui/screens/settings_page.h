@@ -51,8 +51,10 @@ signals:
     void recoveryKeyRequested();           // Security & Privacy → Recovery key → Set up… / Replace…
     void removeRecoveryKeyRequested();     // Security & Privacy → Recovery key → Remove
     void backupRequested();                // Data & Maintenance → Backup Vault (B1)
-    void restoreRequested();
-    void manageBackupsRequested();  // B1: the Backups dialog               // Data & Maintenance → Restore Backup (B1)
+    void restoreRequested();               // Data & Maintenance → Restore Backup (B1)
+    void manageBackupsRequested();         // Data & Maintenance → Manage Backups (B1)
+    void exportRequested();                // Data & Maintenance → Export Vault (B2)
+    void importRequested();                // Data & Maintenance → Import Data (B2)
 
 private:
     enum class Section { General, Security, AutoLock, Generator, Backup, Appearance, Advanced, About };

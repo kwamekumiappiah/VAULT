@@ -80,6 +80,8 @@ opened); they never decorate or slow a task down.
 | Restore Backup (B1) | Switching between the backup's master password and its recovery key cross-fades the dialog's boxes | `kFast` (crossFade) |
 | Backups dialog (B1): Forget | the backup's row fades out, then the list gets shorter | `kFast` |
 | Backups dialog (B1): Delete safety copy | the row cross-fades to "Nothing to undo" | `kFast` |
+| Import preview (B2) | the first items fade in when the dialog opens, after the file was read | `kFast` |
+| Imported (B2) | "Imported N items" with Undo, like a delete's Undo message | the toast's own |
 | Recovery key dialog (R6) | The master-password step cross-fades into the new code (`crossFade`) | `kFast` |
 
 ## Ideas for later (suggest these when working on the area)

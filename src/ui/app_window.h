@@ -90,7 +90,11 @@ private:
     // session is touched by one thread at a time: never by the UI while `working_`.
     std::thread worker_;
     bool working_ = false;
-    bool toastUndoesRestore_ = false;  // the toast's Undo switches back instead of undoing a delete
+    // What the toast's Undo button undoes: a delete (the vault screen's), a restore (switch back)
+    // or an import (B2).
+    enum class ToastUndo { Delete, Restore, Import };
+    ToastUndo toastUndo_ = ToastUndo::Delete;
+    core::VaultSession::ImportResult lastImport_;  // what Undo after an import takes away
     // The master password's strength level (only the level), scored as it is typed in; handed to
     // the Vault Health card once the vault opens.
     std::optional<core::Strength> pendingMasterStrength_;
@@ -109,6 +113,9 @@ private:
     void backupVault();    // B1: Settings → Backup Vault
     void restoreBackup();  // B1: Settings → Restore Backup, or from the Unlock / Setup screen
     void manageBackups();  // B1: Settings → Manage Backups
+    void exportVault();  // B2: Settings → Export Vault
+    void importData();   // B2: Settings → Import Data
+    void undoImport();   // B2: Undo in the toast after an import
     void switchBack();     // B1: the safety copy back in place (Undo after a restore)
     // Restores chosen (already checked to look like a VAULT file); switchingBack: it is the
     // safety copy, and the dialog says so.

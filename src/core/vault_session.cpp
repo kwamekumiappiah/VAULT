@@ -1,6 +1,7 @@
 #include "core/vault_session.h"
 
 #include <algorithm>
+#include <fstream>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -8,6 +9,7 @@
 #include "core/password_generator.h"  // wipe_secret
 #include "core/record_format.h"
 #include "core/recovery_code.h"
+#include "core/text_rules.h"
 #include "core/vault_file.h"
 
 namespace vault::core {
@@ -1646,5 +1648,211 @@ Status VaultSession::restore_backup(const std::filesystem::path& backup, const s
     }
     result.items = items;
     return Status();
+}
+// ---------------------------------------------------------------------------------------------
+// Import and export (B2)
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::import_items(const std::vector<transfer::ImportedItem>& items, std::int64_t now,
+                                  ImportResult& result) {
+    result = ImportResult{};
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (items.empty()) {
+        return Status();
+    }
+    // Folders -> categories: an existing one by name (case ignored), or a new one.
+    std::map<std::string, std::int64_t> by_name;
+    for (const Category& category : data_.categories) {
+        by_name.emplace(ascii_lower(category.name), category.id);
+    }
+    std::vector<Category> new_categories;
+    std::int64_t next_category = next_category_id();
+    for (const transfer::ImportedItem& item : items) {
+        if (item.folder.empty() || by_name.count(ascii_lower(item.folder)) != 0) {
+            continue;
+        }
+        Category category;
+        category.id = next_category++;
+        category.name = item.folder;
+        category.icon = "folder";
+        by_name.emplace(ascii_lower(item.folder), category.id);
+        new_categories.push_back(category);
+    }
+
+    // The new credentials, and their passwords' bodies (made first: if one can't be stored,
+    // nothing at all is changed).
+    std::vector<Entry> new_entries;
+    std::vector<std::optional<SecretBytes>> bodies;
+    new_entries.reserve(items.size());
+    bodies.reserve(items.size());
+    std::int64_t next_credential = next_credential_id();
+    for (const transfer::ImportedItem& item : items) {
+        Entry entry = item.details;
+        entry.id = next_credential++;
+        entry.category_id = item.folder.empty() ? std::nullopt
+                                                : std::optional<std::int64_t>(by_name.at(ascii_lower(item.folder)));
+        entry.has_password = !item.password.empty();
+        if (entry.created_at <= 0) {
+            entry.created_at = now;
+        }
+        if (entry.updated_at <= 0) {
+            entry.updated_at = now;
+        }
+        if (entry.has_password) {
+            std::optional<SecretBytes> body = record::encode_password(item.password);
+            if (!body) {
+                for (Entry& e : new_entries) {
+                    wipe_entry(e);
+                }
+                wipe_entry(entry);
+                return invalid("A password is too long or isn't valid text");
+            }
+            bodies.push_back(std::move(body));
+        } else {
+            bodies.emplace_back();
+        }
+        new_entries.push_back(std::move(entry));
+    }
+
+    storage::Transaction transaction;
+    if (storage::Status status = storage::Transaction::begin(db_, transaction); !status.ok()) {
+        for (Entry& e : new_entries) {
+            wipe_entry(e);
+        }
+        return from_storage(status, "Could not start saving");
+    }
+    std::vector<Slot> category_slots;
+    std::vector<Slot> entry_slots;
+    Status status;
+    for (std::size_t i = 0; status.ok() && i < new_categories.size(); ++i) {
+        Slot slot{fresh_record_id(), static_cast<std::int64_t>(data_.categories.size() + i)};
+        status = put_category(slot.record, new_categories[i], slot.position);
+        category_slots.push_back(slot);
+    }
+    for (std::size_t i = 0; status.ok() && i < new_entries.size(); ++i) {
+        Slot slot{fresh_record_id(), static_cast<std::int64_t>(data_.entries.size() + i)};
+        status = put_credential(slot.record, new_entries[i], slot.position);
+        if (status.ok() && bodies[i]) {
+            status = from_crypto(vault_file::put_secret(db_, key_, slot.record, *bodies[i]), "Could not save a password");
+        }
+        entry_slots.push_back(slot);
+    }
+    if (status.ok()) {
+        status = from_storage(transaction.commit(), "Could not save the imported items");
+    }
+    if (!status.ok()) {
+        for (Entry& e : new_entries) {
+            wipe_entry(e);
+        }
+        return status;  // rolled back: nothing was added
+    }
+    for (std::size_t i = 0; i < new_categories.size(); ++i) {
+        category_slots_[new_categories[i].id] = category_slots[i];
+        result.category_ids.push_back(new_categories[i].id);
+        data_.categories.push_back(std::move(new_categories[i]));
+    }
+    for (std::size_t i = 0; i < new_entries.size(); ++i) {
+        credential_slots_[new_entries[i].id] = entry_slots[i];
+        result.credential_ids.push_back(new_entries[i].id);
+        data_.entries.push_back(std::move(new_entries[i]));
+    }
+    return Status();
+}
+
+Status VaultSession::undo_import(const ImportResult& imported) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    std::vector<std::int64_t> still_there;
+    for (const std::int64_t id : imported.credential_ids) {
+        if (credential_slots_.count(id) != 0) {
+            still_there.push_back(id);
+        }
+    }
+    if (Status status = delete_credentials(still_there); !status.ok()) {
+        return status;
+    }
+    for (const std::int64_t id : imported.category_ids) {
+        const bool empty = std::none_of(data_.entries.begin(), data_.entries.end(), [id](const Entry& e) {
+            return e.category_id && *e.category_id == id;
+        });
+        if (empty && category_slots_.count(id) != 0) {
+            if (Status status = delete_category(id, CategoryCredentials::KeepUncategorized); !status.ok()) {
+                return status;
+            }
+        }
+    }
+    return Status();
+}
+
+Status VaultSession::export_csv(const std::filesystem::path& target, std::string_view master_password,
+                                std::size_t& exported) {
+    exported = 0;
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    if (target.empty() || same_file(target, path_)) {
+        return invalid("An export can't replace the vault itself");
+    }
+    if (Status status = check_master_password(master_password); !status.ok()) {
+        return status;
+    }
+    const std::filesystem::path part = with_suffix(target, ".part");
+    remove_quietly(part);
+    Status status;
+    {
+        std::ofstream out;
+        out.rdbuf()->pubsetbuf(nullptr, 0);  // unbuffered: no copy of a line waits in a buffer
+        out.open(part, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return Status(ErrorCode::StorageFailed, "Could not create the export file");
+        }
+        const std::string header = transfer::export_header();
+        out.write(header.data(), static_cast<std::streamsize>(header.size()));
+        for (const Entry& entry : data_.entries) {
+            SecretBytes password;
+            if (entry.has_password) {
+                if (Status read = password_of(entry.id, password); !read.ok()) {
+                    status = read;
+                    break;
+                }
+            }
+            std::string folder;
+            if (entry.category_id) {
+                if (const Category* category = find_category(*entry.category_id)) {
+                    folder = category->name;
+                }
+            }
+            std::string line = transfer::export_row(
+                entry, std::string_view(reinterpret_cast<const char*>(password.data()), password.size()), folder);
+            out.write(line.data(), static_cast<std::streamsize>(line.size()));
+            wipe_secret(line);
+            if (!out) {
+                status = Status(ErrorCode::StorageFailed, "Could not write the export file");
+                break;
+            }
+            ++exported;
+        }
+        out.close();
+        if (status.ok() && !out) {
+            status = Status(ErrorCode::StorageFailed, "Could not finish the export file");
+        }
+    }
+    if (status.ok()) {
+        std::error_code error;
+        std::filesystem::remove(target, error);  // the person chose to replace it
+        std::filesystem::rename(part, target, error);
+        if (error) {
+            status = Status(ErrorCode::StorageFailed, "Could not finish the export file");
+        }
+    }
+    if (!status.ok()) {
+        exported = 0;
+        std::error_code ignored;
+        std::filesystem::remove(part, ignored);  // never leave half the passwords lying around
+    }
+    return status;
 }
 }  // namespace vault::core

@@ -1,5 +1,7 @@
 #include "ui/app_window.h"
 
+#include <algorithm>
+#include <iterator>
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QKeySequence>
@@ -13,6 +15,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLocale>
@@ -36,6 +39,8 @@
 #include "ui/dialogs/backups_dialog.h"
 #include "ui/dialogs/change_master_dialog.h"
 #include "ui/dialogs/confirm_dialog.h"
+#include "ui/dialogs/export_dialog.h"
+#include "ui/dialogs/import_dialog.h"
 #include "ui/dialogs/recovery_key_dialog.h"
 #include "ui/dialogs/restore_backup_dialog.h"
 #include "ui/services/site_icon_service.h"
@@ -173,19 +178,22 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_, &VaultScreen::notify, this, [this](const QString& message) { toast_->showMessage(message); });
     connect(vaultScreen_, &VaultScreen::undoOffered, this,
             [this](const QString& message, int durationMs) {
-                toastUndoesRestore_ = false;
+                toastUndo_ = ToastUndo::Delete;
                 toast_->showAction(message, "Undo", durationMs);
             });
     connect(vaultScreen_, &VaultScreen::undoClosed, this, [this] {
-        if (!toastUndoesRestore_) {
+        if (toastUndo_ == ToastUndo::Delete) {
             toast_->dismissAction();  // only a delete's Undo; a restore's stays
         }
     });
     // The toast's Undo: a delete's (the vault screen), or a restore's (switch back).
     connect(toast_, &Toast::actionTriggered, this, [this] {
-        if (toastUndoesRestore_) {
-            toastUndoesRestore_ = false;
+        const ToastUndo undo = toastUndo_;
+        toastUndo_ = ToastUndo::Delete;
+        if (undo == ToastUndo::Restore) {
             switchBack();
+        } else if (undo == ToastUndo::Import) {
+            undoImport();
         } else {
             vaultScreen_->undoDelete();
         }
@@ -240,6 +248,8 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_->settingsPage(), &SettingsPage::backupRequested, this, &AppWindow::backupVault);
     connect(vaultScreen_->settingsPage(), &SettingsPage::restoreRequested, this, &AppWindow::restoreBackup);
     connect(vaultScreen_->settingsPage(), &SettingsPage::manageBackupsRequested, this, &AppWindow::manageBackups);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::exportRequested, this, &AppWindow::exportVault);
+    connect(vaultScreen_->settingsPage(), &SettingsPage::importRequested, this, &AppWindow::importData);
     connect(unlockScreen_, &UnlockScreen::restoreRequested, this, &AppWindow::restoreBackup);
     connect(setupScreen_, &SetupScreen::restoreRequested, this, &AppWindow::restoreBackup);
     connect(lockWarning_, &Toast::actionTriggered, this, [this] {
@@ -687,6 +697,171 @@ void AppWindow::manageBackups() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Export and Import (B2)
+// ---------------------------------------------------------------------------------------------
+
+void AppWindow::exportVault() {
+    if (!session_.is_unlocked() || working_) {
+        return;
+    }
+    joinWorker();
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString name = QString("VAULT export %1.csv").arg(QDate::currentDate().toString("yyyy-MM-dd"));
+    const QString chosen = QFileDialog::getSaveFileName(this, "Export your vault (NOT encrypted)",
+                                                        QDir(folder).filePath(name), "CSV files (*.csv)");
+    if (chosen.isEmpty() || !session_.is_unlocked()) {
+        return;
+    }
+    const std::filesystem::path target(chosen.toStdWString());
+    ExportDialog dialog(
+        [this, target](const std::string& master, std::size_t& exported) {
+            return session_.export_csv(target, master, exported);
+        },
+        QFileInfo(chosen).fileName(), session_.data().entries.size(), this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const std::size_t items = dialog.exported();
+    toast_->showMessage(QString("Exported %1 %2. Delete the file after use.").arg(items).arg(items == 1 ? "item" : "items"),
+                        7000);
+}
+
+namespace {
+
+// Why a file can't be imported, in plain words.
+QString importProblem(core::transfer::ReadError error, std::size_t line, const QString& name) {
+    using core::transfer::ReadError;
+    switch (error) {
+        case ReadError::TooLarge:
+            return QString("\"%1\" is larger than 10 MB. A password manager's export is much smaller: is it the "
+                           "right file?").arg(name);
+        case ReadError::NotText:
+            return QString("\"%1\" isn't a CSV text file. If it's a spreadsheet, save it as \"CSV UTF-8\" first.")
+                .arg(name);
+        case ReadError::BadCsv:
+            return QString("\"%1\" can't be read as CSV: something is wrong on line %2 (a quote that is never "
+                           "closed, or text after one).").arg(name).arg(line);
+        case ReadError::TooManyRows:
+            return QString("\"%1\" has more than 20,000 rows.").arg(name);
+        case ReadError::NoColumns:
+            return QString("\"%1\" doesn't have the columns VAULT needs: its first line must name a password "
+                           "column and a name or website column.").arg(name);
+        case ReadError::Empty:
+            return QString("\"%1\" has no items, only the column names.").arg(name);
+        case ReadError::None:
+            break;
+    }
+    return QString();
+}
+
+}  // namespace
+
+void AppWindow::importData() {
+    if (!session_.is_unlocked() || working_) {
+        return;
+    }
+    joinWorker();
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);  // where exports land
+    core::transfer::ImportFile file;
+    QString chosen;
+    for (;;) {
+        chosen = QFileDialog::getOpenFileName(this, "Import passwords", folder, "CSV files (*.csv);;All files (*)");
+        if (chosen.isEmpty() || !session_.is_unlocked()) {
+            return;
+        }
+        folder = QFileInfo(chosen).absolutePath();
+        core::transfer::ReadError error = core::transfer::ReadError::TooLarge;
+        if (QFileInfo(chosen).size() <= static_cast<qint64>(core::transfer::kMaxImportBytes)) {
+            QFile in(chosen);
+            if (!in.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) {
+                ConfirmDialog cant("Can't open the file",
+                                   QString("VAULT can't read \"%1\". It may be open in another program.")
+                                       .arg(QFileInfo(chosen).fileName()),
+                                   "Choose another file", this, "Cancel", false);
+                if (cant.exec() != QDialog::Accepted) {
+                    return;
+                }
+                continue;
+            }
+            QByteArray bytes = in.readAll();  // the passwords, unencrypted: wiped right after reading
+            error = core::transfer::read_import(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
+                                                QDateTime::currentSecsSinceEpoch(), file);
+            bytes.fill('\0');
+        }
+        if (error == core::transfer::ReadError::None) {
+            break;
+        }
+        ConfirmDialog wrong("Can't import this file", importProblem(error, file.line, QFileInfo(chosen).fileName()),
+                            "Choose another file", this, "Cancel", false);
+        if (wrong.exec() != QDialog::Accepted) {
+            return;
+        }
+    }
+
+    core::transfer::mark_duplicates(file.items, session_.data().entries);
+    ImportDialog dialog(file, session_.data().categories, QFileInfo(chosen).fileName(), this);
+    const bool accepted = dialog.exec() == QDialog::Accepted && session_.is_unlocked();
+    if (!accepted) {
+        core::transfer::wipe_items(file.items);
+        return;
+    }
+    if (!dialog.includeDuplicates()) {
+        // The duplicates go (wiped first: they hold passwords too).
+        std::vector<core::transfer::ImportedItem> skipped;
+        auto keep = std::stable_partition(file.items.begin(), file.items.end(),
+                                          [](const core::transfer::ImportedItem& item) { return !item.duplicate; });
+        skipped.insert(skipped.end(), std::make_move_iterator(keep), std::make_move_iterator(file.items.end()));
+        file.items.erase(keep, file.items.end());
+        core::transfer::wipe_items(skipped);
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    core::VaultSession::ImportResult result;
+    const core::session::Status status = session_.import_items(file.items, QDateTime::currentSecsSinceEpoch(), result);
+    QApplication::restoreOverrideCursor();
+    core::transfer::wipe_items(file.items);
+    if (!status.ok()) {
+        toast_->showMessage(QString("Nothing was imported (%1).").arg(QString::fromStdString(status.message())), 7000);
+        return;
+    }
+    vaultScreen_->clearSensitiveData();  // the screens start again from what the vault now holds
+    wipeWorkingCopy();
+    showVault();
+
+    // The CSV file still holds every password unencrypted.
+    const QString name = QFileInfo(chosen).fileName();
+    ConfirmDialog remove("Delete the CSV file?",
+                         QString("\"%1\" still holds your passwords unencrypted. Delete it now that they're in "
+                                 "VAULT? It is deleted for good, not moved to the Recycle Bin. (On an SSD, Windows "
+                                 "can't promise every trace is gone, but nothing can open it any more.)")
+                             .arg(name),
+                         "Delete file", this, "Keep it");
+    if (remove.exec() == QDialog::Accepted && !QFile::remove(chosen)) {
+        ConfirmDialog failed("Couldn't delete the file",
+                             QString("Delete \"%1\" yourself: it holds your passwords unencrypted.").arg(name), "OK",
+                             this, "Close", false);
+        failed.exec();
+    }
+    const std::size_t items = result.credential_ids.size();
+    lastImport_ = std::move(result);
+    toastUndo_ = ToastUndo::Import;
+    toast_->showAction(QString("Imported %1 %2.").arg(items).arg(items == 1 ? "item" : "items"), "Undo", 10000);
+}
+
+void AppWindow::undoImport() {
+    if (!session_.is_unlocked() || lastImport_.credential_ids.empty()) {
+        return;
+    }
+    const core::session::Status status = session_.undo_import(lastImport_);
+    lastImport_ = core::VaultSession::ImportResult{};
+    vaultScreen_->clearSensitiveData();
+    wipeWorkingCopy();
+    showVault();
+    toast_->showMessage(status.ok() ? QString("Import undone.")
+                                    : QString("The import wasn't fully undone (%1).")
+                                          .arg(QString::fromStdString(status.message())),
+                        5000);
+}
 void AppWindow::switchBack() {
     const std::filesystem::path safety = core::VaultSession::before_restore_path(vaultPath_);
     if (working_ || !core::VaultSession::exists(safety)) {
@@ -753,7 +928,7 @@ void AppWindow::restoreFrom(const QString& chosen, bool switchingBack) {
         // Undo puts the vault from before back (it is the safety copy now): the same as Switch back.
         const QString count = QString("%1 %2").arg(items).arg(items == 1 ? "item" : "items");
         if (replacing) {
-            toastUndoesRestore_ = true;
+            toastUndo_ = ToastUndo::Restore;
             toast_->showAction(switchingBack ? QString("Switched back: %1.").arg(count)
                                              : QString("Backup restored: %1.").arg(count),
                                "Undo", 8000);
