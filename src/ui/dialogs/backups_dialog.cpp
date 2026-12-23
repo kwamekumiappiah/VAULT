@@ -1,4 +1,5 @@
 #include "ui/dialogs/backups_dialog.h"
+#include "ui/text.h"
 
 #include <algorithm>
 
@@ -66,8 +67,8 @@ QPushButton* smallPrimary(const QString& words, QWidget* parent) {
 // "23 Dec 2026, 14:05 (3 days ago)"
 QString when(const QDateTime& time) {
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
-    return QString("%1 (%2)").arg(QLocale().toString(time, "d MMM yyyy, HH:mm"),
-                                  QString::fromStdString(core::time_ago(time.toSecsSinceEpoch(), now)));
+    return QString("%1 (%2)").arg(QLocale().toString(time, Text::tr("d MMM yyyy, HH:mm")),
+                                  timeAgo(time.toSecsSinceEpoch(), now));
 }
 
 QFrame* rowFrame(QWidget* parent) {
@@ -83,17 +84,17 @@ BackupsDialog::BackupsDialog(const std::vector<core::BackupRecord>& backups, con
     : VaultDialog(parent), forget_(std::move(forget)), discard_(std::move(discard)), safetyCopy_(safetyCopy) {
     setFixedWidth(540);
 
-    auto* heading = text("Backups", "dialogTitle", this);
-    auto* intro = text("Restore a backup, or undo your last restore. Restoring always asks for the passwords first.",
+    auto* heading = text(Text::tr("Backups"), "dialogTitle", this);
+    auto* intro = text(Text::tr("Restore a backup, or undo your last restore. Restoring always asks for the passwords first."),
                        "subtitle", this);
 
     // 1. Before your last restore
-    auto* safetyHeading = text("Before your last restore", "backupSection", this);
+    auto* safetyHeading = text(Text::tr("Before your last restore"), "backupSection", this);
     safetyPart_ = new QWidget(this);
     buildSafetyPart();
 
     // 2. Your backups
-    auto* listHeading = text("Your backups", "backupSection", this);
+    auto* listHeading = text(Text::tr("Your backups"), "backupSection", this);
     auto* listArea = new QScrollArea(this);
     listArea->setObjectName("backupList");
     listArea->setFrameShape(QFrame::NoFrame);
@@ -104,7 +105,7 @@ BackupsDialog::BackupsDialog(const std::vector<core::BackupRecord>& backups, con
     listLayout_ = new QVBoxLayout(list);
     listLayout_->setContentsMargins(0, 0, 4, 0);
     listLayout_->setSpacing(8);
-    emptyList_ = text("No backups made yet. Use Backup Vault in Settings to make one; it is listed here.",
+    emptyList_ = text(Text::tr("No backups made yet. Use Backup Vault in Settings to make one; it is listed here."),
                       "dataRowHint", list);
     emptyList_->hide();
     listLayout_->addWidget(emptyList_);
@@ -124,11 +125,11 @@ BackupsDialog::BackupsDialog(const std::vector<core::BackupRecord>& backups, con
     problem_->hide();
 
     // 3. Another file, and Close
-    auto* another = new QPushButton("Restore from another file...", this);
+    auto* another = new QPushButton(Text::tr("Restore from another file..."), this);
     another->setObjectName("securityLink");
     another->setCursor(Qt::PointingHandCursor);
-    another->setToolTip("Pick a backup that isn't listed, e.g. one made on another PC.");
-    auto* close = new QPushButton("Close", this);
+    another->setToolTip(Text::tr("Pick a backup that isn't listed, e.g. one made on another PC."));
+    auto* close = new QPushButton(Text::tr("Close"), this);
     close->setDefault(true);
     auto* buttons = new QHBoxLayout;
     buttons->addWidget(another, 0, Qt::AlignVCenter);
@@ -172,8 +173,8 @@ void BackupsDialog::buildSafetyPart() {
         row->setContentsMargins(12, 10, 12, 10);
         row->setSpacing(10);
         row->addWidget(iconLabel("info", palette::kTextMuted, none), 0, Qt::AlignTop);
-        row->addWidget(text("Nothing to undo. When you restore a backup, the vault it replaces is kept here, so you "
-                            "can switch back.",
+        row->addWidget(text(Text::tr("Nothing to undo. When you restore a backup, the vault it replaces is kept here, so you "
+                            "can switch back."),
                             "dataRowHint", none),
                        1);
     }
@@ -188,12 +189,12 @@ void BackupsDialog::buildSafetyPart() {
     {
         auto* words = new QVBoxLayout;
         words->setSpacing(2);
-        words->addWidget(text("Your vault from before the restore", "dataRowTitle", copy));
-        words->addWidget(text(QString("Last changed %1").arg(when(info.lastModified())), "dataRowHint", copy));
-        auto* switchBack = smallPrimary("Switch back", copy);
-        switchBack->setToolTip("Puts this vault back. The one you have now becomes the safety copy, so you can "
-                               "switch again.");
-        auto* remove = iconButton("trash", "Delete the safety copy", copy);
+        words->addWidget(text(Text::tr("Your vault from before the restore"), "dataRowTitle", copy));
+        words->addWidget(text(QString(Text::tr("Last changed %1")).arg(when(info.lastModified())), "dataRowHint", copy));
+        auto* switchBack = smallPrimary(Text::tr("Switch back"), copy);
+        switchBack->setToolTip(Text::tr("Puts this vault back. The one you have now becomes the safety copy, so you can "
+                               "switch again."));
+        auto* remove = iconButton("trash", Text::tr("Delete the safety copy"), copy);
         auto* row = new QHBoxLayout(copy);
         row->setContentsMargins(12, 10, 10, 10);
         row->setSpacing(10);
@@ -203,15 +204,15 @@ void BackupsDialog::buildSafetyPart() {
         row->addWidget(remove, 0, Qt::AlignVCenter);
         connect(switchBack, &QPushButton::clicked, this, [this] { choose(Action::SwitchBack, safetyCopy_); });
         connect(remove, &QToolButton::clicked, this, [this, copy, none] {
-            ConfirmDialog confirm("Delete the safety copy?",
-                                  "You can't switch back to the vault from before the restore after this. Your "
-                                  "current vault and your backups stay as they are.",
-                                  "Delete", this);
+            ConfirmDialog confirm(Text::tr("Delete the safety copy?"),
+                                  Text::tr("You can't switch back to the vault from before the restore after this. Your "
+                                  "current vault and your backups stay as they are."),
+                                  Text::tr("Delete"), this);
             if (confirm.exec() != QDialog::Accepted) {
                 return;
             }
             if (!discard_()) {
-                problem_->setText("VAULT couldn't delete the safety copy. It may be open in another program.");
+                problem_->setText(Text::tr("VAULT couldn't delete the safety copy. It may be open in another program."));
                 problem_->show();
                 return;
             }
@@ -234,22 +235,22 @@ QWidget* BackupsDialog::backupRow(const core::BackupRecord& backup) {
     auto* name = text(info.fileName(), "dataRowTitle", frame, false);
     name->setToolTip(QDir::toNativeSeparators(path));
     words->addWidget(name);
-    words->addWidget(text(QString("Made %1\nin %2")
+    words->addWidget(text(QString(Text::tr("Made %1\nin %2"))
                               .arg(when(QDateTime::fromSecsSinceEpoch(backup.at)),
                                    QDir::toNativeSeparators(info.absolutePath())),
                           "dataRowHint", frame));
     if (!found) {
-        words->addWidget(text("Not found: plug in the drive it's on, or pick it with \"Restore from another file\".",
+        words->addWidget(text(Text::tr("Not found: plug in the drive it's on, or pick it with \"Restore from another file\"."),
                               "backupMissing", frame));
     }
 
-    auto* restore = smallPrimary("Restore", frame);
+    auto* restore = smallPrimary(Text::tr("Restore"), frame);
     restore->setEnabled(found);
-    restore->setToolTip(found ? QString("Replace your vault with this backup. It asks for the passwords first.")
-                              : QString("The file isn't there."));
-    auto* show = iconButton("folder", "Show in folder", frame);
+    restore->setToolTip(found ? QString(Text::tr("Replace your vault with this backup. It asks for the passwords first."))
+                              : QString(Text::tr("The file isn't there.")));
+    auto* show = iconButton("folder", Text::tr("Show in folder"), frame);
     show->setEnabled(found);
-    auto* forget = iconButton("x", "Take it off this list (the file stays)", frame);
+    auto* forget = iconButton("x", Text::tr("Take it off this list (the file stays)"), frame);
 
     auto* row = new QHBoxLayout(frame);
     row->setContentsMargins(12, 10, 10, 10);
@@ -265,7 +266,7 @@ QWidget* BackupsDialog::backupRow(const core::BackupRecord& backup) {
     connect(restore, &QPushButton::clicked, this, [this, path] { choose(Action::Restore, path); });
     connect(show, &QToolButton::clicked, this, [path] {
         // Opens File Explorer with the file selected.
-        QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)});
+        QProcess::startDetached("explorer.exe", {QStringLiteral("/select,"), QDir::toNativeSeparators(path)});
     });
     const std::string stored = backup.path;
     connect(forget, &QToolButton::clicked, this, [this, frame, stored] { forgetRow(frame, stored); });
@@ -274,7 +275,7 @@ QWidget* BackupsDialog::backupRow(const core::BackupRecord& backup) {
 
 void BackupsDialog::forgetRow(QWidget* row, const std::string& storedPath) {
     if (!forget_(storedPath)) {
-        problem_->setText("VAULT couldn't save the change. Try again.");
+        problem_->setText(Text::tr("VAULT couldn't save the change. Try again."));
         problem_->show();
         return;
     }

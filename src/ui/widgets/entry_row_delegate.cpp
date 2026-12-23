@@ -1,4 +1,5 @@
 #include "ui/widgets/entry_row_delegate.h"
+#include "ui/text.h"
 
 #include <QAbstractItemView>
 #include <QCursor>
@@ -330,7 +331,7 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
 
     const QString foundIn = index.data(EntryListModel::FoundInRole).toString();
     const int foundWidth = foundIn.isEmpty() ? 0 : domainMetrics.horizontalAdvance(foundIn);
-    const int gap = domain.isEmpty() || foundIn.isEmpty() ? 0 : domainMetrics.horizontalAdvance(QStringLiteral("  \u00B7  "));
+    const int gap = domain.isEmpty() || foundIn.isEmpty() ? 0 : domainMetrics.horizontalAdvance(Text::tr("  \u00B7  "));
     const int domainWidth = std::max(0, width - foundWidth - gap);
     const QRectF domainRect(parts.text.left(), top + titleMetrics.height() + 2, domainWidth, domainMetrics.height());
     const QString domainShown = domainMetrics.elidedText(domain, Qt::ElideRight, domainWidth);
@@ -340,7 +341,7 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     painter->drawText(domainRect, Qt::AlignLeft | Qt::AlignVCenter, domainShown);
     if (!foundIn.isEmpty()) {
         const qreal x = parts.text.left() + domainMetrics.horizontalAdvance(domainShown);
-        const QString text = (domainShown.isEmpty() ? QString() : QStringLiteral("  \u00B7  ")) + foundIn;
+        const QString text = (domainShown.isEmpty() ? QString() : Text::tr("  \u00B7  ")) + foundIn;
         painter->setPen(QColor(palette::kColorSky));
         painter->drawText(QRectF(x, domainRect.top(), parts.text.right() - x, domainRect.height()),
                           Qt::AlignLeft | Qt::AlignVCenter, domainMetrics.elidedText(text, Qt::ElideRight, static_cast<int>(parts.text.right() - x)));
@@ -602,11 +603,11 @@ bool EntryRowDelegate::helpEvent(QHelpEvent* event, QAbstractItemView* view, con
         const QPointF at = event->pos();
         QString tip;
         if (parts.star.contains(at)) {
-            tip = index.data(EntryListModel::FavoriteRole).toBool() ? "Remove from favorites" : "Add to favorites";
+            tip = index.data(EntryListModel::FavoriteRole).toBool() ? Text::tr("Remove from favorites") : Text::tr("Add to favorites");
         } else if (parts.menu.contains(at)) {
-            tip = "More actions";
+            tip = Text::tr("More actions");
         } else if (!parts.chip.isEmpty() && parts.chip.contains(at)) {
-            tip = "Category: " + chip;
+            tip = Text::tr("Category: ") + chip;
         } else if (parts.text.contains(at)) {
             // A title cut with "…": the full one.
             const QString title = index.data(EntryListModel::TitleRole).toString();

@@ -1,4 +1,5 @@
 #include "ui/dialogs/category_dialog.h"
+#include "ui/text.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -132,13 +133,17 @@ protected:
 
 // What the search box matches: the friendly name, the group, and Lucide's tags,
 // so "money" finds the piggy bank and "travel" finds the whole Travel & places page.
-QString searchText(const IconChoice& choice, const char* groupTitle) {
-    return QString("%1 %2 %3").arg(choice.label, groupTitle, choice.keywords).toLower();
+// An icon's name, e.g. "Folder", in the chosen language (icon_catalog marks them, context "Icon").
+QString iconName(const IconChoice& choice) { return QCoreApplication::translate("Icon", choice.label); }
+
+QString searchText(const IconChoice& choice, const QString& groupTitle) {
+    // The name in the chosen language and in English, so both find it (L3).
+    return QString("%1 %2 %3 %4").arg(iconName(choice), QString(choice.label), groupTitle, choice.keywords).toLower();
 }
 
-void addIconItem(QListWidget* list, const IconChoice& choice, const char* groupTitle) {
+void addIconItem(QListWidget* list, const IconChoice& choice, const QString& groupTitle) {
     auto* item = new QListWidgetItem(icon(choice.icon, QColor(palette::kTextSecondary), kIconSize), QString(), list);
-    item->setToolTip(choice.label);
+    item->setToolTip(iconName(choice));
     item->setData(kIconRole, QString(choice.icon));
     item->setData(kSearchRole, searchText(choice, groupTitle));
 }
@@ -300,14 +305,14 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
     const bool editing = mode == Mode::Edit;
 
     // --- Heading and the close button ---
-    auto* heading = new QLabel(editing ? "Edit category" : "New category", this);
+    auto* heading = new QLabel(editing ? Text::tr("Edit category") : Text::tr("New category"), this);
     heading->setObjectName("dialogTitle");
     auto* closeButton = new QToolButton(this);
     closeButton->setObjectName("dialogClose");
     closeButton->setIcon(icon("x", QColor(palette::kTextSecondary), 16));
     closeButton->setIconSize(QSize(16, 16));
     closeButton->setFixedSize(30, 28);
-    closeButton->setToolTip("Close (Esc)");
+    closeButton->setToolTip(Text::tr("Close (Esc)"));
     closeButton->setCursor(Qt::PointingHandCursor);
     closeButton->setFocusPolicy(Qt::NoFocus);  // Esc does the same from the keyboard
     auto* top = new QHBoxLayout;
@@ -321,19 +326,19 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
     previewLayout->setContentsMargins(14, 6, 10, 6);
     previewLayout->setSpacing(2);
     if (editing) {
-        const PreviewRow current = addPreviewRow(previewCard, previewLayout, "Currently", count);
+        const PreviewRow current = addPreviewRow(previewCard, previewLayout, Text::tr("Currently"), count);
         current.icon->setPixmap(iconPixmap(icon_, QColor(palette::kTextSecondary), kPreviewIconSize));
         current.name->setText(name);
     }
-    const PreviewRow after = addPreviewRow(previewCard, previewLayout, editing ? "After saving" : "Preview", count);
+    const PreviewRow after = addPreviewRow(previewCard, previewLayout, editing ? Text::tr("After saving") : Text::tr("Preview"), count);
     previewIcon_ = after.icon;
     previewName_ = after.name;
 
     // --- Name ---
-    auto* nameLabel = new QLabel("Name", this);
+    auto* nameLabel = new QLabel(Text::tr("Name"), this);
     nameLabel->setObjectName("fieldName");
     nameEdit_ = new QLineEdit(name, this);
-    nameEdit_->setPlaceholderText("e.g. Travel");
+    nameEdit_->setPlaceholderText(Text::tr("e.g. Travel"));
     nameEdit_->setMaxLength(64);  // the real limit (32) is explained by the message below
     problem_ = new QLabel(this);
     problem_->setObjectName("fieldError");
@@ -361,10 +366,10 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
     });
 
     // --- Icons: search, group chips, one page per group, page arrows ---
-    auto* iconLabel = new QLabel("Icon", this);
+    auto* iconLabel = new QLabel(Text::tr("Icon"), this);
     iconLabel->setObjectName("fieldName");
     auto* iconSearch = new QLineEdit(this);
-    iconSearch->setPlaceholderText("Search icons, e.g. money, travel, music");
+    iconSearch->setPlaceholderText(Text::tr("Search icons, e.g. money, travel, music"));
     iconSearch->setClearButtonEnabled(true);
     iconSearch->addAction(icon("search", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
 
@@ -382,7 +387,7 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
         const int index = static_cast<int>(groupLists_.size());
         QListWidget* list = makeIconList();
         for (const IconChoice& choice : spec.icons) {
-            addIconItem(list, choice, spec.title);
+            addIconItem(list, choice, Text::tr(spec.title));
             if (startPage < 0 && icon_ == choice.icon) {
                 // Open on the current icon's page (its first one, if Shopping shares it).
                 startPage = index;
@@ -391,10 +396,10 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
         pages_->addWidget(list);
         groupLists_.push_back(list);
 
-        auto* chip = new QPushButton(chipLabel(spec.title), this);
+        auto* chip = new QPushButton(chipLabel(Text::tr(spec.title)), this);
         chip->setObjectName("groupChip");
         chip->setCheckable(true);
-        chip->setToolTip(spec.title);
+        chip->setToolTip(Text::tr(spec.title));
         chip->setCursor(Qt::PointingHandCursor);
         chip->setFocusPolicy(Qt::TabFocus);
         chip->setAutoDefault(false);  // Enter in the name field never "clicks" a chip
@@ -405,7 +410,7 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
     auto* resultsPage = new QWidget(pages_);
     auto* resultsLayout = new QVBoxLayout(resultsPage);
     resultsLayout->setContentsMargins(0, 0, 0, 0);
-    noResults_ = new QLabel("No icons match. Try another word, or clear the search.", resultsPage);
+    noResults_ = new QLabel(Text::tr("No icons match. Try another word, or clear the search."), resultsPage);
     noResults_->setObjectName("hint");
     noResults_->setAlignment(Qt::AlignCenter);
     results_ = makeIconList();
@@ -429,11 +434,11 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
     previousPage_ = new QToolButton(this);
     previousPage_->setObjectName("pageButton");
     previousPage_->setIcon(icon("chevron-left", QColor(palette::kTextPrimary), 18));
-    previousPage_->setToolTip("Previous group");
+    previousPage_->setToolTip(Text::tr("Previous group"));
     nextPage_ = new QToolButton(this);
     nextPage_->setObjectName("pageButton");
     nextPage_->setIcon(icon("chevron-right", QColor(palette::kTextPrimary), 18));
-    nextPage_->setToolTip("Next group");
+    nextPage_->setToolTip(Text::tr("Next group"));
     for (QToolButton* button : {previousPage_, nextPage_}) {
         button->setIconSize(QSize(18, 18));
         button->setFixedSize(34, 30);
@@ -488,9 +493,9 @@ CategoryDialog::CategoryDialog(Mode mode, const QString& name, const QString& ic
             [this](const QVariant& offset) { nameEdit_->move(shakeBaseX_ + offset.toInt(), nameEdit_->y()); });
 
     // --- Buttons ---
-    auto* cancelButton = new QPushButton("Cancel", this);
+    auto* cancelButton = new QPushButton(Text::tr("Cancel"), this);
     cancelButton->setAutoDefault(false);  // Enter never cancels
-    saveButton_ = new QPushButton("Save", this);
+    saveButton_ = new QPushButton(Text::tr("Save"), this);
     saveButton_->setObjectName("primaryButton");
     saveButton_->setDefault(true);  // Enter presses Save (when it's enabled)
     auto* buttons = new QHBoxLayout;
@@ -663,8 +668,8 @@ void CategoryDialog::showPage(int index, bool animate) {
     } else {
         pages_->setCurrentIndex(target);
     }
-    pageTitle_->setText(QString("%1  ·  %2 of %3")
-                            .arg(QString(iconGroups()[static_cast<std::size_t>(target)].title))
+    pageTitle_->setText(QString(Text::tr("%1  ·  %2 of %3"))
+                            .arg(Text::tr(iconGroups()[static_cast<std::size_t>(target)].title))
                             .arg(target + 1)
                             .arg(count));
     previousPage_->setEnabled(target > 0);
@@ -736,9 +741,9 @@ void CategoryDialog::search(const QString& text) {
         QSet<QString> added;  // an icon can be on two pages (Shopping shares some); list it once
         for (const IconGroupSpec& spec : iconGroups()) {
             for (const IconChoice& choice : spec.icons) {
-                if (searchText(choice, spec.title).contains(needle) && !added.contains(choice.icon)) {
+                if (searchText(choice, Text::tr(spec.title)).contains(needle) && !added.contains(choice.icon)) {
                     added.insert(choice.icon);
-                    addIconItem(results_, choice, spec.title);
+                    addIconItem(results_, choice, Text::tr(spec.title));
                 }
             }
         }
@@ -747,7 +752,7 @@ void CategoryDialog::search(const QString& text) {
     noResults_->setVisible(found == 0);
     results_->setVisible(found > 0);
     pages_->setCurrentIndex(pages_->count() - 1);
-    pageTitle_->setText(found == 1 ? QString("1 icon found") : QString("%1 icons found").arg(found));
+    pageTitle_->setText(Text::tr("%n icon(s) found", nullptr, static_cast<int>(found)));
     previousPage_->setEnabled(false);  // the arrows are for browsing groups, not results
     nextPage_->setEnabled(false);
     chooseIcon(icon_, false);  // keep the chosen icon highlighted if it's among the results
@@ -765,19 +770,19 @@ void CategoryDialog::updateState() {
     case core::NameProblem::Empty:
         // Say nothing while the field is simply empty (unless Enter was pressed on it);
         // complain about spaces-only straight away.
-        message = nameEdit_->text().isEmpty() && !insistOnName_ ? QString() : QString("Enter a name.");
+        message = nameEdit_->text().isEmpty() && !insistOnName_ ? QString() : QString(Text::tr("Enter a name."));
         break;
     case core::NameProblem::TooLong:
-        message = QString("Use %1 characters or fewer.").arg(core::kMaxCategoryNameLength);
+        message = QString(Text::tr("Use %1 characters or fewer.")).arg(core::kMaxCategoryNameLength);
         break;
     case core::NameProblem::NoLetters:
-        message = QString("Use at least one letter or number.");
+        message = QString(Text::tr("Use at least one letter or number."));
         break;
     case core::NameProblem::Duplicate:
-        message = QString("A category called “%1” already exists.").arg(shown);
+        message = QString(Text::tr("A category called “%1” already exists.")).arg(shown);
         break;
     case core::NameProblem::Reserved:
-        message = QString("“%1” is used by VAULT itself. Choose another name.").arg(shown);
+        message = QString(Text::tr("“%1” is used by VAULT itself. Choose another name.")).arg(shown);
         break;
     }
     const bool appearing = !message.isEmpty() && problem_->isHidden();
@@ -793,7 +798,7 @@ void CategoryDialog::updateState() {
     saveButton_->setEnabled(problem == core::NameProblem::None);
 
     // Live preview of the category as it will look in the sidebar.
-    previewName_->setText(shown.isEmpty() ? QString("(no name yet)") : shown);
+    previewName_->setText(shown.isEmpty() ? QString(Text::tr("(no name yet)")) : shown);
 }
 
 void CategoryDialog::rejectName() {

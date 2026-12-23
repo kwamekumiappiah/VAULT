@@ -1,10 +1,13 @@
 #include "ui/generator_support.h"
+#include "ui/text.h"
 
 #include <QFile>
+#include <QLocale>
 #include <QRegularExpressionValidator>
 #include <QPainter>
 #include <QVariantAnimation>
 #include <algorithm>
+#include <utility>
 
 #include "ui/motion.h"
 #include "ui/palette.h"
@@ -13,14 +16,58 @@ namespace vault::ui {
 
 QString strengthName(core::Strength strength) {
     switch (strength) {
-    case core::Strength::Weak: return "Weak";
-    case core::Strength::Fair: return "Fair";
-    case core::Strength::Good: return "Good";
-    case core::Strength::Strong: return "Strong";
-    case core::Strength::VeryStrong: return "Very Strong";
-    case core::Strength::Excellent: return "Excellent";
+    case core::Strength::Weak: return Text::tr("Weak");
+    case core::Strength::Fair: return Text::tr("Fair");
+    case core::Strength::Good: return Text::tr("Good");
+    case core::Strength::Strong: return Text::tr("Strong");
+    case core::Strength::VeryStrong: return Text::tr("Very Strong");
+    case core::Strength::Excellent: return Text::tr("Excellent");
     }
     return {};
+}
+
+QString describeDuration(double seconds) {
+    if (!(seconds >= 1)) {
+        return Text::tr("instantly");
+    }
+    constexpr double kMinute = 60, kHour = 3600, kDay = 86400, kYear = 365.25 * kDay;
+    const auto whole = [](double value) { return static_cast<int>(std::min(value, 2.0e9)); };
+    if (seconds < kMinute) {
+        return Text::tr("%n second(s)", nullptr, whole(seconds));
+    }
+    if (seconds < kHour) {
+        return Text::tr("%n minute(s)", nullptr, whole(seconds / kMinute));
+    }
+    if (seconds < kDay) {
+        return Text::tr("%n hour(s)", nullptr, whole(seconds / kHour));
+    }
+    if (seconds < kYear) {
+        return Text::tr("%n day(s)", nullptr, whole(seconds / kDay));
+    }
+    const double years = seconds / kYear;
+    if (years < 1000) {
+        return Text::tr("%n year(s)", nullptr, whole(years));
+    }
+    if (years >= 1e21) {
+        return Text::tr("more than a sextillion years");
+    }
+    const std::pair<double, QString> scales[] = {
+        {1e18, Text::tr("%1 quintillion years")}, {1e15, Text::tr("%1 quadrillion years")},
+        {1e12, Text::tr("%1 trillion years")},    {1e9, Text::tr("%1 billion years")},
+        {1e6, Text::tr("%1 million years")},      {1e3, Text::tr("%1 thousand years")}};
+    for (const auto& [size, words] : scales) {
+        if (years >= size) {
+            const double value = years / size;
+            // "3.5", "12", "3" (not "3.0"), with the language's decimal mark.
+            QString number = QLocale().toString(value, 'f', value < 10 ? 1 : 0);
+            const QString zero = QLocale().decimalPoint() + QStringLiteral("0");
+            if (number.endsWith(zero)) {
+                number.chop(zero.size());
+            }
+            return words.arg(number);
+        }
+    }
+    return Text::tr("%n year(s)", nullptr, whole(years));
 }
 
 QColor strengthColor(core::Strength strength) {
@@ -152,7 +199,7 @@ NumberBox::NumberBox(QWidget* parent) : QLineEdit(parent) {
 void NumberBox::setRange(int low, int high) {
     low_ = low;
     high_ = high;
-    setToolTip(QString("Type a number from %1 to %2").arg(low).arg(high));
+    setToolTip(QString(Text::tr("Type a number from %1 to %2")).arg(low).arg(high));
 }
 
 void NumberBox::setValue(int value) {

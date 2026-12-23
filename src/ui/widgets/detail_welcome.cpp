@@ -1,4 +1,5 @@
 #include "ui/widgets/detail_welcome.h"
+#include "ui/text.h"
 
 #include <QFrame>
 #include <QGridLayout>
@@ -155,11 +156,11 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
     statsRow->addWidget(makeTile(categories_, categoriesCaption_, "categories", stats_));
     statsRow->addStretch();
 
-    auto* newItem = new QPushButton("New credential", content_);
+    auto* newItem = new QPushButton(Text::tr("New credential"), content_);
     newItem->setObjectName("primaryButton");
     newItem->setIcon(icon("plus", QColor(palette::kTextOnAccent), 16));
     newItem->setCursor(Qt::PointingHandCursor);
-    search_ = new QPushButton("Search", content_);
+    search_ = new QPushButton(Text::tr("Search"), content_);
     search_->setIcon(icon("search", QColor(palette::kTextSecondary), 16));
     search_->setCursor(Qt::PointingHandCursor);
     connect(newItem, &QPushButton::clicked, this, &DetailWelcome::newItemRequested);
@@ -178,11 +179,11 @@ DetailWelcome::DetailWelcome(QWidget* parent) : QWidget(parent), refresh_(new QT
     // The keyboard tips wrap onto more lines in a narrow panel (a fixed row held it too wide).
     auto* tipsBox = new FlowBox(content_, 14, true);
     tips_ = tipsBox;
-    tipsBox->add(makeTip("Ctrl+N", "new credential", tipsBox));
-    tipsBox->add(makeTip("Ctrl+F", "search", tipsBox));
-    tipsBox->add(makeTip("Ctrl+E", "edit", tipsBox));
+    tipsBox->add(makeTip(Text::tr("Ctrl+N"), Text::tr("new credential"), tipsBox));
+    tipsBox->add(makeTip(Text::tr("Ctrl+F"), "search", tipsBox));
+    tipsBox->add(makeTip(Text::tr("Ctrl+E"), "edit", tipsBox));
     tipsBox->add(makeTip("↑ ↓", "move", tipsBox));
-    tipsBox->add(makeTip("Enter", "open", tipsBox));
+    tipsBox->add(makeTip(Text::tr("Enter"), "open", tipsBox));
 
     auto* layout = new QVBoxLayout(content_);
     layout->setContentsMargins(16, 16, 16, 24);  // must fit the narrowest panel (no sideways scrolling)
@@ -213,18 +214,19 @@ void DetailWelcome::setData(const WelcomeData& data) {
     }
     data_ = data;
     const bool empty = data.items == 0;
-    heading_->setText(empty ? "Nothing here yet" : "Your vault at a glance");
-    text_->setText(empty ? "Add your first credential to start filling your vault."
-                         : "Pick a credential on the left to see its details.");
+    heading_->setText(empty ? Text::tr("Nothing here yet") : Text::tr("Your vault at a glance"));
+    text_->setText(empty ? Text::tr("Add your first credential to start filling your vault.")
+                         : Text::tr("Pick a credential on the left to see its details."));
     stats_->setVisible(!empty);
     search_->setVisible(!empty);
     sectionsHost_->setVisible(!empty);
     items_->setText(QString::number(data.items));
     favorites_->setText(QString::number(data.favorites));
     categories_->setText(QString::number(data.categories));
-    itemsCaption_->setText(data.items == 1 ? "credential" : "credentials");
-    favoritesCaption_->setText(data.favorites == 1 ? "favorite" : "favorites");
-    categoriesCaption_->setText(data.categories == 1 ? "category" : "categories");
+    // The word under each big number (the number itself is shown above it).
+    itemsCaption_->setText(Text::tr("credential(s)", "under a count", data.items));
+    favoritesCaption_->setText(Text::tr("favorite(s)", "under a count", data.favorites));
+    categoriesCaption_->setText(Text::tr("category(s)", "under a count", data.categories));
     rebuildSections();
 }
 
@@ -245,12 +247,12 @@ void DetailWelcome::rebuildSections() {
     if (data_.items == 0) {
         return;
     }
-    sections_.push_back(makeSection("clock", "Recently used",
-                                    makeItemList(data_.recentlyUsed, "Credentials you copy, reveal or open appear here.")));
-    sections_.push_back(makeSection("pencil", "Recently changed",
-                                    makeItemList(data_.recentlyChanged, "Nothing added or edited yet.")));
-    sections_.push_back(makeSection("tag", "Popular tags", makeTagCloud()));
-    sections_.push_back(makeSection("circle-exclamation-point", "Needs attention", makeAttention()));
+    sections_.push_back(makeSection("clock", Text::tr("Recently used"),
+                                    makeItemList(data_.recentlyUsed, Text::tr("Credentials you copy, reveal or open appear here."))));
+    sections_.push_back(makeSection("pencil", Text::tr("Recently changed"),
+                                    makeItemList(data_.recentlyChanged, Text::tr("Nothing added or edited yet."))));
+    sections_.push_back(makeSection("tag", Text::tr("Popular tags"), makeTagCloud()));
+    sections_.push_back(makeSection("circle-exclamation-point", Text::tr("Needs attention"), makeAttention()));
     placeSections();
 }
 
@@ -313,7 +315,7 @@ QWidget* DetailWelcome::makeItemList(const QVector<WelcomeItem>& items, const QS
         auto* row = new QPushButton(list);
         row->setObjectName("welcomeRow");
         row->setCursor(Qt::PointingHandCursor);
-        row->setToolTip(QString("Open \"%1\"").arg(item.title));
+        row->setToolTip(QString(Text::tr("Open \"%1\"")).arg(item.title));
         auto* monogram = new EntryIconLabel(kRowMonogram, row);
         monogram->setEntry(item.title, item.website);
         auto* title = new ElidedLabel(item.title, row);
@@ -343,7 +345,7 @@ QWidget* DetailWelcome::makeItemList(const QVector<WelcomeItem>& items, const QS
 
 QWidget* DetailWelcome::makeTagCloud() {
     if (data_.topTags.isEmpty()) {
-        auto* empty = new QLabel("Add tags to credentials to group them in new ways.");
+        auto* empty = new QLabel(Text::tr("Add tags to credentials to group them in new ways."));
         empty->setObjectName("welcomeEmpty");
         empty->setWordWrap(true);
         empty->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -356,10 +358,7 @@ QWidget* DetailWelcome::makeTagCloud() {
         pill->setObjectName("welcomeTag");
         pill->setFixedHeight(kPillHeight);  // Qt drops a corner radius over half the height: keep them in step
         pill->setCursor(Qt::PointingHandCursor);
-        pill->setToolTip(QString("Show the %1 %2 tagged \"%3\"")
-                             .arg(tag.count)
-                             .arg(tag.count == 1 ? "credential" : "credentials")
-                             .arg(tag.tag));
+        pill->setToolTip(Text::tr("Show the %n credential(s) tagged \"%1\"", nullptr, tag.count).arg(tag.tag));
         const QString full = tag.tag;
         connect(pill, &QPushButton::clicked, this, [this, full] { emit tagRequested(full); });
         cloud->add(pill);
@@ -369,10 +368,10 @@ QWidget* DetailWelcome::makeTagCloud() {
     more->setObjectName("welcomeTagMore");
     more->setFixedHeight(kPillHeight);
     more->setCursor(Qt::PointingHandCursor);
-    more->setToolTip("See every tag");
+    more->setToolTip(Text::tr("See every tag"));
     connect(more, &QPushButton::clicked, this, &DetailWelcome::allTagsRequested);
     cloud->setMaxLines(kTagLines, more, [](QWidget* widget, int hidden) {
-        static_cast<QPushButton*>(widget)->setText(QString("+%1 more").arg(hidden));
+        static_cast<QPushButton*>(widget)->setText(QString(Text::tr("+%1 more")).arg(hidden));
     });
     return cloud;
 }
@@ -385,14 +384,14 @@ QWidget* DetailWelcome::makeAttention() {
     struct Line {
         std::size_t count;
         const char* iconName;
-        const char* many;  // "2 without a password"
-        const char* fine;  // when there are none
+        QString many;  // "2 without a password"
+        QString fine;  // when there are none
         Attention what;
     };
     const Line lines[] = {
-        {data_.withoutPassword, "key-round", "without a password", "All have a password", Attention::WithoutPassword},
-        {data_.withoutWebsite, "globe", "without a website", "All have a website", Attention::WithoutWebsite},
-        {data_.uncategorized, "inbox", "without a category", "All have a category", Attention::Uncategorized},
+        {data_.withoutPassword, "key-round", Text::tr("without a password"), Text::tr("All have a password"), Attention::WithoutPassword},
+        {data_.withoutWebsite, "globe", Text::tr("without a website"), Text::tr("All have a website"), Attention::WithoutWebsite},
+        {data_.uncategorized, "inbox", Text::tr("without a category"), Text::tr("All have a category"), Attention::Uncategorized},
     };
     for (const Line& line : lines) {
         auto* row = new QPushButton(box);
@@ -419,7 +418,7 @@ QWidget* DetailWelcome::makeAttention() {
             chevron->setAttribute(Qt::WA_TransparentForMouseEvents);
             rowLayout->addWidget(chevron);
             row->setCursor(Qt::PointingHandCursor);
-            row->setToolTip(QString("Show the %1 %2 %3").arg(line.count).arg(line.count == 1 ? "credential" : "credentials").arg(line.many));
+            row->setToolTip(QString(Text::tr("Show the %1 %2")).arg(credentialsCount(line.count)).arg(line.many));
             const Attention what = line.what;
             connect(row, &QPushButton::clicked, this, [this, what] { emit attentionRequested(what); });
         }

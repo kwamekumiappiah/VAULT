@@ -1,4 +1,5 @@
 #include "ui/widgets/security_tab.h"
+#include "ui/text.h"
 
 #include <QDateTime>
 #include <QFrame>
@@ -97,7 +98,7 @@ SecurityTab::SecurityTab(QWidget* parent) : QWidget(parent) {
     layout->setSpacing(10);
 
     // Strength
-    FieldCard strength = makeFieldCard("shield-check", "Password strength", this);
+    FieldCard strength = makeFieldCard("shield-check", Text::tr("Password strength"), this);
     strengthWord_ = new QLabel(strength.frame);
     strengthWord_->setObjectName("fieldValue");
     meter_ = new StrengthMeter(strength.frame);
@@ -109,7 +110,7 @@ SecurityTab::SecurityTab(QWidget* parent) : QWidget(parent) {
     layout->addWidget(strength.frame);
 
     // Reuse
-    FieldCard reuse = makeFieldCard("repeat", "Reuse", this);
+    FieldCard reuse = makeFieldCard("repeat", Text::tr("Reuse"), this);
     reuseText_ = wrapped(reuse.frame);
     reuseList_ = new QWidget(reuse.frame);
     reuseLayout_ = new QVBoxLayout(reuseList_);
@@ -120,7 +121,7 @@ SecurityTab::SecurityTab(QWidget* parent) : QWidget(parent) {
     layout->addWidget(reuse.frame);
 
     // Age
-    FieldCard age = makeFieldCard("clock", "Password age", this);
+    FieldCard age = makeFieldCard("clock", Text::tr("Password age"), this);
     ageText_ = wrapped(age.frame);
     ageHint_ = wrapped(age.frame, "hint");
     age.values->addWidget(ageText_);
@@ -128,13 +129,13 @@ SecurityTab::SecurityTab(QWidget* parent) : QWidget(parent) {
     layout->addWidget(age.frame);
 
     // Website
-    FieldCard site = makeFieldCard("globe", "Website connection", this);
+    FieldCard site = makeFieldCard("globe", Text::tr("Website connection"), this);
     siteText_ = wrapped(site.frame);
     site.values->addWidget(siteText_);
     layout->addWidget(site.frame);
 
     // What to do
-    FieldCard todo = makeFieldCard("lock-keyhole", "What to do", this);
+    FieldCard todo = makeFieldCard("lock-keyhole", Text::tr("What to do"), this);
     auto* todoLine = new QHBoxLayout;
     todoLine->setSpacing(8);
     todoIcon_ = new QLabel(todo.frame);
@@ -142,12 +143,12 @@ SecurityTab::SecurityTab(QWidget* parent) : QWidget(parent) {
     todoLine->addWidget(todoIcon_, 0, Qt::AlignTop);
     todoLine->addWidget(todoText_, 1);
     todo.values->addLayout(todoLine);
-    changePassword_ = new QPushButton(icon("rotate-ccw-key", QColor(palette::kTextOnAccent), 16), "Change password",
+    changePassword_ = new QPushButton(icon("rotate-ccw-key", QColor(palette::kTextOnAccent), 16), Text::tr("Change password"),
                                       todo.frame);
     changePassword_->setObjectName("primaryButton");
     changePassword_->setProperty("small", true);
     changePassword_->setCursor(Qt::PointingHandCursor);
-    changePassword_->setToolTip("Opens the editor, where the generator can make a strong new password");
+    changePassword_->setToolTip(Text::tr("Opens the editor, where the generator can make a strong new password"));
     connect(changePassword_, &QPushButton::clicked, this, &SecurityTab::changePasswordRequested);
     auto* buttonLine = new QHBoxLayout;
     buttonLine->addWidget(changePassword_);
@@ -166,23 +167,23 @@ void SecurityTab::showSecurity(const core::CredentialSecurity& s,
 
     // Strength
     if (!s.has_password) {
-        strengthWord_->setText("No password stored");
+        strengthWord_->setText(Text::tr("No password stored"));
         setTone(strengthWord_, "");
         meter_->setLevel(0, QColor(palette::kTextDisabled), false);
-        strengthHint_->setText("Add one with Edit, or let the generator make one.");
-        todo << "Add a password.";
+        strengthHint_->setText(Text::tr("Add one with Edit, or let the generator make one."));
+        todo << Text::tr("Add a password.");
     } else if (s.unreadable) {
-        strengthWord_->setText("Can't be read");
+        strengthWord_->setText(Text::tr("Can't be read"));
         setTone(strengthWord_, "bad");
         meter_->setLevel(0, QColor(palette::kDanger), false);
-        strengthHint_->setText("This password could not be decrypted: the vault file may be damaged here. Restore "
-                               "it from a backup, or set a new password.");
-        todo << "Restore this credential from a backup, or set a new password.";
+        strengthHint_->setText(Text::tr("This password could not be decrypted: the vault file may be damaged here. Restore "
+                               "it from a backup, or set a new password."));
+        todo << Text::tr("Restore this credential from a backup, or set a new password.");
     } else if (!s.checked) {
-        strengthWord_->setText(checking ? QString::fromUtf8("Checking…") : QString("Not checked yet"));
+        strengthWord_->setText(checking ? Text::tr("Checking…") : QString(Text::tr("Not checked yet")));
         setTone(strengthWord_, "");
         meter_->setLevel(0, QColor(palette::kTextDisabled), false);
-        strengthHint_->setText("VAULT checks each password on this PC, one at a time.");
+        strengthHint_->setText(Text::tr("VAULT checks each password on this PC, one at a time."));
     } else {
         strengthWord_->setText(strengthName(s.strength));
         setTone(strengthWord_, s.strength >= core::Strength::Strong ? "good"
@@ -190,12 +191,12 @@ void SecurityTab::showSecurity(const core::CredentialSecurity& s,
                                : s.strength == core::Strength::Fair ? "warn"
                                                                     : "bad");
         meter_->setLevel(fractionOf(s.strength), strengthColor(s.strength), animate);
-        strengthHint_->setText(s.strength >= core::Strength::Strong ? QString("Hard to guess: good.")
+        strengthHint_->setText(s.strength >= core::Strength::Strong ? QString(Text::tr("Hard to guess: good."))
                                : s.strength == core::Strength::Good
-                                   ? QString("Acceptable. A longer one, or a passphrase, would be stronger.")
-                                   : QString("Easy to guess. Use the generator to make a long, random one."));
+                                   ? QString(Text::tr("Acceptable. A longer one, or a passphrase, would be stronger."))
+                                   : QString(Text::tr("Easy to guess. Use the generator to make a long, random one.")));
         if (s.strength < core::Strength::Good) {
-            todo << "Change it to a stronger password.";
+            todo << Text::tr("Change it to a stronger password.");
         }
     }
 
@@ -208,23 +209,22 @@ void SecurityTab::showSecurity(const core::CredentialSecurity& s,
         reuseText_->setText(QString::fromUtf8("—"));
         setTone(reuseText_, "");
     } else if (reusedWith.empty()) {
-        reuseText_->setText(checking && !s.checked ? QString::fromUtf8("Checking…")
-                                                   : QString("Unique: no other credential uses this password."));
+        reuseText_->setText(checking && !s.checked ? Text::tr("Checking…")
+                                                   : QString(Text::tr("Unique: no other credential uses this password.")));
         setTone(reuseText_, s.checked ? "good" : "");
     } else {
-        reuseText_->setText(QString("Also used by %1 other %2. If one site leaks it, all of them are open:")
-                                .arg(reusedWith.size())
-                                .arg(reusedWith.size() == 1 ? "credential" : "credentials"));
+        reuseText_->setText(Text::tr("Also used by %n other credential(s). If one site leaks it, all of them are open:",
+                                     nullptr, static_cast<int>(reusedWith.size())));
         setTone(reuseText_, "warn");
         for (const auto& [id, title] : reusedWith) {
-            auto* link = new QPushButton(title.isEmpty() ? QString("(untitled)") : title, reuseList_);
+            auto* link = new QPushButton(title.isEmpty() ? QString(Text::tr("(untitled)")) : title, reuseList_);
             link->setObjectName("securityLink");
             link->setCursor(Qt::PointingHandCursor);
-            link->setToolTip("Open it");
+            link->setToolTip(Text::tr("Open it"));
             connect(link, &QPushButton::clicked, this, [this, id = id] { emit openCredentialRequested(id); });
             reuseLayout_->addWidget(link, 0, Qt::AlignLeft);
         }
-        todo << "Give it a password of its own.";
+        todo << Text::tr("Give it a password of its own.");
     }
     reuseList_->setVisible(!reusedWith.empty());
 
@@ -234,30 +234,30 @@ void SecurityTab::showSecurity(const core::CredentialSecurity& s,
         ageHint_->hide();
         setTone(ageText_, "");
     } else {
-        ageText_->setText(QString("Set %1 (%2)")
-                              .arg(QString::fromStdString(core::time_ago(s.password_set_at, now)),
+        ageText_->setText(QString(Text::tr("Set %1 (%2)"))
+                              .arg(timeAgo(s.password_set_at, now),
                                    formatTime(s.password_set_at)));
         setTone(ageText_, s.old ? "warn" : "");
-        ageHint_->setText("Over a year old. Changing passwords now and then limits what an old leak can do.");
+        ageHint_->setText(Text::tr("Over a year old. Changing passwords now and then limits what an old leak can do."));
         ageHint_->setVisible(s.old);
         if (s.old) {
-            todo << "Change it: it is over a year old.";
+            todo << Text::tr("Change it: it is over a year old.");
         }
     }
 
     // Website
     switch (s.site) {
         case core::SiteSafety::None:
-            siteText_->setText("No website saved.");
+            siteText_->setText(Text::tr("No website saved."));
             setTone(siteText_, "");
             break;
         case core::SiteSafety::Secure:
-            siteText_->setText("Secure (https): what you send to the site is encrypted on the way.");
+            siteText_->setText(Text::tr("Secure (https): what you send to the site is encrypted on the way."));
             setTone(siteText_, "good");
             break;
         case core::SiteSafety::NotSecure:
-            siteText_->setText("Not secure (http): what you type there can be read on the way. Use the https address "
-                               "if the site has one.");
+            siteText_->setText(Text::tr("Not secure (http): what you type there can be read on the way. Use the https address "
+                               "if the site has one."));
             setTone(siteText_, "warn");
             todo << "Change the website to its https:// address, if the site has one.";
             break;
@@ -273,13 +273,13 @@ void SecurityTab::showSecurity(const core::CredentialSecurity& s,
                                     QColor(fine ? palette::kSuccess : todo.isEmpty() ? palette::kTextMuted
                                                                                      : palette::kWarning),
                                     18));
-    todoText_->setText(fine ? QString("Nothing to do: this credential looks good.")
-                       : todo.isEmpty() ? QString::fromUtf8("Waiting for the check…")
+    todoText_->setText(fine ? QString(Text::tr("Nothing to do: this credential looks good."))
+                       : todo.isEmpty() ? Text::tr("Waiting for the check…")
                                         : QString::fromUtf8("• ") + todo.join(QString::fromUtf8("\n• ")));
     const bool passwordWork = s.has_password && (s.unreadable || !s.reused_with.empty() || s.old ||
                                                  (s.checked && s.strength < core::Strength::Good));
     changePassword_->setVisible(passwordWork || !s.has_password);
-    changePassword_->setText(s.has_password ? "Change password" : "Add password");
+    changePassword_->setText(s.has_password ? Text::tr("Change password") : Text::tr("Add password"));
 }
 
 void SecurityTab::clear() {

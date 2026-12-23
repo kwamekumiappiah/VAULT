@@ -19,6 +19,9 @@ namespace vault::ui {
 
 QString strengthName(core::Strength strength);    // "Weak" ... "Excellent"
 QColor strengthColor(core::Strength strength);    // danger, warning, info, success, cyan
+// How long `seconds` is, in the chosen language, for "time to crack" (L3; the core's
+// describe_duration in English): "instantly", "3 hours", "12 thousand years".
+QString describeDuration(double seconds);
 
 // "Qv7#nK" with digits in sky blue and symbols in cyan; a zero-width space between characters
 // lets a long password wrap anywhere (or, for passphrases, only after a separator).

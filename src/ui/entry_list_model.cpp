@@ -1,4 +1,5 @@
 #include "ui/entry_list_model.h"
+#include "ui/text.h"
 
 #include <QPoint>
 #include <QStringList>
@@ -125,8 +126,8 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
             return true;
         case HeaderTextRole:
         case Qt::AccessibleTextRole: {
-            return role == HeaderTextRole ? QString("In %1").arg(fieldName(rowGroup_[row]))
-                                          : QString("Found in %1: %2").arg(fieldName(rowGroup_[row])).arg(headingCount_[row]);
+            return role == HeaderTextRole ? QString(Text::tr("In %1")).arg(fieldName(rowGroup_[row]))
+                                          : QString(Text::tr("Found in %1: %2")).arg(fieldName(rowGroup_[row])).arg(headingCount_[row]);
         }
         case HeaderCountRole:
             return headingCount_[row];
@@ -174,7 +175,7 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
         if (inGroup) {  // the section's field, unless the row shows it already
             const core::SearchField field = rowGroup_[row];
             const bool shown = field == core::SearchField::Title || field == secondLine(*entry).second;
-            return shown ? QString() : QString("Found in %1").arg(fieldName(field));
+            return shown ? QString() : QString(Text::tr("Found in %1")).arg(fieldName(field));
         }
         return foundInOf(*entry, core::search_entry(*entry, query_, categoryNameOf(*entry).toStdString()));
     }
@@ -183,7 +184,7 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
         // An item without a category gets an "Uncategorized" chip, with the sidebar's inbox icon.
         const auto it = entry->category_id ? categories_.find(*entry->category_id) : categories_.end();
         if (it == categories_.end()) {
-            return role == CategoryNameRole ? QStringLiteral("Uncategorized") : QStringLiteral("inbox");
+            return role == CategoryNameRole ? Text::tr("Uncategorized") : QStringLiteral("inbox");
         }
         return role == CategoryNameRole ? it->second.name : it->second.icon;
     }
@@ -235,7 +236,7 @@ QString EntryListModel::foundInOf(const core::Entry& entry, const core::SearchRe
         }
     }
     // Only where it was found, never the text found there (notes stay private on screen).
-    return hidden.isEmpty() ? QString() : QString("Found in %1").arg(hidden.join(", "));
+    return hidden.isEmpty() ? QString() : QString(Text::tr("Found in %1")).arg(hidden.join(", "));
 }
 
 QString EntryListModel::categoryNameOf(const core::Entry& entry) const {

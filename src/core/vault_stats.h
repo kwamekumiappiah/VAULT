@@ -45,9 +45,18 @@ struct VaultOverview {
 [[nodiscard]] VaultOverview overview(const std::vector<Entry>& entries, std::size_t recent_limit = 3,
                                      std::size_t tag_limit = 6);
 
-// How long ago `then` was, seen at `now` (both seconds since 1970), in plain words:
-// "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", "a month ago", "2 years ago".
-// A time in the future (a clock changed) counts as "just now".
+// How long ago `then` was, seen at `now` (both seconds since 1970), as a unit and a number,
+// for the UI to word in its language (L3): JustNow, 5 Minutes, 2 Hours, Yesterday, 3 Days,
+// 1 Month, 2 Years. A time in the future (a clock changed) counts as JustNow.
+struct TimeAgo {
+    enum class Unit { JustNow, Minutes, Hours, Yesterday, Days, Months, Years };
+    Unit unit = Unit::JustNow;
+    std::int64_t count = 0;  // 0 for JustNow and Yesterday
+};
+[[nodiscard]] TimeAgo time_ago_parts(std::int64_t then, std::int64_t now);
+
+// The same in English words: "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago",
+// "a month ago", "2 years ago" (the UI uses its own words: ui/text.h's timeAgo).
 [[nodiscard]] std::string time_ago(std::int64_t then, std::int64_t now);
 
 }  // namespace vault::core

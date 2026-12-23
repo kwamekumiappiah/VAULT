@@ -1,4 +1,5 @@
 #include "ui/widgets/title_bar.h"
+#include "ui/text.h"
 
 #include <QColor>
 #include <QHBoxLayout>
@@ -43,17 +44,17 @@ TitleBar::TitleBar(QWidget* window, QWidget* parent) : QWidget(parent) {
     // disappears (a button that hides, a preset tile being redrawn), Qt hands the focus on to the
     // next control in line, which was often this box. Tab skips it too (Ctrl+K is its key).
     search_->setFocusPolicy(Qt::ClickFocus);
-    search_->setPlaceholderText("Search or jump to...   (Ctrl+K)");
+    search_->setPlaceholderText(Text::tr("Search or jump to...   (Ctrl+K)"));
     search_->setClearButtonEnabled(true);
     search_->addAction(icon("search", QColor(palette::kTextMuted), kIconSize), QLineEdit::LeadingPosition);
     search_->setFixedHeight(layout::kSearchHeight);
     search_->setMinimumWidth(320);
     search_->setMaximumWidth(560);
 
-    auto* minimizeButton = makeWindowButton("minus", "Minimize", this);
-    maximizeButton_ = makeWindowButton("square", "Maximize", this);
+    auto* minimizeButton = makeWindowButton("minus", Text::tr("Minimize"), this);
+    maximizeButton_ = makeWindowButton("square", Text::tr("Maximize"), this);
     maximizeButton_->setToolTip({});  // Windows shows its snap-layouts menu here instead
-    auto* closeButton = makeWindowButton("x", "Close", this);
+    auto* closeButton = makeWindowButton("x", Text::tr("Close"), this);
     closeButton->setObjectName("closeButton");
 
     // The search box floats 16 px below the window's top; the window buttons sit higher, close

@@ -1,4 +1,5 @@
 #include "ui/dialogs/item_picker.h"
+#include "ui/text.h"
 
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -32,7 +33,7 @@ ItemPicker::ItemPicker(const QString& heading, const QString& message, Source so
     search_ = new QLineEdit(this);
     search_->setObjectName("listSearch");
     search_->setStyleSheet("padding-left: 6px;");  // the icon below is a line-edit action, not painted
-    search_->setPlaceholderText("Search credentials");
+    search_->setPlaceholderText(Text::tr("Search credentials"));
     search_->setMinimumHeight(40);
     search_->addAction(icon("search", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
     search_->installEventFilter(this);
@@ -42,7 +43,7 @@ ItemPicker::ItemPicker(const QString& heading, const QString& message, Source so
     listArea_->setFixedHeight(kListHeight);
     list_ = new CommandPalette(this);  // floats over listArea_
 
-    auto* cancel = new QPushButton("Cancel", this);
+    auto* cancel = new QPushButton(Text::tr("Cancel"), this);
     cancel->setAutoDefault(false);
     connect(cancel, &QPushButton::clicked, this, &ItemPicker::reject);
     auto* footer = new QHBoxLayout;
@@ -77,7 +78,7 @@ void ItemPicker::refresh() {
         lines.push_back(std::move(item.line));
     }
     list_->place(listArea_->mapTo(this, QPoint(0, 0)), listArea_->width());
-    list_->showEntries(std::move(lines), "No credentials match.");
+    list_->showEntries(std::move(lines), Text::tr("No credentials match."));
 }
 
 bool ItemPicker::eventFilter(QObject* watched, QEvent* event) {

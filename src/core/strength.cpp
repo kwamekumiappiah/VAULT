@@ -1,4 +1,5 @@
 #include "core/strength.h"
+#include "core/translatable.h"
 
 #include <algorithm>
 #include <cctype>
@@ -338,21 +339,21 @@ std::unordered_set<std::string> personal_words(const std::vector<std::string>& i
 std::string hint_for(StrengthFinding finding) {
     switch (finding) {
     case StrengthFinding::CommonPassword:
-        return "This is one of the most used picks, so it is tried first. Choose another, or use the generator.";
+        return QT_TRANSLATE_NOOP("Text", "This is one of the most used picks, so it is tried first. Choose another, or use the generator.");
     case StrengthFinding::PersonalInfo:
-        return "It contains this credential's name, website or username. Leave those out.";
+        return QT_TRANSLATE_NOOP("Text", "It contains this credential's name, website or username. Leave those out.");
     case StrengthFinding::DictionaryWord:
-        return "Common words are easy to guess. Add more words, or use the generator.";
+        return QT_TRANSLATE_NOOP("Text", "Common words are easy to guess. Add more words, or use the generator.");
     case StrengthFinding::KeyboardPattern:
-        return "Keys next to each other on the keyboard are easy to guess.";
+        return QT_TRANSLATE_NOOP("Text", "Keys next to each other on the keyboard are easy to guess.");
     case StrengthFinding::Sequence:
-        return "Letters or numbers in a row are easy to guess.";
+        return QT_TRANSLATE_NOOP("Text", "Letters or numbers in a row are easy to guess.");
     case StrengthFinding::Repeat:
-        return "Repeated characters or chunks add little strength.";
+        return QT_TRANSLATE_NOOP("Text", "Repeated characters or chunks add little strength.");
     case StrengthFinding::Date:
-        return "Dates and years are easy to guess.";
+        return QT_TRANSLATE_NOOP("Text", "Dates and years are easy to guess.");
     case StrengthFinding::TooShort:
-        return "Use at least 12 characters.";
+        return QT_TRANSLATE_NOOP("Text", "Use at least 12 characters.");
     }
     return {};
 }
@@ -368,7 +369,7 @@ std::string strength_hint(const StrengthReport& report) {
         return {};
     }
     if (report.strength <= Strength::Fair && report.guesses_log2 > 0) {
-        return "Make it longer, or use the generator.";
+        return QT_TRANSLATE_NOOP("Text", "Make it longer, or use the generator.");
     }
     return {};
 }

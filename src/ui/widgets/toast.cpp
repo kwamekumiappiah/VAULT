@@ -1,4 +1,5 @@
 #include "ui/widgets/toast.h"
+#include "ui/text.h"
 
 #include <QEvent>
 #include <QFontMetrics>
@@ -175,7 +176,7 @@ void Toast::fitText() {
         const QString name = fullText_.mid(open + 1, close - open - 1);
         const QString after = fullText_.mid(close);
         const int nameRoom = room - metrics.horizontalAdvance(before + after);
-        if (nameRoom >= metrics.horizontalAdvance(QString("Www") + QChar(0x2026))) {
+        if (nameRoom >= metrics.horizontalAdvance(QString(QString("Www")) + QChar(0x2026))) {
             label_->setText(before + metrics.elidedText(name, Qt::ElideRight, nameRoom) + after);
             return;
         }

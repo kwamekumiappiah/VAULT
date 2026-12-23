@@ -19,7 +19,9 @@ public:
 
     // True if this is the only VAULT: it holds the mark and listens for later starts. False if
     // another one runs: it was asked to come forward, and this one should quit.
-    [[nodiscard]] bool claim();
+    // `waitMs`: after Restart now (L3), the VAULT that started this one is still closing: wait up
+    // to this long for it to go before giving up.
+    [[nodiscard]] bool claim(int waitMs = 0);
 
 signals:
     void activateRequested();  // VAULT was started again: show the window

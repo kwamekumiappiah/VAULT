@@ -1,4 +1,5 @@
 #include "ui/widgets/selection_panel.h"
+#include "ui/text.h"
 
 #include <QColor>
 #include <QFontMetrics>
@@ -46,19 +47,19 @@ SelectionPanel::SelectionPanel(QWidget* parent) : QWidget(parent) {
     heading_ = new QLabel(body);
     heading_->setObjectName("welcomeTitle");
     heading_->setAlignment(Qt::AlignCenter);
-    auto* help = new QLabel("Ctrl+click adds or removes one, Shift+click selects a range, Ctrl+A selects all, "
-                            "Esc clears.",
+    auto* help = new QLabel(Text::tr("Ctrl+click adds or removes one, Shift+click selects a range, Ctrl+A selects all, "
+                            "Esc clears."),
                             body);
     help->setObjectName("welcomeText");
     help->setAlignment(Qt::AlignCenter);
     help->setWordWrap(true);
 
-    move_ = actionButton("folder", "Move to category", nullptr, body, QColor(palette::kTextSecondary));
-    favorite_ = actionButton("star", "Add to Favorites", nullptr, body, QColor(palette::kFavorite));
+    move_ = actionButton("folder", Text::tr("Move to category"), nullptr, body, QColor(palette::kTextSecondary));
+    favorite_ = actionButton("star", Text::tr("Add to Favorites"), nullptr, body, QColor(palette::kFavorite));
     delete_ = actionButton("trash", QString(), "dangerButton", body, QColor(palette::kTextOnAccent));
-    auto* clearButton = actionButton("x", "Clear selection", nullptr, body, QColor(palette::kTextSecondary));
+    auto* clearButton = actionButton("x", Text::tr("Clear selection"), nullptr, body, QColor(palette::kTextSecondary));
 
-    auto* listTitle = new QLabel("Selected", body);
+    auto* listTitle = new QLabel(Text::tr("Selected"), body);
     listTitle->setObjectName("welcomeSectionTitle");
     rows_ = new QWidget(body);
     rowsLayout_ = new QVBoxLayout(rows_);
@@ -97,7 +98,7 @@ SelectionPanel::SelectionPanel(QWidget* parent) : QWidget(parent) {
             add(QString::fromStdString(category.icon), QString::fromStdString(category.name), category.id);
         }
         menu.addSeparator();
-        add("inbox", "Uncategorized", std::nullopt);
+        add("inbox", Text::tr("Uncategorized"), std::nullopt);
         menu.exec(move_->mapToGlobal(QPoint(0, move_->height() + 4)));
     });
     connect(favorite_, &QPushButton::clicked, this, [this] { emit favoriteRequested(!allFavorite_); });
@@ -109,8 +110,8 @@ void SelectionPanel::setSelection(const std::vector<const core::Entry*>& selecte
                                   const std::vector<core::Category>& categories) {
     categories_ = categories;
     const int count = static_cast<int>(selected.size());
-    heading_->setText(QString("%1 credentials selected").arg(count));
-    delete_->setText(QString("Delete %1 credentials").arg(count));
+    heading_->setText(QString(Text::tr("%1 credentials selected")).arg(count));
+    delete_->setText(QString(Text::tr("Delete %1 credentials")).arg(count));
 
     allFavorite_ = !selected.empty();
     shared_.clear();
@@ -120,7 +121,7 @@ void SelectionPanel::setSelection(const std::vector<const core::Entry*>& selecte
             shared_.push_back(entry->category_id);
         }
     }
-    favorite_->setText(allFavorite_ ? "Remove from Favorites" : "Add to Favorites");
+    favorite_->setText(allFavorite_ ? Text::tr("Remove from Favorites") : Text::tr("Add to Favorites"));
 
     // The list of titles, each with its category.
     while (QLayoutItem* item = rowsLayout_->takeAt(0)) {
@@ -134,7 +135,7 @@ void SelectionPanel::setSelection(const std::vector<const core::Entry*>& selecte
         title->setObjectName("welcomeRowTitle");
         auto* where = new QLabel(row);
         where->setObjectName("welcomeRowDetail");
-        QString category = "Uncategorized";
+        QString category = Text::tr("Uncategorized");
         for (const core::Category& c : categories_) {
             if (entry->category_id == c.id) {
                 category = QString::fromStdString(c.name);

@@ -1,4 +1,5 @@
 #include "ui/screens/unlock_screen.h"
+#include "ui/text.h"
 
 #include <QColor>
 #include <QEvent>
@@ -34,21 +35,21 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     wordmark->setFont(wordmarkFont(32));
     wordmark->setAlignment(Qt::AlignCenter);
 
-    auto* tagline = new QLabel("Password Manager", card);
+    auto* tagline = new QLabel(Text::tr("Password Manager"), card);
     tagline->setObjectName("subtitle");
     tagline->setAlignment(Qt::AlignCenter);
 
-    auto* prompt = new QLabel("Enter your master password", card);
+    auto* prompt = new QLabel(Text::tr("Enter your master password"), card);
     prompt->setObjectName("hint");
     prompt->setAlignment(Qt::AlignCenter);
 
     passwordEdit_ = new QLineEdit(card);
     passwordEdit_->setEchoMode(QLineEdit::Password);
-    passwordEdit_->setPlaceholderText("Master password");
+    passwordEdit_->setPlaceholderText(Text::tr("Master password"));
     spaceOutDots(passwordEdit_);  // room between the dots, like Setup and the editor
     passwordEdit_->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
 
-    capsNote_ = new QLabel("Caps Lock is on.", card);
+    capsNote_ = new QLabel(Text::tr("Caps Lock is on."), card);
     capsNote_->setObjectName("setupNote");
     capsNote_->setProperty("warning", true);
     capsNote_->hide();
@@ -60,18 +61,18 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     message_->setAlignment(Qt::AlignCenter);
     message_->hide();
 
-    unlockButton_ = new QPushButton("Unlock", card);
+    unlockButton_ = new QPushButton(Text::tr("Unlock"), card);
     unlockButton_->setObjectName("primaryButton");
     unlockButton_->setCursor(Qt::PointingHandCursor);
     unlockButton_->setEnabled(false);
 
     // R6: only offered when the vault has a recovery key (setRecoveryAvailable).
-    forgotButton_ = new QPushButton("Forgot master password?", card);
+    forgotButton_ = new QPushButton(Text::tr("Forgot master password?"), card);
     forgotButton_->setObjectName("securityLink");
     forgotButton_->setCursor(Qt::PointingHandCursor);
     forgotButton_->hide();
 
-    auto* notice = new QLabel("Your vault is encrypted on this PC.", card);
+    auto* notice = new QLabel(Text::tr("Your vault is encrypted on this PC."), card);
     notice->setObjectName("hint");
     notice->setAlignment(Qt::AlignCenter);
     notice->setWordWrap(true);
@@ -91,10 +92,10 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     column->addWidget(unlockButton_);
     column->addWidget(forgotButton_, 0, Qt::AlignHCenter);
     // B1: the vault won't open (forgotten password, a damaged file): start again from a backup.
-    auto* restore = new QPushButton("Restore from a backup", card);
+    auto* restore = new QPushButton(Text::tr("Restore from a backup"), card);
     restore->setObjectName("securityLink");
     restore->setCursor(Qt::PointingHandCursor);
-    restore->setToolTip("Replaces this vault with a backup. The vault here is kept next to it as a safety copy.");
+    restore->setToolTip(Text::tr("Replaces this vault with a backup. The vault here is kept next to it as a safety copy."));
     column->addWidget(restore, 0, Qt::AlignHCenter);
     connect(restore, &QPushButton::clicked, this, [this] {
         if (!busy_) {
@@ -168,7 +169,7 @@ void UnlockScreen::setBusy(bool busy) {
 
 void UnlockScreen::showWrongPassword(int waitSeconds) {
     setBusy(false);
-    showProblem("That's not the master password.");
+    showProblem(Text::tr("That's not the master password."));
     shakeWidget(card_);
     waitLeft_ = waitSeconds;
     if (waitLeft_ > 0) {
@@ -196,13 +197,13 @@ void UnlockScreen::tick() {
 
 void UnlockScreen::updateButton() {
     if (busy_) {
-        unlockButton_->setText("Unlocking…");
+        unlockButton_->setText(Text::tr("Unlocking…"));
         unlockButton_->setEnabled(false);
     } else if (waitLeft_ > 0) {
-        unlockButton_->setText(QString("Try again in %1 s").arg(waitLeft_));
+        unlockButton_->setText(QString(Text::tr("Try again in %1 s")).arg(waitLeft_));
         unlockButton_->setEnabled(false);
     } else {
-        unlockButton_->setText("Unlock");
+        unlockButton_->setText(Text::tr("Unlock"));
         unlockButton_->setEnabled(!passwordEdit_->text().isEmpty());
     }
 }

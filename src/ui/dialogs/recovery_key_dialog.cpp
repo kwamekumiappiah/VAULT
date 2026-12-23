@@ -1,4 +1,5 @@
 #include "ui/dialogs/recovery_key_dialog.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -49,27 +50,27 @@ RecoveryKeyDialog::RecoveryKeyDialog(MakeFn make, SaveFn save, DiscardFn discard
     askStep_ = new QWidget(body_);
     QWidget* ask = askStep_;
     {
-        auto* heading = text(replacing ? QString("Replace recovery key") : QString("Set up a recovery key"),
+        auto* heading = text(replacing ? QString(Text::tr("Replace recovery key")) : QString(Text::tr("Set up a recovery key")),
                              "dialogTitle", ask);
-        auto* intro = text(replacing ? QString("VAULT makes a new recovery key. The old one stops working at once, "
-                                               "so throw away wherever you kept it.")
-                                     : QString("A recovery key is a long code that opens your vault if you ever "
+        auto* intro = text(replacing ? QString(Text::tr("VAULT makes a new recovery key. The old one stops working at once, "
+                                               "so throw away wherever you kept it."))
+                                     : QString(Text::tr("A recovery key is a long code that opens your vault if you ever "
                                                "forget the master password. VAULT shows it once: write it down or "
-                                               "print it, and keep it somewhere safe, away from this PC."),
+                                               "print it, and keep it somewhere safe, away from this PC.")),
                            "subtitle", ask);
         master_ = new QLineEdit(ask);
         master_->setObjectName("passwordEdit");
         master_->setEchoMode(QLineEdit::Password);
         master_->setMaxLength(256);
-        master_->setPlaceholderText("Your master password");
+        master_->setPlaceholderText(Text::tr("Your master password"));
         master_->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
         spaceOutDots(master_);
         problem_ = text(QString(), "setupNote", ask);
         problem_->setProperty("warning", true);
         problem_->hide();
 
-        auto* cancel = new QPushButton("Cancel", ask);
-        createButton_ = new QPushButton(replacing ? QString("Make new key") : QString("Make recovery key"), ask);
+        auto* cancel = new QPushButton(Text::tr("Cancel"), ask);
+        createButton_ = new QPushButton(replacing ? QString(Text::tr("Make new key")) : QString(Text::tr("Make recovery key")), ask);
         createButton_->setObjectName("primaryButton");
         createButton_->setEnabled(false);
         auto* buttons = new QHBoxLayout;
@@ -99,25 +100,25 @@ RecoveryKeyDialog::RecoveryKeyDialog(MakeFn make, SaveFn save, DiscardFn discard
     codeStep_ = new QWidget(body_);
     QWidget* show = codeStep_;
     {
-        auto* heading = text("Your recovery key", "dialogTitle", show);
-        auto* intro = text("Write it down or print it now: VAULT won't show it again. Anyone with this code can open "
+        auto* heading = text(Text::tr("Your recovery key"), "dialogTitle", show);
+        auto* intro = text(Text::tr("Write it down or print it now: VAULT won't show it again. Anyone with this code can open "
                            "your vault, so keep it as safe as you would a house key, and not on this PC.\n"
-                           "Nothing is saved until you press Done; Cancel throws this code away.",
+                           "Nothing is saved until you press Done; Cancel throws this code away."),
                            "subtitle", show);
         code_ = new QLabel(show);
         code_->setObjectName("recoveryCode");
         code_->setAlignment(Qt::AlignCenter);
         code_->setTextInteractionFlags(Qt::NoTextInteraction);  // Copy is the one way out, so it can be cleared
-        copyButton_ = new QPushButton(icon("copy", QColor(palette::kColorSky), 16), "Copy", show);
+        copyButton_ = new QPushButton(icon("copy", QColor(palette::kColorSky), 16), Text::tr("Copy"), show);
         copyButton_->setCursor(Qt::PointingHandCursor);
-        copyButton_->setToolTip("Copies the code, e.g. to paste into a document you print. VAULT clears the "
-                                "clipboard when you close this window.");
+        copyButton_->setToolTip(Text::tr("Copies the code, e.g. to paste into a document you print. VAULT clears the "
+                                "clipboard when you close this window."));
         auto* copyRow = new QHBoxLayout;
         copyRow->addStretch();
         copyRow->addWidget(copyButton_);
 
         saved_ = new ToggleSwitch(show);
-        auto* savedText = text("I've saved my recovery key somewhere safe", "confirmLabel", show);
+        auto* savedText = text(Text::tr("I've saved my recovery key somewhere safe"), "confirmLabel", show);
         auto* savedRow = new QHBoxLayout;
         savedRow->setSpacing(10);
         savedRow->addWidget(saved_);
@@ -127,10 +128,10 @@ RecoveryKeyDialog::RecoveryKeyDialog(MakeFn make, SaveFn save, DiscardFn discard
         saveProblem_->setProperty("warning", true);
         saveProblem_->hide();
 
-        auto* cancel = new QPushButton("Cancel", show);
-        cancel->setToolTip(replacing ? QString("Throw this code away. Your current recovery key keeps working.")
-                                     : QString("Throw this code away. No recovery key is set up."));
-        doneButton_ = new QPushButton("Done", show);
+        auto* cancel = new QPushButton(Text::tr("Cancel"), show);
+        cancel->setToolTip(replacing ? QString(Text::tr("Throw this code away. Your current recovery key keeps working."))
+                                     : QString(Text::tr("Throw this code away. No recovery key is set up.")));
+        doneButton_ = new QPushButton(Text::tr("Done"), show);
         doneButton_->setObjectName("primaryButton");
         doneButton_->setEnabled(false);
         auto* buttons = new QHBoxLayout;
@@ -154,7 +155,7 @@ RecoveryKeyDialog::RecoveryKeyDialog(MakeFn make, SaveFn save, DiscardFn discard
 
         connect(copyButton_, &QPushButton::clicked, this, [this] {
             QGuiApplication::clipboard()->setText(copyText_);
-            copyButton_->setText("Copied");
+            copyButton_->setText(Text::tr("Copied"));
         });
         connect(saved_, &ToggleSwitch::toggled, doneButton_, &QPushButton::setEnabled);
         connect(doneButton_, &QPushButton::clicked, this, &RecoveryKeyDialog::finish);
@@ -202,8 +203,8 @@ void RecoveryKeyDialog::finish() {
     saveProblem_->hide();
     const core::session::Status status = save_();
     if (!status.ok()) {
-        saveProblem_->setText(QString("The recovery key wasn't saved (%1). Try Done again, or Cancel.")
-                                  .arg(QString::fromStdString(status.message())));
+        saveProblem_->setText(QString(Text::tr("The recovery key wasn't saved (%1). Try Done again, or Cancel."))
+                                  .arg(errorText(status)));
         saveProblem_->show();
         return;
     }
@@ -237,8 +238,8 @@ void RecoveryKeyDialog::submit() {
         return;
     }
     problem_->setText(status.code() == core::session::ErrorCode::WrongPasswordOrDamaged
-                          ? QString("That's not your master password. Nothing was changed.")
-                          : QString("The recovery key wasn't made (%1).").arg(QString::fromStdString(status.message())));
+                          ? QString(Text::tr("That's not your master password. Nothing was changed."))
+                          : QString(Text::tr("The recovery key wasn't made (%1).")).arg(errorText(status)));
     problem_->show();
     shakeWidget(master_);
     master_->setFocus();
@@ -264,16 +265,16 @@ void RecoveryKeyDialog::showCode(const core::SecretBytes& code) {
 RemoveRecoveryDialog::RemoveRecoveryDialog(RemoveFn remove, QWidget* parent)
     : VaultDialog(parent), remove_(std::move(remove)) {
     setFixedWidth(440);
-    auto* heading = text("Remove the recovery key?", "dialogTitle", this);
-    auto* intro = text("Its code stops working at once. After that, only your master password opens the vault: if "
+    auto* heading = text(Text::tr("Remove the recovery key?"), "dialogTitle", this);
+    auto* intro = text(Text::tr("Its code stops working at once. After that, only your master password opens the vault: if "
                        "you forget it, nobody can open your vault, you included.\n"
-                       "Type your master password to confirm.",
+                       "Type your master password to confirm."),
                        "subtitle", this);
     master_ = new QLineEdit(this);
     master_->setObjectName("passwordEdit");
     master_->setEchoMode(QLineEdit::Password);
     master_->setMaxLength(256);
-    master_->setPlaceholderText("Your master password");
+    master_->setPlaceholderText(Text::tr("Your master password"));
     master_->addAction(icon("lock", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
     spaceOutDots(master_);
     problem_ = text(QString(), "setupNote", this);
@@ -281,9 +282,9 @@ RemoveRecoveryDialog::RemoveRecoveryDialog(RemoveFn remove, QWidget* parent)
     problem_->hide();
 
     // Cancel is the default, so Enter in an empty box never removes anything by accident.
-    auto* cancel = new QPushButton("Cancel", this);
+    auto* cancel = new QPushButton(Text::tr("Cancel"), this);
     cancel->setDefault(true);
-    removeButton_ = new QPushButton("Remove", this);
+    removeButton_ = new QPushButton(Text::tr("Remove"), this);
     removeButton_->setObjectName("dangerButton");
     removeButton_->setEnabled(false);
     auto* buttons = new QHBoxLayout;
@@ -328,9 +329,9 @@ void RemoveRecoveryDialog::submit() {
         return;
     }
     problem_->setText(status.code() == core::session::ErrorCode::WrongPasswordOrDamaged
-                          ? QString("That's not your master password. The recovery key was kept.")
-                          : QString("The recovery key wasn't removed (%1).")
-                                .arg(QString::fromStdString(status.message())));
+                          ? QString(Text::tr("That's not your master password. The recovery key was kept."))
+                          : QString(Text::tr("The recovery key wasn't removed (%1)."))
+                                .arg(errorText(status)));
     problem_->show();
     adjustSize();
     shakeWidget(master_);

@@ -1,4 +1,5 @@
 #include "ui/widgets/filter_dropdown.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QGraphicsOpacityEffect>
@@ -53,7 +54,7 @@ FilterDropdown::FilterDropdown(QWidget* window) : QFrame(window) {
 
     narrow_ = new QLineEdit(this);
     narrow_->setObjectName("dropNarrow");
-    narrow_->setPlaceholderText("Type to narrow down");
+    narrow_->setPlaceholderText(Text::tr("Type to narrow down"));
     narrow_->setClearButtonEnabled(true);
     narrow_->installEventFilter(this);  // arrows and Enter move through the rows
     connect(narrow_, &QLineEdit::textChanged, this, [this] { narrowRows(); });
@@ -204,7 +205,7 @@ void FilterDropdown::narrowRows() {
         rowButtons_[i]->setVisible(match);
         shown += match ? 1 : 0;
     }
-    empty_->setText(options_.empty() ? emptyText_ : "No matches");
+    empty_->setText(options_.empty() ? emptyText_ : Text::tr("No matches"));
     empty_->setVisible(shown == 0);
     scroll_->setVisible(shown > 0);
     setCurrent(-1);

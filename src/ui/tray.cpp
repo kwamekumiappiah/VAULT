@@ -1,4 +1,5 @@
 #include "ui/tray.h"
+#include "ui/text.h"
 
 #include <QAction>
 #include <QCoreApplication>
@@ -32,10 +33,10 @@ Tray::Tray(QObject* parent) : QObject(parent) {
     icon_ = new QSystemTrayIcon(trayIcon(), this);
     icon_->setToolTip("VAULT");
     menu_ = new QMenu;
-    QAction* open = menu_->addAction(icon("app-window", QColor(palette::kTextSecondary), 16), "Open VAULT");
-    lock_ = menu_->addAction(icon("lock", QColor(palette::kTextSecondary), 16), "Lock now");
+    QAction* open = menu_->addAction(icon("app-window", QColor(palette::kTextSecondary), 16), Text::tr("Open VAULT"));
+    lock_ = menu_->addAction(icon("lock", QColor(palette::kTextSecondary), 16), Text::tr("Lock now"));
     menu_->addSeparator();
-    QAction* quit = menu_->addAction(icon("power", QColor(palette::kTextSecondary), 16), "Quit VAULT");
+    QAction* quit = menu_->addAction(icon("power", QColor(palette::kTextSecondary), 16), Text::tr("Quit VAULT"));
     lock_->setEnabled(false);
     icon_->setContextMenu(menu_);
     connect(open, &QAction::triggered, this, &Tray::openRequested);

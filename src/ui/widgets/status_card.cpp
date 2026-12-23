@@ -1,4 +1,5 @@
 #include "ui/widgets/status_card.h"
+#include "ui/text.h"
 
 #include <QColor>
 #include <QHBoxLayout>
@@ -30,7 +31,7 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     badge->setPixmap(iconPixmap("shield-check", QColor(palette::kColorCyan), 40));
     badge->setAlignment(Qt::AlignCenter);
 
-    auto* title = new QLabel("Vault Unlocked", details_);
+    auto* title = new QLabel(Text::tr("Vault Unlocked"), details_);
     title->setObjectName("statusTitle");
     title->setAlignment(Qt::AlignCenter);
 
@@ -51,10 +52,10 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     lockButton->setObjectName("lockButton");
     lockButton->setFixedHeight(40);
     lockButton->setCursor(Qt::PointingHandCursor);
-    const RowParts row = buildRow(lockButton, "Lock Vault");
+    const RowParts row = buildRow(lockButton, Text::tr("Lock Vault"));
     row.icon->setPixmap(iconPixmap("lock", QColor(palette::kTextSecondary), 16));
     row.layout->setSpacing(8);
-    auto* hint = new QLabel("Ctrl+L", lockButton);
+    auto* hint = new QLabel(Text::tr("Ctrl+L"), lockButton);
     hint->setObjectName("shortcutHint");
     hint->setAttribute(Qt::WA_TransparentForMouseEvents);
     row.layout->addWidget(hint, 0, Qt::AlignVCenter);
@@ -64,7 +65,7 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
     powerButton->setIcon(icon("power", QColor(palette::kTextSecondary), 18));
     powerButton->setIconSize(QSize(18, 18));
     powerButton->setFixedSize(40, 40);
-    powerButton->setToolTip("Lock and quit VAULT");
+    powerButton->setToolTip(Text::tr("Lock and quit VAULT"));
     powerButton->setCursor(Qt::PointingHandCursor);
 
     auto* buttons = new QHBoxLayout;
@@ -94,7 +95,7 @@ StatusCard::StatusCard(QWidget* parent) : QFrame(parent) {
 }
 
 void StatusCard::setUnlockedAt(const QTime& time) {
-    unlockedText_ = "Unlocked at " + QLocale::system().toString(time, QLocale::ShortFormat);
+    unlockedText_ = Text::tr("Unlocked at ") + QLocale::system().toString(time, QLocale::ShortFormat);
     note_->setText(unlockedText_);
     note_->setToolTip(QString());
     setToolTip(compact_ ? note_->text() : QString());
@@ -108,7 +109,7 @@ void StatusCard::setAutoLock(bool enabled, int secondsLeft, double fractionLeft,
     } else {
         // Shown like a clock: "4:48", "0:09" ("%2" is padded to two digits with '0').
         note_->setText(QString("%1 %2:%3")
-                           .arg(warning ? "Locking in" : "Auto-lock in")
+                           .arg(warning ? Text::tr("Locking in") : Text::tr("Auto-lock in"))
                            .arg(secondsLeft / 60)
                            .arg(secondsLeft % 60, 2, 10, QLatin1Char('0')));
         note_->setToolTip(unlockedText_);

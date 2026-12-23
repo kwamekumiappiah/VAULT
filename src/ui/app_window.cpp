@@ -1,4 +1,5 @@
 #include "ui/app_window.h"
+#include "ui/text.h"
 
 #include <algorithm>
 #include <iterator>
@@ -16,6 +17,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QProcess>
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QFileDialog>
@@ -82,12 +84,15 @@ std::filesystem::path defaultVaultPath() {
     if (base.isEmpty()) {
         base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     }
-    return std::filesystem::path(QDir(base).filePath("VAULT/vault.db").toStdWString());
+    return std::filesystem::path(QDir(base).filePath(QStringLiteral("VAULT/vault.db")).toStdWString());
 }
 
 // A new vault starts with these categories and no credentials.
 std::vector<core::Category> startingCategories() {
-    return {{1, "Personal", "user"}, {2, "Work", "briefcase"}, {3, "Finance", "wallet"}};
+    // Named in the chosen language (L3); they are the person's own categories from then on.
+    return {{1, Text::tr("Personal").toStdString(), "user"},
+            {2, Text::tr("Work").toStdString(), "briefcase"},
+            {3, Text::tr("Finance").toStdString(), "wallet"}};
 }
 
 // After the nth wrong master password in a row: 1, 2, 4, 8, 16, then 30 s.
@@ -188,7 +193,7 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_, &VaultScreen::undoOffered, this,
             [this](const QString& message, int durationMs) {
                 toastUndo_ = ToastUndo::Delete;
-                toast_->showAction(message, "Undo", durationMs);
+                toast_->showAction(message, Text::tr("Undo"), durationMs);
             });
     connect(vaultScreen_, &VaultScreen::undoClosed, this, [this] {
         if (toastUndo_ == ToastUndo::Delete) {
@@ -199,7 +204,9 @@ AppWindow::AppWindow(QWidget* parent)
     connect(toast_, &Toast::actionTriggered, this, [this] {
         const ToastUndo undo = toastUndo_;
         toastUndo_ = ToastUndo::Delete;
-        if (undo == ToastUndo::Restore) {
+        if (undo == ToastUndo::Restart) {
+            restartApp();
+        } else if (undo == ToastUndo::Restore) {
             switchBack();
         } else if (undo == ToastUndo::Import) {
             undoImport();
@@ -230,11 +237,11 @@ AppWindow::AppWindow(QWidget* parent)
     connect(clipboard_, &ClipboardGuard::countdownStarted, toast_, &Toast::startCountdown);
     connect(clipboard_, &ClipboardGuard::countdownTick, this, [this](int secondsLeft) {
         // Shown like a clock: "0:20", "0:19", ... ("%2" is padded to two digits with '0').
-        toast_->setCountdownText(QString::fromUtf8("Password copied · Auto-clear %1:%2")
+        toast_->setCountdownText(Text::tr("Password copied · Auto-clear %1:%2")
                                      .arg(secondsLeft / 60)
                                      .arg(secondsLeft % 60, 2, 10, QLatin1Char('0')));
     });
-    connect(clipboard_, &ClipboardGuard::cleared, this, [this] { toast_->showMessage("Clipboard cleared."); });
+    connect(clipboard_, &ClipboardGuard::cleared, this, [this] { toast_->showMessage(Text::tr("Clipboard cleared.")); });
     connect(clipboard_, &ClipboardGuard::cancelled, toast_, &Toast::dismiss);
     connect(qApp, &QCoreApplication::aboutToQuit, clipboard_, &ClipboardGuard::clearNow);
 
@@ -282,7 +289,7 @@ AppWindow::AppWindow(QWidget* parent)
     connect(tray_, &Tray::openRequested, this, &AppWindow::showFromTray);
     connect(tray_, &Tray::lockRequested, this, [this] {
         if (unlocked()) {
-            lockBecause("VAULT locked from the tray.");
+            lockBecause(Text::tr("VAULT locked from the tray."));
         }
     });
     connect(tray_, &Tray::quitRequested, this, [this] {
@@ -294,7 +301,7 @@ AppWindow::AppWindow(QWidget* parent)
     vaultScreen_->settingsPage()->setStartWithWindows(startsWithWindows());
     connect(vaultScreen_->settingsPage(), &SettingsPage::startWithWindowsChanged, this, [this](bool on) {
         if (!setStartWithWindows(on)) {
-            toast_->showMessage("Windows didn't accept the change to its start-up list.", 5000);
+            toast_->showMessage(Text::tr("Windows didn't accept the change to its start-up list."), 5000);
         }
         vaultScreen_->settingsPage()->setStartWithWindows(startsWithWindows());  // what Windows really has
     });
@@ -326,7 +333,7 @@ void AppWindow::saveSettings(const core::Settings& settings) {
     if (session_.is_unlocked() && !working_) {
         const core::session::Status status = session_.save_settings(settings_);
         if (!status.ok()) {
-            toast_->showMessage(QString("Couldn't save your settings: %1").arg(QString::fromStdString(status.message())),
+            toast_->showMessage(QString(Text::tr("Couldn't save your settings: %1")).arg(errorText(status)),
                                 6000);
         }
     }
@@ -374,20 +381,19 @@ void AppWindow::updateAutoLock() {
     vaultScreen_->sidebar()->setAutoLock(state != core::AutoLock::State::Off, left, autoLock_.fraction_left(now),
                                          state == core::AutoLock::State::Warning);
     if (state == core::AutoLock::State::Lock) {
-        lockBecause(QString("VAULT locked after %1 without use.")
-                        .arg(settings_.auto_lock_minutes == 1 ? QString("1 minute")
-                                                              : QString("%1 minutes").arg(settings_.auto_lock_minutes)));
+        lockBecause(QString(Text::tr("VAULT locked after %1 without use."))
+                        .arg(minutesCount(settings_.auto_lock_minutes)));
         return;
     }
     // Short, so the time always fits beside the bar and the button (any mouse or key use also stays).
-    const QString text = QString("Locking in %1:%2")
+    const QString text = QString(Text::tr("Locking in %1:%2"))
                              .arg(left / 60)
                              .arg(left % 60, 2, 10, QLatin1Char('0'));
     if (state == core::AutoLock::State::Warning) {
         if (!warningShown_) {
             warningShown_ = true;
             lockWarning_->setLift(toast_->isVisible() ? toast_->height() + 10 : 0);
-            lockWarning_->showAction(text, "Stay unlocked", static_cast<int>(autoLock_.remaining(now).count()));
+            lockWarning_->showAction(text, Text::tr("Stay unlocked"), static_cast<int>(autoLock_.remaining(now).count()));
             lockWarning_->raise();
         } else {
             lockWarning_->setCountdownText(text);
@@ -402,7 +408,7 @@ void AppWindow::lockBecause(const QString& reason) {
     lock();
     toast_->showMessage(reason, 6000);
     if (!isVisible() && appearance_.notifications) {
-        tray_->notify("VAULT locked", reason);  // hidden in the tray: the toast can't be seen
+        tray_->notify(Text::tr("VAULT locked"), reason);  // hidden in the tray: the toast can't be seen
     }
 }
 
@@ -477,7 +483,7 @@ void AppWindow::finishOpen(core::session::Status status, bool created) {
         pendingMasterStrength_.reset();
         showVault();
         if (created) {
-            toast_->showMessage("Your vault is ready. Everything you add is encrypted on this PC.", 6000);
+            toast_->showMessage(Text::tr("Your vault is ready. Everything you add is encrypted on this PC."), 6000);
         }
         return;
     }
@@ -493,30 +499,30 @@ void AppWindow::finishOpen(core::session::Status status, bool created) {
         showStartScreen();  // the file is gone: start a new vault
         return;
     case ErrorCode::InUse:
-        problem = "VAULT is already open in another window. Use that one, or close it first.";
+        problem = Text::tr("VAULT is already open in another window. Use that one, or close it first.");
         break;
     case ErrorCode::Damaged:
-        problem = QString("The vault file looks damaged, so VAULT can't open it. It was left exactly as it "
-                          "is:\n%1").arg(path);
+        problem = QString(Text::tr("The vault file looks damaged, so VAULT can't open it. It was left exactly as it "
+                          "is:\n%1")).arg(path);
         break;
     case ErrorCode::NewerVersion:
-        problem = "This vault was made by a newer version of VAULT. Update VAULT to open it.";
+        problem = Text::tr("This vault was made by a newer version of VAULT. Update VAULT to open it.");
         break;
     case ErrorCode::AlreadyExists:
-        problem = QString("There is already a vault at %1.").arg(path);
+        problem = QString(Text::tr("There is already a vault at %1.")).arg(path);
         break;
     case ErrorCode::OutOfMemory:
-        problem = "There isn't enough memory to open the vault. Close some programs and try again.";
+        problem = Text::tr("There isn't enough memory to open the vault. Close some programs and try again.");
         break;
     default:
-        problem = QString("VAULT couldn't open the vault file (%1).").arg(QString::fromStdString(status.message()));
+        problem = QString(Text::tr("VAULT couldn't open the vault file (%1).")).arg(errorText(status));
         break;
     }
     if (created) {
         setupScreen_->showProblem(problem);
         if (status.code() == ErrorCode::AlreadyExists) {
             showStartScreen();
-            unlockScreen_->showProblem("A vault already exists here: unlock it with its master password.");
+            unlockScreen_->showProblem(Text::tr("A vault already exists here: unlock it with its master password."));
         }
     } else {
         unlockScreen_->showProblem(problem);
@@ -544,7 +550,7 @@ void AppWindow::changeMasterPassword() {
     const bool changed = dialog.exec() == QDialog::Accepted;
     openDialog_ = nullptr;
     if (changed) {
-        toast_->showMessage("Master password changed. Use the new one next time you unlock.", 6000);
+        toast_->showMessage(Text::tr("Master password changed. Use the new one next time you unlock."), 6000);
     }
 }
 
@@ -572,7 +578,7 @@ void AppWindow::recoverMasterPassword() {
     openDialog_ = nullptr;
     if (recovered && session_.is_unlocked()) {
         finishOpen(core::session::Status(), false);
-        toast_->showMessage("New master password set.", 5000);
+        toast_->showMessage(Text::tr("New master password set."), 5000);
     }
 }
 
@@ -596,8 +602,8 @@ void AppWindow::setUpRecoveryKey() {
     openDialog_ = nullptr;
     if (saved && session_.is_unlocked()) {
         vaultScreen_->recoveryKeyChanged();
-        toast_->showMessage(replacing ? QString("New recovery key saved.")
-                                      : QString("Recovery key saved. Keep it safe."),
+        toast_->showMessage(replacing ? QString(Text::tr("New recovery key saved."))
+                                      : QString(Text::tr("Recovery key saved. Keep it safe.")),
                             6000);
     }
 }
@@ -619,7 +625,7 @@ void AppWindow::removeRecoveryKey() {
     openDialog_ = nullptr;
     if (removed && session_.is_unlocked()) {
         vaultScreen_->recoveryKeyChanged();
-        toast_->showMessage("Recovery key removed.", 5000);
+        toast_->showMessage(Text::tr("Recovery key removed."), 5000);
     }
 }
 
@@ -630,9 +636,9 @@ void AppWindow::backupVault() {
         return;
     }
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    const QString name = QString("VAULT backup %1.vault").arg(QDate::currentDate().toString("yyyy-MM-dd"));
-    const QString chosen = QFileDialog::getSaveFileName(this, "Back up your vault", QDir(folder).filePath(name),
-                                                        "VAULT backups (*.vault)");
+    const QString name = QString(Text::tr("VAULT backup %1.vault")).arg(QDate::currentDate().toString("yyyy-MM-dd"));
+    const QString chosen = QFileDialog::getSaveFileName(this, Text::tr("Back up your vault"), QDir(folder).filePath(name),
+                                                        Text::tr("VAULT backups (*.vault)"));
     if (chosen.isEmpty() || !session_.is_unlocked()) {
         return;  // cancelled, or VAULT locked while the window was open
     }
@@ -641,12 +647,12 @@ void AppWindow::backupVault() {
         session_.make_backup(std::filesystem::path(chosen.toStdWString()), QDateTime::currentSecsSinceEpoch());
     QApplication::restoreOverrideCursor();
     if (!status.ok()) {
-        toast_->showMessage(QString("The backup wasn't saved (%1).").arg(QString::fromStdString(status.message())),
+        toast_->showMessage(QString(Text::tr("The backup wasn't saved (%1).")).arg(errorText(status)),
                             7000);
         return;
     }
     applySettings(session_.settings());  // the new "last backup" time, everywhere
-    toast_->showMessage(QString("Backup saved: %1").arg(QFileInfo(chosen).fileName()), 5000);
+    toast_->showMessage(QString(Text::tr("Backup saved: %1")).arg(QFileInfo(chosen).fileName()), 5000);
 }
 
 namespace {
@@ -658,11 +664,11 @@ QString notABackup(const QString& file) {
         case core::storage::FileKind::Vault:
             return QString();
         case core::storage::FileKind::Missing:
-            return QString("VAULT can't read \"%1\". It may have been moved, or be open in another program.").arg(name);
+            return QString(Text::tr("VAULT can't read \"%1\". It may have been moved, or be open in another program.")).arg(name);
         case core::storage::FileKind::NewerVault:
-            return QString("\"%1\" was made by a newer version of VAULT. Update VAULT to restore it.").arg(name);
+            return QString(Text::tr("\"%1\" was made by a newer version of VAULT. Update VAULT to restore it.")).arg(name);
         default:
-            return QString("\"%1\" isn't a VAULT backup. Pick a file made with Backup Vault; its name ends in .vault.")
+            return QString(Text::tr("\"%1\" isn't a VAULT backup. Pick a file made with Backup Vault; its name ends in .vault."))
                 .arg(name);
     }
 }
@@ -677,7 +683,7 @@ void AppWindow::restoreBackup() {
     QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     for (;;) {
         const QString chosen =
-            QFileDialog::getOpenFileName(this, "Restore a backup", folder, "VAULT backups (*.vault);;All files (*)");
+            QFileDialog::getOpenFileName(this, Text::tr("Restore a backup"), folder, Text::tr("VAULT backups (*.vault);;All files (*)"));
         if (chosen.isEmpty()) {
             return;
         }
@@ -687,7 +693,7 @@ void AppWindow::restoreBackup() {
             restoreFrom(chosen, false);
             return;
         }
-        ConfirmDialog wrong("Not a VAULT backup", why, "Choose another file", this, "Cancel", false);
+        ConfirmDialog wrong(Text::tr("Not a VAULT backup"), why, Text::tr("Choose another file"), this, Text::tr("Cancel"), false);
         if (wrong.exec() != QDialog::Accepted) {
             return;
         }
@@ -720,7 +726,7 @@ void AppWindow::manageBackups() {
     switch (choice.action) {
         case BackupsDialog::Action::Restore:
             if (const QString why = notABackup(choice.path); !why.isEmpty()) {
-                ConfirmDialog wrong("Can't restore this file", why, "Choose another file", this, "Cancel", false);
+                ConfirmDialog wrong(Text::tr("Can't restore this file"), why, Text::tr("Choose another file"), this, Text::tr("Cancel"), false);
                 if (wrong.exec() == QDialog::Accepted) {
                     restoreBackup();
                 }
@@ -749,6 +755,8 @@ void AppWindow::manageBackups() {
 
 std::filesystem::path AppWindow::preferencesPath() const { return vaultPath_.parent_path() / "preferences.txt"; }
 
+std::filesystem::path defaultPreferencesPath() { return defaultVaultPath().parent_path() / "preferences.txt"; }
+
 void AppWindow::loadAppearance() {
     QFile in(QString::fromStdWString(preferencesPath().wstring()));
     if (in.open(QIODevice::ReadOnly)) {
@@ -767,6 +775,7 @@ void AppWindow::applyAppearance() {
 }
 
 void AppWindow::changeAppearance(const core::Preferences& appearance) {
+    const bool newLanguage = appearance.language != appearance_.language;
     appearance_ = appearance;
     applyAppearance();  // at once
     const QString path = QString::fromStdWString(preferencesPath().wstring());
@@ -774,7 +783,22 @@ void AppWindow::changeAppearance(const core::Preferences& appearance) {
     QSaveFile out(path);  // written whole, then put in place: never half a file
     const std::string text = core::format_preferences(appearance_);
     if (!out.open(QIODevice::WriteOnly) || out.write(text.data(), static_cast<qint64>(text.size())) < 0 || !out.commit()) {
-        toast_->showMessage("Couldn't save the theme choice: it applies until VAULT closes.", 5000);
+        toast_->showMessage(Text::tr("Couldn't save the theme choice: it applies until VAULT closes."), 5000);
+        return;
+    }
+    if (newLanguage) {  // L3: the language is loaded at start
+        toastUndo_ = ToastUndo::Restart;
+        toast_->showAction(Text::tr("The new language applies when VAULT starts again."), Text::tr("Restart now"), 12000);
+    }
+}
+
+void AppWindow::restartApp() {
+    // A new VAULT, told to wait until this one has gone (one VAULT at a time), then this one quits
+    // the usual way: locked, everything decrypted wiped.
+    if (QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--restarted")})) {
+        quitApp();
+    } else {
+        toast_->showMessage(Text::tr("VAULT couldn't restart itself. Close it and open it again."), 6000);
     }
 }
 
@@ -822,8 +846,8 @@ void AppWindow::hideToTray() {
     updateTray();
     if (appearance_.notifications && !toldAboutTray_) {
         toldAboutTray_ = true;
-        tray_->notify("VAULT is still running",
-                      "It's in the notification area by the clock. Quit it from the icon's menu.");
+        tray_->notify(Text::tr("VAULT is still running"),
+                      Text::tr("It's in the notification area by the clock. Quit it from the icon's menu."));
     }
 }
 
@@ -852,9 +876,9 @@ void AppWindow::exportVault() {
     }
     joinWorker();
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    const QString name = QString("VAULT export %1.csv").arg(QDate::currentDate().toString("yyyy-MM-dd"));
-    const QString chosen = QFileDialog::getSaveFileName(this, "Export your vault (NOT encrypted)",
-                                                        QDir(folder).filePath(name), "CSV files (*.csv)");
+    const QString name = QString(Text::tr("VAULT export %1.csv")).arg(QDate::currentDate().toString("yyyy-MM-dd"));
+    const QString chosen = QFileDialog::getSaveFileName(this, Text::tr("Export your vault (NOT encrypted)"),
+                                                        QDir(folder).filePath(name), Text::tr("CSV files (*.csv)"));
     if (chosen.isEmpty() || !session_.is_unlocked()) {
         return;
     }
@@ -868,7 +892,7 @@ void AppWindow::exportVault() {
         return;
     }
     const std::size_t items = dialog.exported();
-    toast_->showMessage(QString("Exported %1 %2. Delete the file after use.").arg(items).arg(items == 1 ? "item" : "items"),
+    toast_->showMessage(Text::tr("Exported %n item(s). Delete the file after use.", nullptr, static_cast<int>(items)),
                         7000);
 }
 
@@ -879,21 +903,21 @@ QString importProblem(core::transfer::ReadError error, std::size_t line, const Q
     using core::transfer::ReadError;
     switch (error) {
         case ReadError::TooLarge:
-            return QString("\"%1\" is larger than 10 MB. A password manager's export is much smaller: is it the "
-                           "right file?").arg(name);
+            return QString(Text::tr("\"%1\" is larger than 10 MB. A password manager's export is much smaller: is it the "
+                           "right file?")).arg(name);
         case ReadError::NotText:
-            return QString("\"%1\" isn't a CSV text file. If it's a spreadsheet, save it as \"CSV UTF-8\" first.")
+            return QString(Text::tr("\"%1\" isn't a CSV text file. If it's a spreadsheet, save it as \"CSV UTF-8\" first."))
                 .arg(name);
         case ReadError::BadCsv:
-            return QString("\"%1\" can't be read as CSV: something is wrong on line %2 (a quote that is never "
-                           "closed, or text after one).").arg(name).arg(line);
+            return QString(Text::tr("\"%1\" can't be read as CSV: something is wrong on line %2 (a quote that is never "
+                           "closed, or text after one).")).arg(name).arg(line);
         case ReadError::TooManyRows:
-            return QString("\"%1\" has more than 20,000 rows.").arg(name);
+            return QString(Text::tr("\"%1\" has more than 20,000 rows.")).arg(name);
         case ReadError::NoColumns:
-            return QString("\"%1\" doesn't have the columns VAULT needs: its first line must name a password "
-                           "column and a name or website column.").arg(name);
+            return QString(Text::tr("\"%1\" doesn't have the columns VAULT needs: its first line must name a password "
+                           "column and a name or website column.")).arg(name);
         case ReadError::Empty:
-            return QString("\"%1\" has no items, only the column names.").arg(name);
+            return QString(Text::tr("\"%1\" has no items, only the column names.")).arg(name);
         case ReadError::None:
             break;
     }
@@ -911,7 +935,7 @@ void AppWindow::importData() {
     core::transfer::ImportFile file;
     QString chosen;
     for (;;) {
-        chosen = QFileDialog::getOpenFileName(this, "Import passwords", folder, "CSV files (*.csv);;All files (*)");
+        chosen = QFileDialog::getOpenFileName(this, Text::tr("Import passwords"), folder, Text::tr("CSV files (*.csv);;All files (*)"));
         if (chosen.isEmpty() || !session_.is_unlocked()) {
             return;
         }
@@ -920,10 +944,10 @@ void AppWindow::importData() {
         if (QFileInfo(chosen).size() <= static_cast<qint64>(core::transfer::kMaxImportBytes)) {
             QFile in(chosen);
             if (!in.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) {
-                ConfirmDialog cant("Can't open the file",
-                                   QString("VAULT can't read \"%1\". It may be open in another program.")
+                ConfirmDialog cant(Text::tr("Can't open the file"),
+                                   QString(Text::tr("VAULT can't read \"%1\". It may be open in another program."))
                                        .arg(QFileInfo(chosen).fileName()),
-                                   "Choose another file", this, "Cancel", false);
+                                   Text::tr("Choose another file"), this, Text::tr("Cancel"), false);
                 if (cant.exec() != QDialog::Accepted) {
                     return;
                 }
@@ -937,8 +961,8 @@ void AppWindow::importData() {
         if (error == core::transfer::ReadError::None) {
             break;
         }
-        ConfirmDialog wrong("Can't import this file", importProblem(error, file.line, QFileInfo(chosen).fileName()),
-                            "Choose another file", this, "Cancel", false);
+        ConfirmDialog wrong(Text::tr("Can't import this file"), importProblem(error, file.line, QFileInfo(chosen).fileName()),
+                            Text::tr("Choose another file"), this, Text::tr("Cancel"), false);
         if (wrong.exec() != QDialog::Accepted) {
             return;
         }
@@ -966,7 +990,7 @@ void AppWindow::importData() {
     QApplication::restoreOverrideCursor();
     core::transfer::wipe_items(file.items);
     if (!status.ok()) {
-        toast_->showMessage(QString("Nothing was imported (%1).").arg(QString::fromStdString(status.message())), 7000);
+        toast_->showMessage(QString(Text::tr("Nothing was imported (%1).")).arg(errorText(status)), 7000);
         return;
     }
     vaultScreen_->clearSensitiveData();  // the screens start again from what the vault now holds
@@ -975,22 +999,22 @@ void AppWindow::importData() {
 
     // The CSV file still holds every password unencrypted.
     const QString name = QFileInfo(chosen).fileName();
-    ConfirmDialog remove("Delete the CSV file?",
-                         QString("\"%1\" still holds your passwords unencrypted. Delete it now that they're in "
+    ConfirmDialog remove(Text::tr("Delete the CSV file?"),
+                         QString(Text::tr("\"%1\" still holds your passwords unencrypted. Delete it now that they're in "
                                  "VAULT? It is deleted for good, not moved to the Recycle Bin. (On an SSD, Windows "
-                                 "can't promise every trace is gone, but nothing can open it any more.)")
+                                 "can't promise every trace is gone, but nothing can open it any more.)"))
                              .arg(name),
-                         "Delete file", this, "Keep it");
+                         Text::tr("Delete file"), this, Text::tr("Keep it"));
     if (remove.exec() == QDialog::Accepted && !QFile::remove(chosen)) {
-        ConfirmDialog failed("Couldn't delete the file",
-                             QString("Delete \"%1\" yourself: it holds your passwords unencrypted.").arg(name), "OK",
-                             this, "Close", false);
+        ConfirmDialog failed(Text::tr("Couldn't delete the file"),
+                             QString(Text::tr("Delete \"%1\" yourself: it holds your passwords unencrypted.")).arg(name), "OK",
+                             this, Text::tr("Close"), false);
         failed.exec();
     }
     const std::size_t items = result.credential_ids.size();
     lastImport_ = std::move(result);
     toastUndo_ = ToastUndo::Import;
-    toast_->showAction(QString("Imported %1 %2.").arg(items).arg(items == 1 ? "item" : "items"), "Undo", 10000);
+    toast_->showAction(Text::tr("Imported %n item(s).", nullptr, static_cast<int>(items)), Text::tr("Undo"), 10000);
 }
 
 void AppWindow::undoImport() {
@@ -1002,9 +1026,9 @@ void AppWindow::undoImport() {
     vaultScreen_->clearSensitiveData();
     wipeWorkingCopy();
     showVault();
-    toast_->showMessage(status.ok() ? QString("Import undone.")
-                                    : QString("The import wasn't fully undone (%1).")
-                                          .arg(QString::fromStdString(status.message())),
+    toast_->showMessage(status.ok() ? QString(Text::tr("Import undone."))
+                                    : QString(Text::tr("The import wasn't fully undone (%1)."))
+                                          .arg(errorText(status)),
                         5000);
 }
 void AppWindow::switchBack() {
@@ -1023,12 +1047,12 @@ void AppWindow::restoreFrom(const QString& chosen, bool switchingBack) {
     const bool wasUnlocked = session_.is_unlocked();
     const bool replacing = core::VaultSession::exists(vaultPath_);
     const QFileInfo info(chosen);
-    const QString changed = QLocale().toString(info.lastModified(), "d MMM yyyy, HH:mm");
+    const QString changed = QLocale().toString(info.lastModified(), Text::tr("d MMM yyyy, HH:mm"));
     const QString about = switchingBack
-                              ? QString("Switch back to your vault from before the restore (last changed %1). Use "
-                                        "the master password it had then.")
+                              ? QString(Text::tr("Switch back to your vault from before the restore (last changed %1). Use "
+                                        "the master password it had then."))
                                     .arg(changed)
-                              : QString("%1, saved %2.").arg(info.fileName(), changed);
+                              : QString(Text::tr("%1, saved %2.")).arg(info.fileName(), changed);
     const std::filesystem::path backup(chosen.toStdWString());
 
     RestoreBackupDialog dialog(
@@ -1071,20 +1095,20 @@ void AppWindow::restoreFrom(const QString& chosen, bool switchingBack) {
         const std::size_t items = dialog.restoredItems();
         finishOpen(core::session::Status(), false);
         // Undo puts the vault from before back (it is the safety copy now): the same as Switch back.
-        const QString count = QString("%1 %2").arg(items).arg(items == 1 ? "item" : "items");
+        const QString count = itemsCount(static_cast<qsizetype>(items));
         if (replacing) {
             toastUndo_ = ToastUndo::Restore;
-            toast_->showAction(switchingBack ? QString("Switched back: %1.").arg(count)
-                                             : QString("Backup restored: %1.").arg(count),
-                               "Undo", 8000);
+            toast_->showAction(switchingBack ? QString(Text::tr("Switched back: %1.")).arg(count)
+                                             : QString(Text::tr("Backup restored: %1.")).arg(count),
+                               Text::tr("Undo"), 8000);
         } else {
-            toast_->showMessage(QString("Backup restored: %1.").arg(count), 6000);
+            toast_->showMessage(QString(Text::tr("Backup restored: %1.")).arg(count), 6000);
         }
         return;
     }
     if (wasUnlocked && !session_.is_unlocked()) {
         lock();
-        unlockScreen_->showProblem("The backup wasn't restored. Your vault is as it was: unlock it again.");
+        unlockScreen_->showProblem(Text::tr("The backup wasn't restored. Your vault is as it was: unlock it again."));
     }
 }
 void AppWindow::wipeWorkingCopy() {
@@ -1120,10 +1144,10 @@ void AppWindow::showVault() {
     if (appearance_.notifications && !backupReminded_ &&
         core::backup_reminder_due(settings_.last_backup_at, QDateTime::currentSecsSinceEpoch(), !vault_.entries.empty())) {
         backupReminded_ = true;
-        tray_->notify("Time for a backup",
+        tray_->notify(Text::tr("Time for a backup"),
                       settings_.last_backup_at == 0
-                          ? QString("You haven't backed up your vault yet. Settings > Data & Maintenance > Backup Vault.")
-                          : QString("Your last backup is over %1 days old. Settings > Data & Maintenance > Backup Vault.")
+                          ? QString(Text::tr("You haven't backed up your vault yet. Settings > Data & Maintenance > Backup Vault."))
+                          : QString(Text::tr("Your last backup is over %1 days old. Settings > Data & Maintenance > Backup Vault."))
                                 .arg(core::kBackupReminderDays));
     }
 }
@@ -1175,7 +1199,7 @@ void AppWindow::updatePalette() {
     const int width = std::max(480, box->width());
     const QPoint below = box->mapTo(palette_->parentWidget(), QPoint(box->width() / 2, box->height() + 8));
     palette_->place(QPoint(below.x() - width / 2, below.y()), width);
-    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), "Nothing in VAULT matches.");
+    palette_->showEntries(vaultScreen_->paletteEntries(box->text()), Text::tr("Nothing in VAULT matches."));
 }
 
 bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
@@ -1233,7 +1257,7 @@ void AppWindow::resizeEvent(QResizeEvent* event) {
 void AppWindow::onCopyRequested(const QString& text, bool sensitive, const QString& what) {
     clipboard_->copy(text, sensitive);
     if (!sensitive) {
-        toast_->showMessage(what + " copied.");
+        toast_->showMessage(what + Text::tr(" copied."));
     }
 }
 
@@ -1249,7 +1273,7 @@ void AppWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::WindowStateChange) {
         titleBar_->setMaximized(isMaximized());
         if (isMinimized() && settings_.lock_on_minimize && unlocked()) {
-            lockBecause("VAULT locked when it was minimized.");
+            lockBecause(Text::tr("VAULT locked when it was minimized."));
         }
     }
     QMainWindow::changeEvent(event);
@@ -1289,7 +1313,7 @@ void AppWindow::showEvent(QShowEvent* event) {
 
 bool AppWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
 #ifdef Q_OS_WIN
-    if (eventType != "windows_generic_MSG") {
+    if (eventType != QByteArrayLiteral("windows_generic_MSG")) {
         return QMainWindow::nativeEvent(eventType, message, result);
     }
     MSG* msg = static_cast<MSG*>(message);
@@ -1300,13 +1324,13 @@ bool AppWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr*
         if (settings_.lock_with_windows && unlocked() &&
             (msg->wParam == WTS_SESSION_LOCK || msg->wParam == WTS_CONSOLE_DISCONNECT ||
              msg->wParam == WTS_REMOTE_DISCONNECT)) {
-            lockBecause("VAULT locked because Windows was locked.");
+            lockBecause(Text::tr("VAULT locked because Windows was locked."));
         }
         break;
 
     case WM_POWERBROADCAST:
         if (msg->wParam == PBT_APMSUSPEND && settings_.lock_with_windows && unlocked()) {
-            lockBecause("VAULT locked because the PC went to sleep.");
+            lockBecause(Text::tr("VAULT locked because the PC went to sleep."));
         }
         break;
 

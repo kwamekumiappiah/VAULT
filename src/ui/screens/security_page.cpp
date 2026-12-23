@@ -1,4 +1,5 @@
 #include "ui/screens/security_page.h"
+#include "ui/text.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -12,12 +13,12 @@ namespace vault::ui {
 
 namespace {
 
-const char* healthWord(core::HealthLevel level) {
+QString healthWord(core::HealthLevel level) {
     switch (level) {
-    case core::HealthLevel::Excellent: return "Excellent";
-    case core::HealthLevel::Good:      return "Good";
-    case core::HealthLevel::Fair:      return "Fair";
-    case core::HealthLevel::AtRisk:    return "At risk";
+    case core::HealthLevel::Excellent: return Text::tr("Excellent");
+    case core::HealthLevel::Good:      return Text::tr("Good");
+    case core::HealthLevel::Fair:      return Text::tr("Fair");
+    case core::HealthLevel::AtRisk:    return Text::tr("At risk");
     }
     return "";
 }
@@ -62,17 +63,17 @@ SecurityPage::SecurityPage(QWidget* parent) : QWidget(parent) {
         return card;
     };
 
-    health_ = new SecurityStatTile("shield-check", "Vault Health");
-    health_->setInfo("Your Security Score in a word. Excellent: 90 or more. Good: 75 to 89.\n"
-                     "Fair: 50 to 74. At risk: below 50.");
-    total_ = new SecurityStatTile("key", "Total Items");
-    total_->setToolTip("Every credential in your vault.");
-    weak_ = new SecurityStatTile("triangle-exclamation-point", "Weak Passwords");
-    weak_->setToolTip("Passwords that are easy to guess: short, very common, or built from obvious patterns.");
-    reused_ = new SecurityStatTile("copy", "Reused Passwords");
-    reused_->setToolTip("Credentials that share their password with another one. One leak opens all of them.");
-    noWebsite_ = new SecurityStatTile("link", "Missing Website");
-    noWebsite_->setToolTip("Credentials without a website saved. Not a risk, but VAULT can't open the site for you.");
+    health_ = new SecurityStatTile("shield-check", Text::tr("Vault Health"));
+    health_->setInfo(Text::tr("Your Security Score in a word. Excellent: 90 or more. Good: 75 to 89.\n"
+                     "Fair: 50 to 74. At risk: below 50."));
+    total_ = new SecurityStatTile("key", Text::tr("Total Items"));
+    total_->setToolTip(Text::tr("Every credential in your vault."));
+    weak_ = new SecurityStatTile("triangle-exclamation-point", Text::tr("Weak Passwords"));
+    weak_->setToolTip(Text::tr("Passwords that are easy to guess: short, very common, or built from obvious patterns."));
+    reused_ = new SecurityStatTile("copy", Text::tr("Reused Passwords"));
+    reused_->setToolTip(Text::tr("Credentials that share their password with another one. One leak opens all of them."));
+    noWebsite_ = new SecurityStatTile("link", Text::tr("Missing Website"));
+    noWebsite_->setToolTip(Text::tr("Credentials without a website saved. Not a risk, but VAULT can't open the site for you."));
     auto* tiles = new QHBoxLayout;
     tiles->setSpacing(layout::kGap);
     for (SecurityStatTile* tile : {health_, total_, weak_, reused_, noWebsite_}) {
@@ -125,7 +126,7 @@ void SecurityPage::setState(const SecurityState& state) {
         const core::HealthLevel level = core::health_level(*report.score);
         health_->setValue(healthWord(level), healthTone(level));
     } else {
-        health_->setValue(checking ? QString::fromUtf8("Checking…") : QString::fromUtf8("—"), "muted");
+        health_->setValue(checking ? Text::tr("Checking…") : QString::fromUtf8("—"), "muted");
     }
     total_->setValue(QString::number(report.total), "plain");
     // Weak and reused are only known once checked; until then the count can only grow.

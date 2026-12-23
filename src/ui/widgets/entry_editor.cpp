@@ -1,4 +1,5 @@
 #include "ui/widgets/entry_editor.h"
+#include "ui/text.h"
 
 #include <QComboBox>
 #include <QCompleter>
@@ -46,14 +47,14 @@ namespace {
 // A few words for the label beside the strength bar.
 QString findingLabel(core::StrengthFinding finding) {
     switch (finding) {
-    case core::StrengthFinding::CommonPassword: return "common password";
-    case core::StrengthFinding::PersonalInfo: return "uses its own name";
-    case core::StrengthFinding::DictionaryWord: return "common words";
-    case core::StrengthFinding::KeyboardPattern: return "keyboard pattern";
-    case core::StrengthFinding::Sequence: return "characters in a row";
+    case core::StrengthFinding::CommonPassword: return Text::tr("common password");
+    case core::StrengthFinding::PersonalInfo: return Text::tr("uses its own name");
+    case core::StrengthFinding::DictionaryWord: return Text::tr("common words");
+    case core::StrengthFinding::KeyboardPattern: return Text::tr("keyboard pattern");
+    case core::StrengthFinding::Sequence: return Text::tr("characters in a row");
     case core::StrengthFinding::Repeat: return "repeats";
-    case core::StrengthFinding::Date: return "date or year";
-    case core::StrengthFinding::TooShort: return "too short";
+    case core::StrengthFinding::Date: return Text::tr("date or year");
+    case core::StrengthFinding::TooShort: return Text::tr("too short");
     }
     return {};
 }
@@ -68,18 +69,18 @@ QString websiteHint(const std::string& typed) {
     case core::HostProblem::None:
         return {};
     case core::HostProblem::NoEnding:
-        return "Add the ending, e.g. .com or .org.";
+        return Text::tr("Add the ending, e.g. .com or .org.");
     case core::HostProblem::EmptyPart:
-        return "Remove the extra dot (two dots in a row, or a dot at the start or end).";
+        return Text::tr("Remove the extra dot (two dots in a row, or a dot at the start or end).");
     case core::HostProblem::PartTooLong:
-        return QString("Each part between the dots can have at most %1 characters (an internet rule).")
+        return QString(Text::tr("Each part between the dots can have at most %1 characters (an internet rule)."))
             .arg(core::kMaxHostPartLength);
     case core::HostProblem::BadCharacter:
-        return "Use only letters, numbers and - in the address name (no spaces, _ or other symbols).";
+        return Text::tr("Use only letters, numbers and - in the address name (no spaces, _ or other symbols).");
     case core::HostProblem::DashAtEdge:
-        return "A part of the address can't start or end with -.";
+        return Text::tr("A part of the address can't start or end with -.");
     case core::HostProblem::BadEnding:
-        return "The ending must be 2 or more letters, e.g. .com or .gh.";
+        return Text::tr("The ending must be 2 or more letters, e.g. .com or .gh.");
     }
     return {};
 }
@@ -136,7 +137,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     heading_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     unsavedDot_ = new QLabel(header);
     unsavedDot_->setPixmap(dotPixmap(QColor(palette::kColorSky), 8, devicePixelRatioF()));
-    unsavedDot_->setToolTip("Unsaved changes");
+    unsavedDot_->setToolTip(Text::tr("Unsaved changes"));
     unsavedDot_->hide();
     auto* headingRow = new QHBoxLayout;
     headingRow->setSpacing(8);
@@ -190,13 +191,13 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     auto* form = new QWidget(this);
     form->setObjectName("editorForm");
 
-    url_ = makeLine("e.g. github.com", form);
+    url_ = makeLine(Text::tr("e.g. github.com"), form);
     url_->setMaxLength(static_cast<int>(core::kMaxWebsiteLength) + 16);  // room to see "too long"
     urlMessage_ = makeMessage(form);
     urlTimer_ = new QTimer(this);
     urlTimer_->setSingleShot(true);
     urlTimer_->setInterval(400);  // checked once typing pauses, so it doesn't flicker
-    username_ = makeLine("Optional", form);
+    username_ = makeLine(Text::tr("Optional"), form);
     username_->setMaxLength(static_cast<int>(core::kMaxUsernameLength) + 16);
     usernameMessage_ = makeMessage(form);
     usernameModel_ = new QStringListModel(this);
@@ -208,7 +209,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     completer->popup()->setObjectName("completerPopup");
     username_->setCompleter(completer);
 
-    password_ = makeLine("Optional", form);
+    password_ = makeLine(Text::tr("Optional"), form);
     password_->setObjectName("passwordEdit");
     password_->setMaxLength(static_cast<int>(core::kMaxStoredPasswordLength) + 16);
     password_->setEchoMode(QLineEdit::Password);  // masked; Windows won't copy out of it either
@@ -225,7 +226,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     generate->setIcon(icon("dices", QColor(palette::kTextSecondary), 16));
     generate->setIconSize(QSize(16, 16));
     generate->setFixedSize(kFieldHeight, kFieldHeight);
-    generate->setToolTip("Generate a password");
+    generate->setToolTip(Text::tr("Generate a password"));
     generate->setCursor(Qt::PointingHandCursor);
     generate->setFocusPolicy(Qt::NoFocus);
     connect(generate, &QToolButton::clicked, this, [this] {
@@ -266,9 +267,9 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     strengthRow->setSpacing(12);
     strengthRow->addWidget(strengthBar_, 1);
     strengthRow->addWidget(strengthLabel_);
-    const QString strengthTip = "How many guesses an attacker would need, counting common passwords, words, keyboard "
+    const QString strengthTip = Text::tr("How many guesses an attacker would need, counting common passwords, words, keyboard "
                                 "patterns, sequences, repeats, dates and this credential's own name. Checked on this "
-                                "computer only.";
+                                "computer only.");
     strengthBar_->setToolTip(strengthTip);
     strengthLabel_->setToolTip(strengthTip);
     strengthHint_ = new QLabel(form);
@@ -278,7 +279,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
 
     // The four basic checks under the strength bar.
     auto* checks = new FlowBox(form, 14);
-    const char* checkNames[] = {"12+ characters", "Uppercase", "Lowercase", "Numbers & symbols"};
+    const QString checkNames[] = {Text::tr("12+ characters"), Text::tr("Uppercase"), Text::tr("Lowercase"), Text::tr("Numbers & symbols")};
     for (int i = 0; i < 4; ++i) {
         auto* item = new QWidget;
         checkIcons_[i] = new QLabel(item);
@@ -297,10 +298,10 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     passwordNote_->setWordWrap(true);
     passwordNote_->setMinimumHeight(kMessageHeight);
 
-    title_ = makeLine("e.g. GitHub", form);
+    title_ = makeLine(Text::tr("e.g. GitHub"), form);
     title_->setMaxLength(static_cast<int>(core::kMaxTitleLength) + 16);  // room to see "too long"
     titleMessage_ = makeMessage(form);
-    subtitle_ = makeLine("Optional, e.g. Code hosting", form);
+    subtitle_ = makeLine(Text::tr("Optional, e.g. Code hosting"), form);
     subtitle_->setMaxLength(static_cast<int>(core::kMaxSubtitleLength) + 16);
     subtitleMessage_ = makeMessage(form);
 
@@ -313,7 +314,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
 
     notes_ = new QPlainTextEdit(form);
     notes_->setObjectName("editorNotes");
-    notes_->setPlaceholderText("Optional");
+    notes_->setPlaceholderText(Text::tr("Optional"));
     notes_->setMinimumHeight(110);  // and taller to fill the space left under it
     notes_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);  // a very long word wraps too
     notes_->setTabChangesFocus(true);
@@ -326,19 +327,19 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     // is needed under Notes.
     formLayout->setContentsMargins(18, 6, 18, 18);
     formLayout->setSpacing(6);
-    formLayout->addWidget(makeCaption("Title", form));
+    formLayout->addWidget(makeCaption(Text::tr("Title"), form));
     formLayout->addWidget(title_);
     formLayout->addWidget(titleMessage_);
-    formLayout->addWidget(makeCaption("Description", form));
+    formLayout->addWidget(makeCaption(Text::tr("Description"), form));
     formLayout->addWidget(subtitle_);
     formLayout->addWidget(subtitleMessage_);
-    formLayout->addWidget(makeCaption("Website", form));
+    formLayout->addWidget(makeCaption(Text::tr("Website"), form));
     formLayout->addWidget(url_);
     formLayout->addWidget(urlMessage_);
-    formLayout->addWidget(makeCaption("Username", form));
+    formLayout->addWidget(makeCaption(Text::tr("Username"), form));
     formLayout->addWidget(username_);
     formLayout->addWidget(usernameMessage_);
-    formLayout->addWidget(makeCaption("Password", form));
+    formLayout->addWidget(makeCaption(Text::tr("Password"), form));
     formLayout->addLayout(passwordRow);
     formLayout->addSpacing(4);
     formLayout->addLayout(strengthRow);
@@ -346,15 +347,15 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     formLayout->addSpacing(2);
     formLayout->addWidget(checks);
     formLayout->addWidget(passwordNote_);
-    formLayout->addWidget(makeCaption("Category", form));
+    formLayout->addWidget(makeCaption(Text::tr("Category"), form));
     formLayout->addWidget(category_);
     formLayout->addSpacing(kMessageHeight);
-    formLayout->addWidget(makeCaption("Tags", form));
+    formLayout->addWidget(makeCaption(Text::tr("Tags"), form));
     formLayout->addWidget(tags_);
     formLayout->addWidget(tagsMessage_);
     auto* notesRow = new QHBoxLayout;
     notesRow->setContentsMargins(0, 0, 0, 0);
-    notesRow->addWidget(makeCaption("Notes", form), 1);
+    notesRow->addWidget(makeCaption(Text::tr("Notes"), form), 1);
     notesRow->addWidget(notesCounter_);
     formLayout->addLayout(notesRow);
     formLayout->addWidget(notes_, 1);
@@ -375,13 +376,13 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     roundScrollCorners(scroll_, QMargins(18, 0, 18, 0), 10);  // the fields' corners, 18 px in
 
     // --- Footer: the shortcuts, Cancel and Save; under them, where the changes are kept ---
-    auto* cancel = new QPushButton("Cancel", this);
+    auto* cancel = new QPushButton(Text::tr("Cancel"), this);
     cancel->setAutoDefault(false);
-    cancel->setToolTip("Leave without saving (Esc)");
-    saveButton_ = new QPushButton("Save", this);
+    cancel->setToolTip(Text::tr("Leave without saving (Esc)"));
+    saveButton_ = new QPushButton(Text::tr("Save"), this);
     saveButton_->setObjectName("primaryButton");
     saveButton_->setAutoDefault(false);
-    saveButton_->setToolTip("Save (Ctrl+S)");
+    saveButton_->setToolTip(Text::tr("Save (Ctrl+S)"));
     auto keycap = [this](const QString& keys) {
         auto* cap = new QLabel(keys, this);
         cap->setObjectName("keycap");
@@ -391,12 +392,12 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     footer->setContentsMargins(18, 10, 18, 4);
     footer->setSpacing(6);
     // Small key caps, centred on the buttons' line (not stretched to their height).
-    footer->addWidget(keycap("Ctrl+S"), 0, Qt::AlignVCenter);
+    footer->addWidget(keycap(Text::tr("Ctrl+S")), 0, Qt::AlignVCenter);
     auto* saveHint = new QLabel("save", this);
     saveHint->setObjectName("editorCheck");
     footer->addWidget(saveHint, 0, Qt::AlignVCenter);
     footer->addSpacing(8);
-    footer->addWidget(keycap("Esc"), 0, Qt::AlignVCenter);
+    footer->addWidget(keycap(Text::tr("Esc")), 0, Qt::AlignVCenter);
     auto* cancelHint = new QLabel("cancel", this);
     cancelHint->setObjectName("editorCheck");
     footer->addWidget(cancelHint, 0, Qt::AlignVCenter);
@@ -404,18 +405,13 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     footer->addSpacing(8);
     footer->addWidget(cancel);
     footer->addWidget(saveButton_);
-    auto* note = new QLabel("Demo vault: changes are kept until VAULT closes; saving to disk arrives in M14.", this);
-    note->setObjectName("editorFootnote");
-    note->setWordWrap(true);
-    note->setContentsMargins(18, 0, 18, 12);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(16, 16, 16, 0);
+    layout->setContentsMargins(16, 16, 16, 12);
     layout->setSpacing(8);
     layout->addWidget(header);
     layout->addWidget(scroll_, 1);
     layout->addLayout(footer);
-    layout->addWidget(note);
 
     // --- Behaviour ---
     for (QLineEdit* edit : {title_, subtitle_, url_, username_, password_}) {
@@ -449,7 +445,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
         const std::size_t length = core::utf8_length(core::trim(url_->text().toStdString()));
         if (length > core::kMaxWebsiteLength) {  // too long: say so at once (no address check then)
             urlTimer_->stop();
-            setUrlState("error", QString("Use %1 characters or fewer (%2 now).").arg(core::kMaxWebsiteLength).arg(length));
+            setUrlState("error", QString(Text::tr("Use %1 characters or fewer (%2 now).")).arg(core::kMaxWebsiteLength).arg(length));
             setInvalid(url_, true);
             return;
         }
@@ -537,7 +533,7 @@ void EntryEditor::setCategories(const std::vector<core::Category>& categories) {
     filling_ = true;
     const QVariant chosen = category_->count() > 0 ? category_->currentData() : QVariant::fromValue<qlonglong>(kNoCategory);
     category_->clear();
-    category_->addItem(icon("inbox", QColor(palette::kTextSecondary), 16), "Uncategorized", kNoCategory);
+    category_->addItem(icon("inbox", QColor(palette::kTextSecondary), 16), Text::tr("Uncategorized"), kNoCategory);
     for (const core::Category& category : categories) {
         category_->addItem(icon(QString::fromStdString(category.icon), QColor(palette::kTextSecondary), 16),
                            QString::fromStdString(category.name), QVariant::fromValue<qlonglong>(category.id));
@@ -584,18 +580,18 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
     case core::EntryProblem::None:
         return;
     case core::EntryProblem::NoTitle:
-        setFieldMessage(titleMessage_, "Give the credential a title.");
+        setFieldMessage(titleMessage_, Text::tr("Give the credential a title."));
         setInvalid(title_, true);
         break;
     case core::EntryProblem::TitleTooLong:
-        setFieldMessage(titleMessage_, QString("Use %1 characters or fewer.").arg(core::kMaxTitleLength));
+        setFieldMessage(titleMessage_, QString(Text::tr("Use %1 characters or fewer.")).arg(core::kMaxTitleLength));
         break;
     case core::EntryProblem::TitleNoLetters:
-        setFieldMessage(titleMessage_, "Use at least one letter or number.");
+        setFieldMessage(titleMessage_, Text::tr("Use at least one letter or number."));
         setInvalid(title_, true);
         break;
     case core::EntryProblem::SubtitleTooLong:
-        setFieldMessage(subtitleMessage_, QString("Use %1 characters or fewer.").arg(core::kMaxSubtitleLength));
+        setFieldMessage(subtitleMessage_, QString(Text::tr("Use %1 characters or fewer.")).arg(core::kMaxSubtitleLength));
         setInvalid(subtitle_, true);
         scroll_->ensureWidgetVisible(subtitle_);
         subtitle_->setFocus();
@@ -603,7 +599,7 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
         return;
     case core::EntryProblem::BadWebsite: {
         const QString hint = websiteHint(url_->text().toStdString());
-        setUrlState("error", hint.isEmpty() ? QString("Use a full web address, e.g. github.com.") : hint);
+        setUrlState("error", hint.isEmpty() ? QString(Text::tr("Use a full web address, e.g. github.com.")) : hint);
     }
         setInvalid(url_, true);
         scroll_->ensureWidgetVisible(url_);
@@ -617,7 +613,7 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
         shake(username_);
         return;
     case core::EntryProblem::WebsiteTooLong:
-        setUrlState("error", QString("Use %1 characters or fewer.").arg(core::kMaxWebsiteLength));
+        setUrlState("error", QString(Text::tr("Use %1 characters or fewer.")).arg(core::kMaxWebsiteLength));
         setInvalid(url_, true);
         scroll_->ensureWidgetVisible(url_);
         url_->setFocus();
@@ -638,7 +634,7 @@ void EntryEditor::showProblem(core::EntryProblem problem) {
         shake(notes_);
         return;
     case core::EntryProblem::TooManyTags:
-        setFieldMessage(tagsMessage_, QString("A credential can have up to %1 tags.").arg(core::kMaxTags));
+        setFieldMessage(tagsMessage_, QString(Text::tr("A credential can have up to %1 tags.")).arg(core::kMaxTags));
         scroll_->ensureWidgetVisible(tags_);
         shake(tags_);
         return;
@@ -702,7 +698,7 @@ void EntryEditor::markDirty() {
 
 void EntryEditor::updatePreview() {
     const QString title = title_->text().trimmed();
-    const QString shownTitle = title.isEmpty() ? QString("Untitled") : title;
+    const QString shownTitle = title.isEmpty() ? QString(Text::tr("Untitled")) : title;
     const QString letter = monogramLetter(shownTitle);
     const QString category = category_->currentText();
     // The monogram and the category pill cross-fade when they change; the text just updates.
@@ -721,10 +717,10 @@ void EntryEditor::updatePreview() {
     previewSubtitle_->setText(subtitle);
     previewSubtitle_->setVisible(!subtitle.isEmpty());
     previewChipIcon_->setPixmap(category_->itemIcon(category_->currentIndex()).pixmap(QSize(14, 14)));
-    previewChipText_->setText(category.isEmpty() ? QString("Uncategorized") : category);
+    previewChipText_->setText(category.isEmpty() ? QString(Text::tr("Uncategorized")) : category);
     favoriteButton_->setIcon(QIcon(starPixmap(favorite_, favorite_ ? QColor(palette::kFavorite) : QColor(palette::kTextSecondary),
                                               20, devicePixelRatioF())));
-    favoriteButton_->setToolTip(favorite_ ? "Remove from Favorites" : "Add to Favorites");
+    favoriteButton_->setToolTip(favorite_ ? Text::tr("Remove from Favorites") : Text::tr("Add to Favorites"));
 }
 
 QString EntryEditor::currentTitle() const {
@@ -744,10 +740,10 @@ void EntryEditor::updatePasswordChecks() {
     core::wipe_secret(scored);
     const core::Strength strength = report.strength;
     const QColor colour = strengthColor(strength);
-    const QString hint = QString::fromStdString(core::strength_hint(report));
+    const QString hint = Text::tr(core::strength_hint(report).c_str());
     strengthBar_->setLevel(basics.length == 0 ? 0 : static_cast<int>(strength) + 1, colour, !filling_);
     if (basics.length == 0) {
-        strengthLabel_->setText("No password yet");
+        strengthLabel_->setText(Text::tr("No password yet"));
         strengthLabel_->setStyleSheet(QString("color: %1;").arg(QColor(palette::kTextMuted).name()));
     } else {
         const QString finding = hint.isEmpty() || report.findings.empty() ? QString()
@@ -798,14 +794,14 @@ void EntryEditor::updatePasswordNote() {
     const std::size_t length = core::utf8_length(typed);  // characters, like the core's rule
     core::wipe_secret(typed);
     if (length > core::kMaxStoredPasswordLength) {
-        note = QString("Use %1 characters or fewer (%2 now).").arg(core::kMaxStoredPasswordLength).arg(length);
+        note = QString(Text::tr("Use %1 characters or fewer (%2 now).")).arg(core::kMaxStoredPasswordLength).arg(length);
         warning = true;
     } else if (changed) {
-        note = generated_ ? "New password from the generator. Change it on the website too, then save."
-                          : "You're changing this password. Update it on the website too.";
+        note = generated_ ? Text::tr("New password from the generator. Change it on the website too, then save.")
+                          : Text::tr("You're changing this password. Update it on the website too.");
         warning = true;
     } else if (generated_) {
-        note = "New password from the generator. Save to keep it.";
+        note = Text::tr("New password from the generator. Save to keep it.");
     }
     passwordNote_->setText(note);
     passwordNote_->setProperty("warning", warning);
@@ -866,7 +862,7 @@ void EntryEditor::checkLength(QLineEdit* field, QLabel* message, std::size_t lim
     const std::size_t length = core::utf8_length(core::trim(field->text().toStdString()));
     const bool tooLong = length > limit;
     setInvalid(field, tooLong);
-    setFieldMessage(message, tooLong ? QString("Use %1 characters or fewer (%2 now).").arg(limit).arg(length) : QString());
+    setFieldMessage(message, tooLong ? QString(Text::tr("Use %1 characters or fewer (%2 now).")).arg(limit).arg(length) : QString());
 }
 
 void EntryEditor::setPasswordVisible(bool visible) {
@@ -877,7 +873,7 @@ void EntryEditor::setPasswordVisible(bool visible) {
     font.setLetterSpacing(QFont::AbsoluteSpacing, visible ? 0.0 : kMaskSpacing);
     password_->setFont(font);
     showPassword_->setIcon(icon(visible ? "eye-off" : "eye", QColor(palette::kTextSecondary), 16));
-    showPassword_->setToolTip(visible ? "Hide password" : "Show password");
+    showPassword_->setToolTip(visible ? Text::tr("Hide password") : Text::tr("Show password"));
 }
 
 void EntryEditor::shake(QWidget* widget) {

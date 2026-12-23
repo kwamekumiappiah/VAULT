@@ -77,30 +77,46 @@ VaultOverview overview(const std::vector<Entry>& entries, std::size_t recent_lim
     return result;
 }
 
-std::string time_ago(std::int64_t then, std::int64_t now) {
+TimeAgo time_ago_parts(std::int64_t then, std::int64_t now) {
+    using Unit = TimeAgo::Unit;
     const std::int64_t seconds = now - then;
     constexpr std::int64_t kMinute = 60;
     constexpr std::int64_t kHour = 60 * kMinute;
     constexpr std::int64_t kDay = 24 * kHour;
     if (seconds < kMinute) {
-        return "just now";
+        return {Unit::JustNow, 0};
     }
     if (seconds < kHour) {
-        return std::to_string(seconds / kMinute) + " min ago";
+        return {Unit::Minutes, seconds / kMinute};
     }
     if (seconds < kDay) {
-        return std::to_string(seconds / kHour) + " h ago";
+        return {Unit::Hours, seconds / kHour};
     }
     if (seconds < 2 * kDay) {
-        return "yesterday";
+        return {Unit::Yesterday, 0};
     }
     if (seconds < 30 * kDay) {
-        return std::to_string(seconds / kDay) + " days ago";
+        return {Unit::Days, seconds / kDay};
     }
     if (seconds < 365 * kDay) {
-        return plural(seconds / (30 * kDay), "a month", "months") + " ago";
+        return {Unit::Months, seconds / (30 * kDay)};
     }
-    return plural(seconds / (365 * kDay), "a year", "years") + " ago";
+    return {Unit::Years, seconds / (365 * kDay)};
+}
+
+std::string time_ago(std::int64_t then, std::int64_t now) {
+    using Unit = TimeAgo::Unit;
+    const TimeAgo ago = time_ago_parts(then, now);
+    switch (ago.unit) {
+        case Unit::JustNow: return "just now";
+        case Unit::Minutes: return std::to_string(ago.count) + " min ago";
+        case Unit::Hours: return std::to_string(ago.count) + " h ago";
+        case Unit::Yesterday: return "yesterday";
+        case Unit::Days: return std::to_string(ago.count) + " days ago";
+        case Unit::Months: return plural(ago.count, "a month", "months") + " ago";
+        case Unit::Years: return plural(ago.count, "a year", "years") + " ago";
+    }
+    return {};
 }
 
 }  // namespace vault::core

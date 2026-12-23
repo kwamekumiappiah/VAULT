@@ -1,4 +1,5 @@
 #include "ui/dialogs/restore_backup_dialog.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QColor>
@@ -54,12 +55,12 @@ RestoreBackupDialog::RestoreBackupDialog(RestoreFn restore, const QString& about
                                          QWidget* parent)
     : VaultDialog(parent), restore_(std::move(restore)), needsCurrent_(needsCurrent) {
     setFixedWidth(470);
-    auto* heading = text(replacing ? QString("Restore this backup?") : QString("Restore a backup"), "dialogTitle", this);
+    auto* heading = text(replacing ? QString(Text::tr("Restore this backup?")) : QString(Text::tr("Restore a backup")), "dialogTitle", this);
     auto* intro = text(
-        replacing ? QString("%1\nEverything in your vault is replaced by this backup: changes made since then are lost. "
-                            "Your current vault is kept next to it as a safety copy.")
+        replacing ? QString(Text::tr("%1\nEverything in your vault is replaced by this backup: changes made since then are lost. "
+                            "Your current vault is kept next to it as a safety copy."))
                         .arg(about)
-                  : QString("%1\nThis backup becomes your vault on this PC.").arg(about),
+                  : QString(Text::tr("%1\nThis backup becomes your vault on this PC.")).arg(about),
         "subtitle", this);
 
     // What opens the backup: its master password, or its recovery key. Both parts live in one
@@ -67,8 +68,8 @@ RestoreBackupDialog::RestoreBackupDialog(RestoreFn restore, const QString& about
     body_ = new QWidget(this);
     passwordPart_ = new QWidget(body_);
     {
-        password_ = passwordBox("The backup's master password", passwordPart_);
-        password_->setToolTip("The master password the vault had when this backup was made.");
+        password_ = passwordBox(Text::tr("The backup's master password"), passwordPart_);
+        password_->setToolTip(Text::tr("The master password the vault had when this backup was made."));
         auto* layout = new QVBoxLayout(passwordPart_);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->addWidget(password_);
@@ -78,10 +79,10 @@ RestoreBackupDialog::RestoreBackupDialog(RestoreFn restore, const QString& about
         code_ = new QLineEdit(codePart_);
         code_->setObjectName("passwordEdit");
         code_->setMaxLength(128);
-        code_->setPlaceholderText("The backup's recovery key: XXXX-XXXX-...");
+        code_->setPlaceholderText(Text::tr("The backup's recovery key: XXXX-XXXX-..."));
         code_->addAction(icon("key-round", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
-        newMaster_ = passwordBox("A new master password", codePart_);
-        again_ = passwordBox("The new master password again", codePart_);
+        newMaster_ = passwordBox(Text::tr("A new master password"), codePart_);
+        again_ = passwordBox(Text::tr("The new master password again"), codePart_);
         needs_ = text(QString(), "hint", codePart_);
         needs_->hide();
         auto* layout = new QVBoxLayout(codePart_);
@@ -104,17 +105,17 @@ RestoreBackupDialog::RestoreBackupDialog(RestoreFn restore, const QString& about
     bodyLayout->addWidget(switchLink_, 0, Qt::AlignLeft);
 
     if (needsCurrent_) {
-        current_ = passwordBox("Your current master password", this);
-        current_->setToolTip("To confirm it's you who replaces this vault.");
+        current_ = passwordBox(Text::tr("Your current master password"), this);
+        current_->setToolTip(Text::tr("To confirm it's you who replaces this vault."));
     }
     problem_ = text(QString(), "setupNote", this);
     problem_->setProperty("warning", true);
     problem_->hide();
 
     // Cancel is the default, so Enter never replaces the vault by accident.
-    auto* cancel = new QPushButton("Cancel", this);
+    auto* cancel = new QPushButton(Text::tr("Cancel"), this);
     cancel->setDefault(true);
-    restoreButton_ = new QPushButton("Restore", this);
+    restoreButton_ = new QPushButton(Text::tr("Restore"), this);
     restoreButton_->setObjectName(replacing ? "dangerButton" : "primaryButton");
     restoreButton_->setEnabled(false);
     auto* buttons = new QHBoxLayout;
@@ -131,7 +132,7 @@ RestoreBackupDialog::RestoreBackupDialog(RestoreFn restore, const QString& about
     layout->addWidget(body_);
     if (current_ != nullptr) {
         layout->addSpacing(4);
-        layout->addWidget(text("Confirm with your current master password:", "hint", this));
+        layout->addWidget(text(Text::tr("Confirm with your current master password:"), "hint", this));
         layout->addWidget(current_);
     }
     layout->addWidget(problem_);
@@ -176,8 +177,8 @@ void RestoreBackupDialog::setUseCode(bool useCode) {
     }
     passwordPart_->setVisible(!useCode_);
     codePart_->setVisible(useCode_);
-    switchLink_->setText(useCode_ ? QString("Use the backup's master password instead")
-                                  : QString("Forgot the backup's password? Use its recovery key"));
+    switchLink_->setText(useCode_ ? QString(Text::tr("Use the backup's master password instead"))
+                                  : QString(Text::tr("Forgot the backup's password? Use its recovery key")));
     problem_->hide();
     update();
     layout()->activate();
@@ -217,14 +218,14 @@ void RestoreBackupDialog::update() {
         core::wipe_secret(typed);
         core::wipe_secret(again);
         if (!complete && !code_->text().trimmed().isEmpty()) {
-            needs = QString("A recovery key is %1 letters and digits, like the one you wrote down.")
+            needs = QString(Text::tr("A recovery key is %1 letters and digits, like the one you wrote down."))
                         .arg(core::recovery::kCodeChars);
         } else if (length > 0 && !check.long_enough) {
-            needs = QString("The new password needs at least %1 characters.").arg(core::kMinMasterLength);
+            needs = QString(Text::tr("The new password needs at least %1 characters.")).arg(core::kMinMasterLength);
         } else if (length > 0 && !check.strong_enough) {
-            needs = QString("Make the new password at least %1.").arg(strengthName(core::kMinMasterStrength));
+            needs = QString(Text::tr("Make the new password at least %1.")).arg(strengthName(core::kMinMasterStrength));
         } else if (length > 0 && !check.matches) {
-            needs = "Type the new password again, exactly the same.";
+            needs = Text::tr("Type the new password again, exactly the same.");
         }
         ready = ready && complete && check.ready();
     } else {
@@ -256,7 +257,7 @@ void RestoreBackupDialog::submit() {
         input.password = takeMasterPassword(password_);
     }
     problem_->hide();
-    restoreButton_->setText(QString::fromUtf8("Restoring…"));
+    restoreButton_->setText(Text::tr("Restoring…"));
     restoreButton_->setEnabled(false);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     repaint();  // opening the backup takes a few seconds (Argon2id, more than once)
@@ -267,7 +268,7 @@ void RestoreBackupDialog::submit() {
     core::wipe_secret(input.password);
     core::wipe_secret(input.code);
     core::wipe_secret(input.newMaster);
-    restoreButton_->setText("Restore");
+    restoreButton_->setText(Text::tr("Restore"));
     if (status.ok()) {
         items_ = result.items;
         accept();
@@ -280,29 +281,29 @@ void RestoreBackupDialog::submit() {
     switch (status.code()) {
     case ErrorCode::WrongPasswordOrDamaged:
         if (result.current_password_wrong) {
-            problem = "That's not your current master password. Nothing was changed.";
+            problem = Text::tr("That's not your current master password. Nothing was changed.");
             shake = current_;
         } else {
-            problem = useCode_ ? QString("That recovery key doesn't open this backup. Nothing was changed.")
-                               : QString("That's not this backup's master password. Nothing was changed.");
+            problem = useCode_ ? QString(Text::tr("That recovery key doesn't open this backup. Nothing was changed."))
+                               : QString(Text::tr("That's not this backup's master password. Nothing was changed."));
             shake = useCode_ ? static_cast<QWidget*>(code_) : password_;
         }
         break;
     case ErrorCode::Damaged:
-        problem = "This file isn't a VAULT backup, or it is damaged. Nothing was changed.";
+        problem = Text::tr("This file isn't a VAULT backup, or it is damaged. Nothing was changed.");
         break;
     case ErrorCode::NoRecoveryKey:
-        problem = "This backup has no recovery key. Use its master password instead.";
+        problem = Text::tr("This backup has no recovery key. Use its master password instead.");
         break;
     case ErrorCode::NewerVersion:
-        problem = "This backup was made by a newer version of VAULT. Update VAULT to restore it.";
+        problem = Text::tr("This backup was made by a newer version of VAULT. Update VAULT to restore it.");
         break;
     case ErrorCode::InUse:
-        problem = "The backup is open in another program. Close it and try again.";
+        problem = Text::tr("The backup is open in another program. Close it and try again.");
         break;
     default:
-        problem = QString("The backup wasn't restored (%1). Your vault is as it was.")
-                      .arg(QString::fromStdString(status.message()));
+        problem = QString(Text::tr("The backup wasn't restored (%1). Your vault is as it was."))
+                      .arg(errorText(status));
         break;
     }
     problem_->setText(problem);

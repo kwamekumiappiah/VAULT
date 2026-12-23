@@ -1,4 +1,5 @@
 #include "ui/dialogs/delete_category_dialog.h"
+#include "ui/text.h"
 
 #include <QButtonGroup>
 #include <QEvent>
@@ -45,9 +46,7 @@ QString quoted(const QString& text) {
     return QString::fromUtf8("“") + text + QString::fromUtf8("”");
 }
 
-QString itemsWord(int count) {
-    return count == 1 ? QStringLiteral("credential") : QStringLiteral("credentials");
-}
+QString itemsWord(int count) { return credentialsCount(count); }  // "1 credential", "3 credentials"
 
 // "A, B, C and 2 more" (at most three titles, so the warning stays short).
 QString listOf(const QStringList& titles) {
@@ -55,12 +54,12 @@ QString listOf(const QStringList& titles) {
     QString text;
     for (int i = 0; i < shown; ++i) {
         if (i > 0) {
-            text += (i == shown - 1 && titles.size() <= 3) ? " and " : ", ";
+            text += (i == shown - 1 && titles.size() <= 3) ? Text::tr(" and ") : ", ";
         }
         text += titles[i];
     }
     if (titles.size() > 3) {
-        text += QString(" and %1 more").arg(titles.size() - 3);
+        text += QString(Text::tr(" and %1 more")).arg(titles.size() - 3);
     }
     return text;
 }
@@ -90,21 +89,21 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     : VaultDialog(parent), name_(name), itemCount_(itemTitles.size()) {
     setFixedWidth(460);
 
-    auto* heading = new QLabel(QString("Delete %1?").arg(quoted(name)), this);
+    auto* heading = new QLabel(QString(Text::tr("Delete %1?")).arg(quoted(name)), this);
     heading->setObjectName("dialogTitle");
 
     // --- The two choices ---
-    onlyChoice_ = new QRadioButton("Delete this category only", this);
+    onlyChoice_ = new QRadioButton(Text::tr("Delete this category only"), this);
     onlyChoice_->setObjectName("deleteChoice");
     onlyChoice_->setChecked(true);
     const QString onlyText =
-        itemCount_ == 0 ? QString("It has no credentials.")
-                        : QString("Its %1 %2 stay in your vault, under Uncategorized.").arg(itemCount_).arg(itemsWord(itemCount_));
+        itemCount_ == 0 ? QString(Text::tr("It has no credentials."))
+                        : Text::tr("Its %n credential(s) stay in your vault, under Uncategorized.", nullptr, itemCount_);
     onlyCard_ = makeChoiceCard(onlyChoice_, onlyText, this);
 
-    withItemsChoice_ = new QRadioButton(QString("Delete this category and its %1 %2").arg(itemCount_).arg(itemsWord(itemCount_)), this);
+    withItemsChoice_ = new QRadioButton(Text::tr("Delete this category and its %n credential(s)", nullptr, itemCount_), this);
     withItemsChoice_->setObjectName("deleteChoice");
-    withItemsCard_ = makeChoiceCard(withItemsChoice_, "The credentials are deleted for good. This can't be undone.", this);
+    withItemsCard_ = makeChoiceCard(withItemsChoice_, Text::tr("The credentials are deleted for good. This can't be undone."), this);
     withItemsCard_->setVisible(itemCount_ > 0);  // nothing to delete with it
 
     auto* group = new QButtonGroup(this);  // only one choice at a time
@@ -120,9 +119,8 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     auto* warnIcon = new QLabel(dangerBox_);
     warnIcon->setPixmap(iconPixmap("trash", QColor(palette::kDanger), 18));
     warnIcon->setAlignment(Qt::AlignTop);
-    auto* warnText = new QLabel(QString("This permanently deletes %1 and its %2 %3: %4.")
+    auto* warnText = new QLabel(QString(Text::tr("This permanently deletes %1 and its %2: %3."))
                                     .arg(quoted(name))
-                                    .arg(itemCount_)
                                     .arg(itemsWord(itemCount_))
                                     .arg(listOf(itemTitles)),
                                 dangerBox_);
@@ -134,7 +132,7 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     warnRow->addWidget(warnText, 1);
 
     code_ = makeConfirmCode();
-    auto* typeLabel = new QLabel("Type this code to confirm:", dangerBox_);
+    auto* typeLabel = new QLabel(Text::tr("Type this code to confirm:"), dangerBox_);
     typeLabel->setObjectName("confirmLabel");
     auto* codeLabel = new QLabel(code_, dangerBox_);  // not selectable, so it can't be copied
     codeLabel->setObjectName("confirmCode");
@@ -145,7 +143,7 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     typeRow->addStretch();
     confirmEdit_ = new QLineEdit(dangerBox_);
     confirmEdit_->setObjectName("confirmEdit");
-    confirmEdit_->setPlaceholderText(QString("%1 characters").arg(kCodeLength));
+    confirmEdit_->setPlaceholderText(QString(Text::tr("%1 characters")).arg(kCodeLength));
     confirmEdit_->setMaxLength(kCodeLength);
     confirmEdit_->setContextMenuPolicy(Qt::NoContextMenu);  // typed, not pasted
     confirmEdit_->setFixedHeight(38);
@@ -162,9 +160,9 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     dangerLayout->addWidget(fieldHolder);
 
     // --- Footer, page 0: Cancel / Delete ---
-    auto* cancelButton = new QPushButton("Cancel", this);
+    auto* cancelButton = new QPushButton(Text::tr("Cancel"), this);
     cancelButton->setDefault(true);  // Enter = Cancel: deleting always needs a deliberate click
-    deleteButton_ = new QPushButton("Delete", this);
+    deleteButton_ = new QPushButton(Text::tr("Delete"), this);
     deleteButton_->setObjectName("dangerButton");
     deleteButton_->setAutoDefault(false);
     auto* choosePage = new QWidget(this);
@@ -181,7 +179,7 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
     bar_->setFillColor(QColor(palette::kDanger));
     bar_->setMinimumWidth(0);
     bar_->setMaximumWidth(QWIDGETSIZE_MAX);
-    stopButton_ = new QPushButton("Cancel", this);
+    stopButton_ = new QPushButton(Text::tr("Cancel"), this);
     stopButton_->setAutoDefault(false);
     auto* countPage = new QWidget(this);
     auto* countText = new QVBoxLayout;
@@ -219,9 +217,9 @@ DeleteCategoryDialog::DeleteCategoryDialog(const QString& name, const QStringLis
         bar_->setFraction(left);
         const int seconds = static_cast<int>(std::ceil(left * countdown_->duration() / 1000.0));
         countdownText_->setText(choice_ == Choice::WithItems
-                                    ? QString("Permanently deleting %1 and %2 %3 in %4 s…")
-                                          .arg(quoted(name_)).arg(itemCount_).arg(itemsWord(itemCount_)).arg(seconds)
-                                    : QString("Deleting %1 in %2 s…").arg(quoted(name_)).arg(seconds));
+                                    ? QString(Text::tr("Permanently deleting %1 and %2 in %3 s…"))
+                                          .arg(quoted(name_)).arg(itemsWord(itemCount_)).arg(seconds)
+                                    : QString(Text::tr("Deleting %1 in %2 s…")).arg(quoted(name_)).arg(seconds));
     });
     connect(countdown_, &QVariantAnimation::finished, this, [this] {
         counting_ = false;
@@ -295,7 +293,7 @@ void DeleteCategoryDialog::updateChoice() {
         }
     }
     deleteButton_->setEnabled(!withItems || typedNameMatches());
-    deleteButton_->setText(withItems ? QString("Delete %1 %2").arg(itemCount_).arg(itemsWord(itemCount_)) : QString("Delete"));
+    deleteButton_->setText(withItems ? Text::tr("Delete %n credential(s)", nullptr, itemCount_) : QString(Text::tr("Delete")));
 }
 
 void DeleteCategoryDialog::startCountdown() {

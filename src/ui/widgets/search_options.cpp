@@ -1,4 +1,5 @@
 #include "ui/widgets/search_options.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -31,11 +32,15 @@ constexpr int kGap = 8;         // px between the search box and the panel
 constexpr int kMargin = 12;     // px kept free at the window's edges
 
 // The fields "Search in" offers: (what in: takes, what the pill says), in ranking order.
+// (Marked for translation here, translated where shown: Text::tr(name).)
 const std::vector<std::pair<core::SearchField, const char*>> kFields = {
-    {core::SearchField::Title, "Title"},       {core::SearchField::Subtitle, "Description"},
-    {core::SearchField::Website, "Website"},   {core::SearchField::Username, "Username"},
-    {core::SearchField::Tags, "Tags"},         {core::SearchField::Category, "Category"},
-    {core::SearchField::Notes, "Notes"},
+    {core::SearchField::Title, QT_TRANSLATE_NOOP("Text", "Title")},
+    {core::SearchField::Subtitle, QT_TRANSLATE_NOOP("Text", "Description")},
+    {core::SearchField::Website, QT_TRANSLATE_NOOP("Text", "Website")},
+    {core::SearchField::Username, QT_TRANSLATE_NOOP("Text", "Username")},
+    {core::SearchField::Tags, QT_TRANSLATE_NOOP("Text", "Tags")},
+    {core::SearchField::Category, QT_TRANSLATE_NOOP("Text", "Category")},
+    {core::SearchField::Notes, QT_TRANSLATE_NOOP("Text", "Notes")},
 };
 
 QLabel* caption(const QString& text, QWidget* parent) {
@@ -87,20 +92,20 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
     fields->setSpacing(14);
 
     words_ = new QLineEdit;
-    words_->setPlaceholderText("e.g. bank login");
-    fields->addWidget(labelled("Has the words", words_, body_));
+    words_->setPlaceholderText(Text::tr("e.g. bank login"));
+    fields->addWidget(labelled(Text::tr("Has the words"), words_, body_));
     without_ = new QLineEdit;
-    without_->setPlaceholderText("Leave out credentials with these words");
-    fields->addWidget(labelled("Doesn't have", without_, body_));
+    without_->setPlaceholderText(Text::tr("Leave out credentials with these words"));
+    fields->addWidget(labelled(Text::tr("Doesn't have"), without_, body_));
 
     auto* pair = new QHBoxLayout;
     pair->setSpacing(12);
     site_ = new QLineEdit;
-    site_->setPlaceholderText("e.g. example.com");
+    site_->setPlaceholderText(Text::tr("e.g. example.com"));
     user_ = new QLineEdit;
-    user_->setPlaceholderText("e.g. demo_user");
-    pair->addWidget(labelled("Website", site_, body_), 1);
-    pair->addWidget(labelled("Username", user_, body_), 1);
+    user_->setPlaceholderText(Text::tr("e.g. demo_user"));
+    pair->addWidget(labelled(Text::tr("Website"), site_, body_), 1);
+    pair->addWidget(labelled(Text::tr("Username"), user_, body_), 1);
     fields->addLayout(pair);
     for (QLineEdit* edit : {words_, without_, site_, user_}) {
         edit->setClearButtonEnabled(true);
@@ -121,8 +126,8 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
         lines->addWidget(none);
         fields->addWidget(holder);
     };
-    pillsSection("Category (any of these)", categoryBox_, noCategories_, "No categories yet");
-    pillsSection("Tags (any of these)", tagBox_, noTags_, "No tags yet");
+    pillsSection(Text::tr("Category (any of these)"), categoryBox_, noCategories_, Text::tr("No categories yet"));
+    pillsSection(Text::tr("Tags (any of these)"), tagBox_, noTags_, Text::tr("No tags yet"));
 
     // Show only: Favorites, and what is missing.
     {
@@ -130,11 +135,11 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
         auto* lines = new QVBoxLayout(holder);
         lines->setContentsMargins(0, 0, 0, 0);
         lines->setSpacing(6);
-        lines->addWidget(caption("Show only", holder));
+        lines->addWidget(caption(Text::tr("Show only"), holder));
         auto* box = new FlowBox(holder, 6);
-        favorites_ = addPill(box, "Favorites", "fav");
-        missingPills_ << addPill(box, "No password", "password") << addPill(box, "No website", "website")
-                      << addPill(box, "No category", "category");
+        favorites_ = addPill(box, Text::tr("Favorites"), "fav");
+        missingPills_ << addPill(box, Text::tr("No password"), "password") << addPill(box, Text::tr("No website"), "website")
+                      << addPill(box, Text::tr("No category"), "category");
         lines->addWidget(box);
         fields->addWidget(holder);
     }
@@ -145,12 +150,12 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
         auto* lines = new QVBoxLayout(holder);
         lines->setContentsMargins(0, 0, 0, 0);
         lines->setSpacing(6);
-        lines->addWidget(caption("Last changed", holder));
+        lines->addWidget(caption(Text::tr("Last changed"), holder));
         auto* box = new FlowBox(holder, 6);
         updatedGroup_ = new QButtonGroup(this);
         updatedGroup_->setExclusive(true);
         for (const auto& [value, label] : std::vector<std::pair<QString, QString>>{
-                 {"", "Any time"}, {"7d", "Last 7 days"}, {"30d", "Last 30 days"}, {">1y", "Older than a year"}}) {
+                 {"", Text::tr("Any time")}, {"7d", Text::tr("Last 7 days")}, {"30d", Text::tr("Last 30 days")}, {QStringLiteral(">1y"), Text::tr("Older than a year")}}) {
             QPushButton* pill = addPill(box, label, value);
             updatedGroup_->addButton(pill);
             updatedPills_ << pill;
@@ -165,10 +170,10 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
         auto* lines = new QVBoxLayout(holder);
         lines->setContentsMargins(0, 0, 0, 0);
         lines->setSpacing(6);
-        lines->addWidget(caption("Look for the words only in (none = everywhere, never passwords)", holder));
+        lines->addWidget(caption(Text::tr("Look for the words only in (none = everywhere, never passwords)"), holder));
         auto* box = new FlowBox(holder, 6);
         for (const auto& [field, label] : kFields) {
-            fieldPills_ << addPill(box, label, QString::fromStdString(core::field_name(field)));
+            fieldPills_ << addPill(box, Text::tr(label), QString::fromStdString(core::field_name(field)));
         }
         lines->addWidget(box);
         fields->addWidget(holder);
@@ -186,9 +191,9 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
     auto* row = new QHBoxLayout(buttons_);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(10);
-    auto* clear = new QPushButton("Clear", buttons_);
-    clear->setToolTip("Empty every field (the search changes only when you press Search)");
-    auto* search = new QPushButton("Search", buttons_);
+    auto* clear = new QPushButton(Text::tr("Clear"), buttons_);
+    clear->setToolTip(Text::tr("Empty every field (the search changes only when you press Search)"));
+    auto* search = new QPushButton(Text::tr("Search"), buttons_);
     search->setObjectName("primaryButton");
     search->setDefault(true);
     for (QPushButton* button : {clear, search}) {
@@ -200,7 +205,7 @@ SearchOptions::SearchOptions(QWidget* window) : QFrame(window) {
     row->addWidget(clear);
     row->addWidget(search);
 
-    auto* title = new QLabel("Search options", this);
+    auto* title = new QLabel(Text::tr("Search options"), this);
     title->setObjectName("optionsTitle");
 
     auto* layout = new QVBoxLayout(this);

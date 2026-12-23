@@ -1,4 +1,5 @@
 #include "core/transfer.h"
+#include "core/translatable.h"
 
 #include <algorithm>
 #include <set>
@@ -320,15 +321,15 @@ ReadError read_import(std::string_view file, std::int64_t now, ImportFile& out) 
         const std::string& password = cell(row, c.password);
         std::string reason;
         if (utf8_length(password) > kMaxStoredPasswordLength) {
-            reason = "the password is longer than 256 characters";
+            reason = QT_TRANSLATE_NOOP("Text", "the password is longer than 256 characters");
         } else if (utf8_length(e.username) > kMaxUsernameLength) {
-            reason = "the username is longer than 254 characters";
+            reason = QT_TRANSLATE_NOOP("Text", "the username is longer than 254 characters");
         } else if (utf8_length(e.url) > kMaxWebsiteLength) {
-            reason = "the website is longer than 512 characters";
+            reason = QT_TRANSLATE_NOOP("Text", "the website is longer than 512 characters");
         } else if (utf8_length(e.notes) > kMaxNotesLength) {
-            reason = "the notes are longer than 2000 characters";
+            reason = QT_TRANSLATE_NOOP("Text", "the notes are longer than 2000 characters");
         } else if (password.empty() && e.url.empty() && e.username.empty() && e.notes.empty()) {
-            reason = "it is empty";
+            reason = QT_TRANSLATE_NOOP("Text", "it is empty");
         }
         if (!reason.empty()) {
             out.problems.push_back({line, reason});

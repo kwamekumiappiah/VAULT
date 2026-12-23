@@ -1,4 +1,5 @@
 #include "ui/widgets/generator_popover.h"
+#include "ui/text.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -39,15 +40,15 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     setFixedWidth(kWidth);
     hide();
 
-    auto* heading = new QLabel("GENERATE A PASSWORD", this);
+    auto* heading = new QLabel(Text::tr("GENERATE A PASSWORD"), this);
     heading->setObjectName("dropHeading");
 
     // Strong | Memorable | PIN
     modes_ = new QButtonGroup(this);
     auto* modeRow = new QHBoxLayout;
     modeRow->setSpacing(8);
-    for (const auto& [name, mode] : {std::pair{"Strong", Mode::Password}, std::pair{"Memorable", Mode::Passphrase},
-                                     std::pair{"PIN", Mode::Pin}}) {
+    for (const auto& [name, mode] : {std::pair{Text::tr("Strong"), Mode::Password}, std::pair{Text::tr("Memorable"), Mode::Passphrase},
+                                     std::pair{Text::tr("PIN"), Mode::Pin}}) {
         auto* pill = new QPushButton(name, this);
         pill->setObjectName("optionPill");
         pill->setCheckable(true);
@@ -93,9 +94,9 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     auto* kindRow = new QHBoxLayout(kinds_);
     kindRow->setContentsMargins(0, 0, 0, 0);
     kindRow->setSpacing(8);
-    const char* kindNames[] = {"A–Z", "a–z", "0–9", "!@#"};
+    const QString kindNames[] = {Text::tr("A–Z"), Text::tr("a–z"), QStringLiteral("0–9"), QStringLiteral("!@#")};
     for (int i = 0; i < 4; ++i) {
-        auto* pill = new QPushButton(QString::fromUtf8(kindNames[i]), kinds_);
+        auto* pill = new QPushButton(kindNames[i], kinds_);
         pill->setObjectName("optionPill");
         pill->setCheckable(true);
         pill->setFixedHeight(28);
@@ -128,7 +129,7 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     again->setIcon(icon("refresh-cw", QColor(palette::kTextSecondary), 18));
     again->setIconSize(QSize(18, 18));
     again->setFixedSize(34, 34);
-    again->setToolTip("Generate another");
+    again->setToolTip(Text::tr("Generate another"));
     again->setCursor(Qt::PointingHandCursor);
     again->setFocusPolicy(Qt::NoFocus);
     connect(again, &QToolButton::clicked, this, [this] { generate(); });
@@ -152,11 +153,11 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     strengthRow->addWidget(verdict_);
 
     // Cancel | Use password
-    auto* cancel = new QPushButton("Cancel", this);
+    auto* cancel = new QPushButton(Text::tr("Cancel"), this);
     cancel->setAutoDefault(false);
     cancel->setCursor(Qt::PointingHandCursor);
     connect(cancel, &QPushButton::clicked, this, &GeneratorPopover::dismiss);
-    useButton_ = new QPushButton("Use password", this);
+    useButton_ = new QPushButton(Text::tr("Use password"), this);
     useButton_->setObjectName("primaryButton");
     useButton_->setCursor(Qt::PointingHandCursor);
     connect(useButton_, &QPushButton::clicked, this, [this] {
@@ -170,14 +171,14 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
             QString shape;
             if (activeRule_ >= 0) {
                 const SavedRules& rule = rules_[static_cast<std::size_t>(activeRule_)];
-                shape = rule.kind == SavedRules::Kind::Words ? QString("%1 words").arg(rule.passphrase.words)
-                        : rule.kind == SavedRules::Kind::Pin ? QString("%1 digits").arg(size)
-                                                             : QString("%1 characters").arg(size);
-                shape += QString::fromUtf8(" \u00b7 ") + rule.name;
+                shape = rule.kind == SavedRules::Kind::Words ? QString(Text::tr("%1 words")).arg(rule.passphrase.words)
+                        : rule.kind == SavedRules::Kind::Pin ? QString(Text::tr("%1 digits")).arg(size)
+                                                             : QString(Text::tr("%1 characters")).arg(size);
+                shape += Text::tr(" \u00b7 ") + rule.name;
             } else {
-                shape = mode_ == Mode::Passphrase ? QString("%1 words \u00b7 Memorable").arg(passphrase_.words)
-                        : mode_ == Mode::Pin      ? QString("%1 digits \u00b7 PIN").arg(size)
-                                                  : QString("%1 characters \u00b7 Strong").arg(size);
+                shape = mode_ == Mode::Passphrase ? QString(Text::tr("%1 words \u00b7 Memorable")).arg(passphrase_.words)
+                        : mode_ == Mode::Pin      ? QString(Text::tr("%1 digits \u00b7 PIN")).arg(size)
+                                                  : QString(Text::tr("%1 characters \u00b7 Strong")).arg(size);
             }
             onUseMade(current_, shape, strength);
         }
@@ -185,12 +186,12 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
         emit used(password);
     });
     // More options…: the full Password Generator page, for this credential.
-    auto* more = new QPushButton("More options\u2026", this);
+    auto* more = new QPushButton(Text::tr("More options\u2026"), this);
     more->setObjectName("clearHistory");  // the same quiet text button as "Save Rules"
     more->setIcon(icon("sliders-horizontal", QColor(palette::kColorSky), 16));
     more->setCursor(Qt::PointingHandCursor);
     more->setAutoDefault(false);
-    more->setToolTip("Open the full Password Generator for this credential. Your changes here are kept.");
+    more->setToolTip(Text::tr("Open the full Password Generator for this credential. Your changes here are kept."));
     connect(more, &QPushButton::clicked, this, [this] {
         dismiss();
         emit moreRequested();
@@ -217,7 +218,7 @@ GeneratorPopover::GeneratorPopover(QWidget* window) : QFrame(window) {
     rulesLayout->setSpacing(6);
     rulesHost_->hide();
     layout->addWidget(rulesHost_);
-    ruleNote_ = new QLabel("Using your saved rules. Change them on the Password Generator page.", this);
+    ruleNote_ = new QLabel(Text::tr("Using your saved rules. Change them on the Password Generator page."), this);
     ruleNote_->setObjectName("generatorCaption");
     ruleNote_->setWordWrap(true);
     ruleNote_->hide();
@@ -340,7 +341,7 @@ void GeneratorPopover::setSavedRules(std::vector<SavedRules> rules) {
     ruleButtons_ = new QButtonGroup(this);
     rulesHost_->setVisible(!rules_.empty());
     if (!rules_.empty()) {
-        auto* caption = new QLabel("Your rules", rulesHost_);
+        auto* caption = new QLabel(Text::tr("Your rules"), rulesHost_);
         caption->setObjectName("generatorCaption");
         layout->addWidget(caption);
         auto* flow = new FlowBox(rulesHost_, 8);
@@ -364,7 +365,7 @@ void GeneratorPopover::setDefaults(const QString& preset, int length, int words)
     options_.length = length;
     passphrase_.words = words;
     activeRule_ = -1;
-    mode_ = preset == "Memorable" ? Mode::Passphrase : preset == "PIN" ? Mode::Pin : Mode::Password;
+    mode_ = preset == Text::tr("Memorable") ? Mode::Passphrase : preset == "PIN" ? Mode::Pin : Mode::Password;
     for (std::size_t i = 0; i < rules_.size(); ++i) {
         if (rules_[i].name == preset) {
             activeRule_ = static_cast<int>(i);
@@ -409,7 +410,7 @@ void GeneratorPopover::optionsTouched() {
         staleNote_->hide();
         return;
     }
-    staleNote_->setText("Options changed. Use the refresh button to make a password with them.");
+    staleNote_->setText(Text::tr("Options changed. Use the refresh button to make a password with them."));
     staleNote_->show();
     if (isVisible()) {
         place();
@@ -440,26 +441,26 @@ void GeneratorPopover::syncControls() {
         pill->setChecked(kinds[i]);
         const bool last = on == 1 && kinds[i];
         pill->setEnabled(!last);
-        pill->setToolTip(last ? "At least one kind of character must stay on" : QString());
+        pill->setToolTip(last ? Text::tr("At least one kind of character must stay on") : QString());
     }
     kinds_->setVisible(!usingRule && mode_ == Mode::Password);
 
     int low = core::kMinPasswordLength;
     int high = core::kMaxPasswordLength;
     int value = options_.length;
-    QString name = "Length";
+    QString name = Text::tr("Length");
     QString unit = "characters";
     if (mode_ == Mode::Passphrase) {
         low = core::kMinWords;
         high = core::kMaxWords;
         value = passphrase_.words;
-        name = "Words";
+        name = Text::tr("Words");
         unit = "words";
     } else if (mode_ == Mode::Pin) {
         low = core::kMinPinLength;
         high = core::kMaxPinLength;
         value = pinLength_;
-        name = "Digits";
+        name = Text::tr("Digits");
         unit = "digits";
     }
     slider_->setRange(low, high);
@@ -488,7 +489,7 @@ void GeneratorPopover::generate(bool animate) {
     }
     wipe();
     if (result.error != core::GeneratorError::None) {
-        password_->setText("Couldn't make a password with these options.");
+        password_->setText(Text::tr("Couldn't make a password with these options."));
         useButton_->setEnabled(false);
         bar_->setLevel(0, QColor(palette::kTextMuted), false);
         verdict_->clear();
@@ -525,7 +526,7 @@ int GeneratorPopover::tallestHeight() {
     const int rule = activeRule_;
     const bool staleShown = !staleNote_->isHidden();
     const QString staleText = staleNote_->text();
-    staleNote_->setText("Options changed. Use the refresh button to make a password with them.");
+    staleNote_->setText(Text::tr("Options changed. Use the refresh button to make a password with them."));
     int tallest = 0;
     for (const Mode each : {Mode::Password, Mode::Passphrase, Mode::Pin}) {
         mode_ = each;

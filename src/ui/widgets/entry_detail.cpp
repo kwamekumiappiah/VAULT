@@ -1,4 +1,5 @@
 #include "ui/widgets/entry_detail.h"
+#include "ui/text.h"
 
 #include <QButtonGroup>
 #include <QDateTime>
@@ -89,12 +90,12 @@ public:
         auto* columns = new QHBoxLayout(this);
         columns->setContentsMargins(0, 0, 0, 0);
         columns->setSpacing(16);
-        created_ = addColumn("Created", columns);
+        created_ = addColumn(Text::tr("Created"), columns);
         auto* divider = new QFrame(this);
         divider->setObjectName("footerDivider");
         divider->setFixedSize(1, 28);
         columns->addWidget(divider, 0, Qt::AlignVCenter);
-        updated_ = addColumn("Last updated", columns);
+        updated_ = addColumn(Text::tr("Last updated"), columns);
     }
     void setDates(const QString& created, const QString& updated) {
         created_->setText(created);
@@ -154,10 +155,10 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
 
     auto* actions = new QFrame(header);
     actions->setObjectName("actionBar");
-    favorite_ = makeIconButton("star", "Add to favorites", actions, "actionButton");
+    favorite_ = makeIconButton("star", Text::tr("Add to favorites"), actions, "actionButton");
     favorite_->setIconSize(QSize(kStarCanvas, kStarCanvas));
-    QToolButton* edit = makeIconButton("pencil", "Edit (Ctrl+E)", actions, "actionButton");
-    QToolButton* remove = makeIconButton("trash", "Delete (Del)", actions, "actionButton");
+    QToolButton* edit = makeIconButton("pencil", Text::tr("Edit (Ctrl+E)"), actions, "actionButton");
+    QToolButton* remove = makeIconButton("trash", Text::tr("Delete (Del)"), actions, "actionButton");
     remove->setIcon(icon("trash", QColor(palette::kDanger), kButtonIcon));
     auto* actionsLayout = new QHBoxLayout(actions);
     actionsLayout->setContentsMargins(4, 4, 4, 4);
@@ -192,9 +193,9 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     tabRow->setContentsMargins(0, 0, 0, 0);
     tabRow->setSpacing(4);
     tabs_ = new QButtonGroup(this);
-    struct TabSpec { const char* icon; const char* text; };
-    const TabSpec specs[] = {{"file-text", "Details"}, {"shield-check", "Security"}, {"activity", "Activity"},
-                             {"sticky-note", "Notes"}};
+    struct TabSpec { const char* icon; QString text; };
+    const TabSpec specs[] = {{"file-text", Text::tr("Details")}, {"shield-check", Text::tr("Security")}, {"activity", Text::tr("Activity")},
+                             {"sticky-note", Text::tr("Notes")}};
     for (int i = 0; i < 4; ++i) {
         auto* tab = new QPushButton(specs[i].text, tabBar_);
         tab->setObjectName("detailTab");
@@ -226,36 +227,36 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     fields->setContentsMargins(0, 2, 4, 2);
     fields->setSpacing(10);
 
-    FieldCard website = makeFieldCard("link", "Website / App", detailsPage);
+    FieldCard website = makeFieldCard("link", Text::tr("Website / App"), detailsPage);
     url_ = makeValue(website.frame, "linkValue");
     website.values->addWidget(url_);
-    openUrl_ = makeIconButton("external-link", "Open in your browser", website.frame);
-    copyUrl_ = makeIconButton("copy", "Copy website", website.frame);
+    openUrl_ = makeIconButton("external-link", Text::tr("Open in your browser"), website.frame);
+    copyUrl_ = makeIconButton("copy", Text::tr("Copy website"), website.frame);
     website.buttons->addWidget(openUrl_);
     website.buttons->addWidget(copyUrl_);
 
-    FieldCard user = makeFieldCard("user", "Username", detailsPage);
+    FieldCard user = makeFieldCard("user", Text::tr("Username"), detailsPage);
     username_ = makeValue(user.frame);
     user.values->addWidget(username_);
-    copyUsername_ = makeIconButton("copy", "Copy username", user.frame);
+    copyUsername_ = makeIconButton("copy", Text::tr("Copy username"), user.frame);
     user.buttons->addWidget(copyUsername_);
 
-    FieldCard pass = makeFieldCard("lock", "Password", detailsPage);
+    FieldCard pass = makeFieldCard("lock", Text::tr("Password"), detailsPage);
     ElidedLabel* passwordValue = makeValue(pass.frame, "passwordValue");  // monospace font
     passwordValue->setShowsFullTextTip(false);  // a long revealed password is never put in a tooltip
     password_ = passwordValue;  // copy only via the Copy button
     pass.values->addWidget(password_);
     revealBar_ = new CountdownBar(pass.frame);
     revealBar_->setFixedSize(60, 4);
-    revealBar_->setToolTip("Hides automatically");
+    revealBar_->setToolTip(Text::tr("Hides automatically"));
     revealBar_->hide();
-    showPassword_ = makeIconButton("eye", "Show password", pass.frame);
-    copyPassword_ = makeIconButton("copy", "Copy password", pass.frame);
+    showPassword_ = makeIconButton("eye", Text::tr("Show password"), pass.frame);
+    copyPassword_ = makeIconButton("copy", Text::tr("Copy password"), pass.frame);
     pass.buttons->addWidget(revealBar_, 0, Qt::AlignVCenter);
     pass.buttons->addWidget(showPassword_);
     pass.buttons->addWidget(copyPassword_);
 
-    FieldCard category = makeFieldCard("tag", "Category", detailsPage);
+    FieldCard category = makeFieldCard("tag", Text::tr("Category"), detailsPage);
     categoryChip_ = new QFrame(category.frame);
     categoryChip_->setObjectName("categoryChip");
     categoryIcon_ = new QLabel(categoryChip_);
@@ -265,7 +266,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     chipLayout->setSpacing(6);
     chipLayout->addWidget(categoryIcon_);
     chipLayout->addWidget(categoryName_);
-    noCategory_ = new QLabel("No category", category.frame);
+    noCategory_ = new QLabel(Text::tr("No category"), category.frame);
     noCategory_->setObjectName("hint");
     auto* chipRow = new QHBoxLayout;
     chipRow->addWidget(categoryChip_);
@@ -273,7 +274,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     chipRow->addStretch();
     category.values->addLayout(chipRow);
 
-    FieldCard tags = makeFieldCard("tags", "Tags", detailsPage);
+    FieldCard tags = makeFieldCard("tags", Text::tr("Tags"), detailsPage);
     tagBox_ = new QWidget(tags.frame);
     tagLayout_ = new QHBoxLayout(tagBox_);
     tagLayout_->setContentsMargins(0, 0, 0, 0);
@@ -313,7 +314,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     auto* notesPage = new QWidget;
     auto* notesLayout = new QVBoxLayout(notesPage);
     notesLayout->setContentsMargins(0, 2, 4, 2);
-    FieldCard noteCard = makeFieldCard("sticky-note", "Notes", notesPage);
+    FieldCard noteCard = makeFieldCard("sticky-note", Text::tr("Notes"), notesPage);
     notes_ = new QPlainTextEdit(noteCard.frame);
     notes_->setObjectName("noteView");
     notes_->setReadOnly(true);  // can still be selected and copied
@@ -322,7 +323,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     notes_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     notes_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);  // a very long word wraps too
     notes_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    notes_->setPlaceholderText("No notes for this credential.");
+    notes_->setPlaceholderText(Text::tr("No notes for this credential."));
     notes_->document()->setDocumentMargin(0);  // lines up with the "Notes" caption above
     notes_->setTabChangesFocus(true);
     new OverlayScrollBar(notes_, noteCard.frame);  // the thin bar that fades in, as in the other lists
@@ -410,7 +411,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     shownId_ = entry.id;
     hasPassword_ = entry.has_password;
     if (!revealed_) {
-        password_->setText(hasPassword_ ? QString(kPasswordMask) : QString("(none)"));
+        password_->setText(hasPassword_ ? QString(kPasswordMask) : QString(Text::tr("(none)")));
     }
 
     const QString title = QString::fromStdString(entry.title);
@@ -423,16 +424,16 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     setFavorite(entry.favorite, sameEntry && entry.favorite != isFavorite_);
 
     const QString url = QString::fromStdString(entry.url);
-    url_->setText(url.isEmpty() ? QString("No website") : url);
+    url_->setText(url.isEmpty() ? QString(Text::tr("No website")) : url);
     url_->setToolTip(url);
     const bool openable = core::is_openable_web_url(entry.url);
     openUrl_->setEnabled(openable);
-    openUrl_->setToolTip(openable ? QString("Open in your browser")
+    openUrl_->setToolTip(openable ? QString(Text::tr("Open in your browser"))
                                   : QString("Only web addresses (http:// or https://) can be opened"));
     copyUrl_->setEnabled(!entry.url.empty());
     // No username: says so, in the muted colour (QLabel#fieldValue[empty="true"]).
     const bool noUsername = entry.username.empty();
-    username_->setText(noUsername ? QString("(no username)") : QString::fromStdString(entry.username));
+    username_->setText(noUsername ? QString(Text::tr("(no username)")) : QString::fromStdString(entry.username));
     if (username_->property("empty").toBool() != noUsername) {
         username_->setProperty("empty", noUsername);
         username_->style()->unpolish(username_);
@@ -446,7 +447,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     const bool none = categoryName.isEmpty();
     categoryChip_->setVisible(true);
     noCategory_->setVisible(false);
-    categoryName_->setText(none ? QString("Uncategorized") : categoryName);
+    categoryName_->setText(none ? QString(Text::tr("Uncategorized")) : categoryName);
     categoryIcon_->setPixmap(iconPixmap(none ? QString("inbox") : categoryIcon.isEmpty() ? QString("folder") : categoryIcon,
                                         QColor(palette::kColorSky), 14));
     setTags(entry.tags);
@@ -465,7 +466,7 @@ void EntryDetail::setTags(const std::vector<std::string>& tags) {
         delete item;
     }
     if (tags.empty()) {
-        auto* none = new QLabel("No tags", tagBox_);
+        auto* none = new QLabel(Text::tr("No tags"), tagBox_);
         none->setObjectName("hint");
         tagLayout_->addWidget(none);
     }
@@ -476,8 +477,8 @@ void EntryDetail::setTags(const std::vector<std::string>& tags) {
     }
     auto* add = new QToolButton(tagBox_);
     add->setObjectName("addTag");
-    add->setText("+ Add tag");
-    add->setToolTip("Add a tag");
+    add->setText(Text::tr("+ Add tag"));
+    add->setToolTip(Text::tr("Add a tag"));
     add->setCursor(Qt::PointingHandCursor);
     connect(add, &QToolButton::clicked, this, &EntryDetail::addTagRequested);
     tagLayout_->addWidget(add);
@@ -486,7 +487,7 @@ void EntryDetail::setTags(const std::vector<std::string>& tags) {
 
 void EntryDetail::setFavorite(bool favorite, bool animate) {
     isFavorite_ = favorite;
-    favorite_->setToolTip(favorite ? "Remove from favorites" : "Add to favorites");
+    favorite_->setToolTip(favorite ? Text::tr("Remove from favorites") : Text::tr("Add to favorites"));
     if (animate && motion::enabled()) {
         favoritePop_->stop();
         favoritePop_->start();
@@ -549,7 +550,7 @@ void EntryDetail::revealPassword(const QString& password) {
     password_->setText(password);
     revealed_ = true;
     showPassword_->setIcon(icon("eye-off", QColor(palette::kTextSecondary), kButtonIcon));
-    showPassword_->setToolTip("Hide password");
+    showPassword_->setToolTip(Text::tr("Hide password"));
     revealAnimation_->stop();
     if (revealMs_ > 0) {
         revealAnimation_->setDuration(revealMs_);
@@ -570,9 +571,9 @@ void EntryDetail::hidePassword() {
     revealAnimation_->stop();  // stop() does not emit finished, so this can't loop
     revealBar_->hide();
     revealed_ = false;
-    password_->setText(hasPassword_ ? QString(kPasswordMask) : QString("(none)"));
+    password_->setText(hasPassword_ ? QString(kPasswordMask) : QString(Text::tr("(none)")));
     showPassword_->setIcon(icon("eye", QColor(palette::kTextSecondary), kButtonIcon));
-    showPassword_->setToolTip("Show password");
+    showPassword_->setToolTip(Text::tr("Show password"));
 }
 
 void EntryDetail::clear() {

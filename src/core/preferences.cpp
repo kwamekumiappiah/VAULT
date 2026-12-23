@@ -43,7 +43,8 @@ std::string format_preferences(const Preferences& preferences) {
     return std::string("theme=") + theme_word(preferences.theme) + "\nanimations=" + motion_word(preferences.motion) +
            "\nstart_minimized=" + yes_no(preferences.start_minimized) +
            "\nclose_to_tray=" + yes_no(preferences.close_to_tray) +
-           "\nnotifications=" + yes_no(preferences.notifications) + "\n";
+           "\nnotifications=" + yes_no(preferences.notifications) +
+           "\nlanguage=" + (is_language(preferences.language) ? preferences.language : std::string("system")) + "\n";
 }
 
 Preferences parse_preferences(std::string_view text) {
@@ -88,9 +89,35 @@ Preferences parse_preferences(std::string_view text) {
             result.close_to_tray = read_yes_no(value, result.close_to_tray);
         } else if (name == "notifications") {
             result.notifications = read_yes_no(value, result.notifications);
+        } else if (name == "language") {
+            if (value == "system" || is_language(value)) {
+                result.language = value;
+            }
         }
     }
     return result;
+}
+
+bool is_language(const std::string& code) {
+    for (const char* known : kLanguages) {
+        if (code == known) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string pick_language(const std::string& choice, const std::vector<std::string>& windows) {
+    if (is_language(choice)) {
+        return choice;
+    }
+    for (const std::string& tag : windows) {
+        const std::string main = ascii_lower(tag.substr(0, tag.find_first_of("-_")));
+        if (is_language(main)) {
+            return main;
+        }
+    }
+    return "en";
 }
 
 bool use_light_theme(ThemeChoice choice, bool windows_is_light) {

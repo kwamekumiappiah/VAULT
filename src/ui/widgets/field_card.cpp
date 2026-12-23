@@ -1,4 +1,5 @@
 #include "ui/widgets/field_card.h"
+#include "ui/text.h"
 
 #include <QColor>
 #include <QDateTime>
@@ -49,11 +50,12 @@ ElidedLabel* makeValue(QWidget* parent, const char* objectName) {
 
 QString formatTime(std::int64_t seconds) {
     if (seconds <= 0) {
-        return QStringLiteral("Never");
+        return Text::tr("Never");
     }
     const QDateTime when = QDateTime::fromSecsSinceEpoch(seconds);
-    return QStringLiteral("%1, %2").arg(when.toString(QStringLiteral("MMM d, yyyy")),
-                                        QLocale::system().toString(when.time(), QLocale::ShortFormat));
+    // In the chosen language (L3), with Windows' own 12- or 24-hour clock.
+    return QStringLiteral("%1, %2").arg(QLocale().toString(when.date(), Text::tr("MMM d, yyyy")),
+                                        QLocale().toString(when.time(), QLocale::ShortFormat));
 }
 
 }  // namespace vault::ui

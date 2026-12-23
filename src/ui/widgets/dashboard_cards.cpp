@@ -1,4 +1,5 @@
 #include "ui/widgets/dashboard_cards.h"
+#include "ui/text.h"
 
 #include <QFontMetricsF>
 #include <QHBoxLayout>
@@ -28,7 +29,7 @@ namespace {
 
 // The word under the score, and its colour.
 QString scoreWord(int score) {
-    return score >= 80 ? QString("Secure") : score >= 50 ? QString("Fair") : QString("At risk");
+    return score >= 80 ? QString(Text::tr("Secure")) : score >= 50 ? QString(Text::tr("Fair")) : QString(Text::tr("At risk"));
 }
 const char* scorePaletteColour(int score) {
     return score >= 80 ? palette::kColorCyan : score >= 50 ? palette::kWarning : palette::kDanger;
@@ -203,12 +204,12 @@ void HealthRing::paintEvent(QPaintEvent*) {
     QString word;
     QColor wordColour(palette::kTextMuted);
     if (checking_) {
-        word = QString::fromUtf8("Checking…");
+        word = Text::tr("Checking…");
     } else if (hasScore) {
         word = scoreWord(*score_);
         wordColour = colour;
     } else {
-        word = "No passwords yet";
+        word = Text::tr("No passwords yet");
     }
     painter.setFont(wordFont);
     painter.setPen(wordColour);
@@ -220,7 +221,7 @@ void HealthRing::paintEvent(QPaintEvent*) {
 
 VaultHealthCard::VaultHealthCard(QWidget* parent) : QWidget(parent) {
     QHBoxLayout* titleLine = nullptr;
-    cardTitle("shield-check", "Vault Health", this, titleLine);
+    cardTitle("shield-check", Text::tr("Vault Health"), this, titleLine);
     ring_ = new HealthRing(this);
 
     auto checkLine = [this](QLabel*& icon, QLabel*& text, QWidget* host) {
@@ -241,7 +242,7 @@ VaultHealthCard::VaultHealthCard(QWidget* parent) : QWidget(parent) {
     checks->addLayout(checkLine(masterIcon_, masterText_, this));
     checks->addLayout(checkLine(encryptedIcon, encryptedText, this));
     checks->addLayout(checkLine(lockIcon_, lockText_, this));
-    setCheck(encryptedIcon, encryptedText, true, "Database encrypted (XChaCha20)");
+    setCheck(encryptedIcon, encryptedText, true, Text::tr("Database encrypted (XChaCha20)"));
 
     // "No security issues" or "N issues found ›": a button, so it can open the Security page.
     issuesRow_ = new QPushButton(this);
@@ -280,23 +281,23 @@ void VaultHealthCard::setState(const HealthState& state) {
     ring_->setScore(state.score, state.checking);
     const bool strongMaster = state.master && *state.master >= core::Strength::Strong;
     setCheck(masterIcon_, masterText_, strongMaster || !state.master,
-             !state.master ? QString("Master password checked at unlock")
-             : strongMaster ? QString("Strong master password")
-                            : QString("Master password could be stronger"));
+             !state.master ? QString(Text::tr("Master password checked at unlock"))
+             : strongMaster ? QString(Text::tr("Strong master password"))
+                            : QString(Text::tr("Master password could be stronger")));
     if (!state.master) {
         masterIcon_->setPixmap(iconPixmap("circle-check", QColor(palette::kTextMuted), 18));
     }
     setCheck(lockIcon_, lockText_, state.autoLockMinutes > 0,
-             state.autoLockMinutes > 0 ? QString("Auto-lock enabled (%1 min)").arg(state.autoLockMinutes)
-                                       : QString("Auto-lock is off"));
+             state.autoLockMinutes > 0 ? QString(Text::tr("Auto-lock enabled (%1 min)")).arg(state.autoLockMinutes)
+                                       : QString(Text::tr("Auto-lock is off")));
     const bool fine = state.issues == 0;
     if (state.checking && fine) {
         issuesIcon_->setPixmap(iconPixmap("circle-check", QColor(palette::kTextMuted), 18));
-        issuesText_->setText(QString::fromUtf8("Looking for security issues…"));
+        issuesText_->setText(Text::tr("Looking for security issues…"));
     } else {
         setCheck(issuesIcon_, issuesText_, fine,
-                 fine ? QString("No security issues")
-                      : QString::fromUtf8("%1 %2 need a look  ›").arg(state.issues).arg(state.issues == 1 ? "credential" : "credentials"));
+                 fine ? QString(Text::tr("No security issues"))
+                      : Text::tr("%n credential(s) need a look  ›", nullptr, state.issues));
     }
     // Nothing to fix: still enabled, so its tick keeps its colour like the lines above (a disabled
     // button would grey it); it just isn't a link then.
@@ -314,7 +315,7 @@ void VaultHealthCard::setState(const HealthState& state) {
         part->style()->polish(part);
         part->update();
     }
-    issuesRow_->setToolTip(fine ? QString() : QString("Open the Security page"));
+    issuesRow_->setToolTip(fine ? QString() : QString(Text::tr("Open the Security page")));
 }
 
 void VaultHealthCard::clear() {
@@ -331,7 +332,7 @@ void VaultHealthCard::clear() {
 
 QuickActionsCard::QuickActionsCard(QWidget* parent) : QWidget(parent) {
     QHBoxLayout* titleLine = nullptr;
-    cardTitle("zap", "Quick Actions", this, titleLine);
+    cardTitle("zap", Text::tr("Quick Actions"), this, titleLine);
     auto tile = [this](const QString& iconName, const QString& text, const QString& tip) {
         auto* button = new QPushButton(icon(iconName, QColor(palette::kColorSky), 22), text, this);
         button->setObjectName("quickAction");
@@ -342,10 +343,10 @@ QuickActionsCard::QuickActionsCard(QWidget* parent) : QWidget(parent) {
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         return button;
     };
-    QPushButton* add = tile("plus", "Add Credential", "New credential (Ctrl+N)");
-    QPushButton* generate = tile("zap", "Generate", "Open the Password Generator");
-    QPushButton* security = tile("shield", "Security", "Weak, reused and old passwords");
-    QPushButton* lock = tile("lock", "Lock Vault", "Lock now (Ctrl+L)");
+    QPushButton* add = tile("plus", Text::tr("Add Credential"), Text::tr("New credential (Ctrl+N)"));
+    QPushButton* generate = tile("zap", Text::tr("Generate"), Text::tr("Open the Password Generator"));
+    QPushButton* security = tile("shield", Text::tr("Security"), Text::tr("Weak, reused and old passwords"));
+    QPushButton* lock = tile("lock", Text::tr("Lock Vault"), Text::tr("Lock now (Ctrl+L)"));
     connect(add, &QPushButton::clicked, this, &QuickActionsCard::addRequested);
     connect(generate, &QPushButton::clicked, this, &QuickActionsCard::generateRequested);
     connect(security, &QPushButton::clicked, this, &QuickActionsCard::securityRequested);
@@ -369,11 +370,11 @@ QuickActionsCard::QuickActionsCard(QWidget* parent) : QWidget(parent) {
 
 InsightsCard::InsightsCard(QWidget* parent) : QWidget(parent) {
     QHBoxLayout* titleLine = nullptr;
-    cardTitle("chart-column", "Insights", this, titleLine);
+    cardTitle("chart-column", Text::tr("Insights"), this, titleLine);
     auto* more = new QPushButton(icon("chevron-right", QColor(palette::kTextSecondary), 18), QString(), this);
     more->setObjectName("cardArrow");
     more->setCursor(Qt::PointingHandCursor);
-    more->setToolTip("Open the Security Center");
+    more->setToolTip(Text::tr("Open the Security Center"));
     titleLine->addWidget(more);
     connect(more, &QPushButton::clicked, this, &InsightsCard::securityRequested);
 
@@ -404,22 +405,22 @@ void InsightsCard::setReport(const core::AuditReport& report, bool checking) {
     const int weak = static_cast<int>(report.weak.size());
     if (weak > 0) {
         lines.push_back({core::review_filter(core::Recommendation::StrengthenWeak), "shield-exclamation-point",
-                         QString("%1 weak %2").arg(weak).arg(weak == 1 ? "password" : "passwords")});
+                         Text::tr("%n weak password(s)", nullptr, weak)});
     }
     const int reused = report.reused_count();
     if (reused > 0) {
         lines.push_back({core::review_filter(core::Recommendation::UpdateReused), "copy",
-                         QString("%1 reused passwords").arg(reused)});
+                         QString(Text::tr("%1 reused passwords")).arg(reused)});
     }
     const int old = static_cast<int>(report.old.size());
     if (old > 0) {
         lines.push_back({core::review_filter(core::Recommendation::ChangeOld), "clock",
-                         QString("%1 not changed in over a year").arg(old)});
+                         QString(Text::tr("%1 not changed in over a year")).arg(old)});
     }
     const int none = static_cast<int>(report.no_password.size());
     if (none > 0) {
         lines.push_back({core::review_filter(core::Recommendation::AddPasswords), "key-round",
-                         QString("%1 without a password").arg(none)});
+                         QString(Text::tr("%1 without a password")).arg(none)});
     }
 
     if (lines.empty()) {
@@ -428,16 +429,16 @@ void InsightsCard::setReport(const core::AuditReport& report, bool checking) {
         note->setObjectName("insightsFine");
         auto* icon = new QLabel(note);
         icon->setPixmap(iconPixmap(checking ? "hourglass" : "circle-check", QColor(palette::kColorPrimary), 26));
-        auto* title = new QLabel(checking ? QString::fromUtf8("Checking your passwords…")
+        auto* title = new QLabel(checking ? Text::tr("Checking your passwords…")
                                           : report.with_password + static_cast<int>(report.no_password.size()) == 0
-                                              ? QString("Nothing to check yet")
-                                              : QString("Your vault is in great shape!"),
+                                              ? QString(Text::tr("Nothing to check yet"))
+                                              : QString(Text::tr("Your vault is in great shape!")),
                                  note);
         title->setObjectName("insightsFineTitle");
-        auto* text = new QLabel(checking ? QString("Insights appear in a moment.")
+        auto* text = new QLabel(checking ? QString(Text::tr("Insights appear in a moment."))
                                          : report.with_password + static_cast<int>(report.no_password.size()) == 0
-                                             ? QString("Add a credential to see insights.")
-                                             : QString("No actions needed."),
+                                             ? QString(Text::tr("Add a credential to see insights."))
+                                             : QString(Text::tr("No actions needed.")),
                                 note);
         text->setObjectName("insightsFineText");
         auto* words = new QVBoxLayout;
@@ -469,7 +470,7 @@ void InsightsCard::setReport(const core::AuditReport& report, bool checking) {
         rowLayout->addWidget(iconLabel);
         rowLayout->addWidget(text, 1);
         rowLayout->addWidget(arrow);
-        row->setToolTip("Show them in the vault");
+        row->setToolTip(Text::tr("Show them in the vault"));
         const QString filter = QString::fromLatin1(line.filter);
         connect(row, &QPushButton::clicked, this, [this, filter] { emit reviewRequested(filter); });
         rowsLayout_->addWidget(row);

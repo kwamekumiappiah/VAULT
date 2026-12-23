@@ -1,4 +1,5 @@
 #include "ui/widgets/command_palette.h"
+#include "ui/text.h"
 
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
@@ -109,8 +110,8 @@ void CommandPalette::showEntries(std::vector<PaletteEntry> entries, const QStrin
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const PaletteEntry& entry = entries_[i];
         const QString group = !entry.group.isEmpty()                    ? entry.group
-                              : entry.kind == PaletteEntry::Kind::Item ? QString("Credentials")
-                                                                       : QString("Actions");
+                              : entry.kind == PaletteEntry::Kind::Item ? QString(Text::tr("Credentials"))
+                                                                       : QString(Text::tr("Actions"));
         if (first || group != section) {  // a heading over each group
             auto* heading = new QLabel(group, rowsHost_);
             heading->setObjectName("paletteHeading");

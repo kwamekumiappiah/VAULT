@@ -1,4 +1,5 @@
 #include "ui/dialogs/change_master_dialog.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QColor>
@@ -27,12 +28,12 @@ ChangeMasterDialog::ChangeMasterDialog(ChangeFn change, QWidget* parent, Mode mo
     setFixedWidth(440);
     const bool recover = mode_ == Mode::Recover;
 
-    auto* heading = new QLabel(recover ? QString("Reset master password") : QString("Change master password"), this);
+    auto* heading = new QLabel(recover ? QString(Text::tr("Reset master password")) : QString(Text::tr("Change master password")), this);
     heading->setObjectName("dialogTitle");
-    auto* intro = new QLabel(recover ? QString("Type your recovery key, then choose a new master password. Your "
-                                               "credentials stay as they are, and the recovery key keeps working.")
-                                     : QString("Your credentials stay as they are: only the key that unlocks them is "
-                                               "locked again with the new password."),
+    auto* intro = new QLabel(recover ? QString(Text::tr("Type your recovery key, then choose a new master password. Your "
+                                               "credentials stay as they are, and the recovery key keeps working."))
+                                     : QString(Text::tr("Your credentials stay as they are: only the key that unlocks them is "
+                                               "locked again with the new password.")),
                              this);
     intro->setObjectName("subtitle");
     intro->setWordWrap(true);
@@ -43,17 +44,17 @@ ChangeMasterDialog::ChangeMasterDialog(ChangeFn change, QWidget* parent, Mode mo
         current_ = new QLineEdit(this);
         current_->setObjectName("recoveryEdit");
         current_->setMaxLength(static_cast<int>(core::recovery::kMaxTypedChars));
-        current_->setPlaceholderText("Recovery key: XXXX-XXXX-XXXX-...");
+        current_->setPlaceholderText(Text::tr("Recovery key: XXXX-XXXX-XXXX-..."));
         current_->addAction(icon("life-buoy", QColor(palette::kTextMuted), 16), QLineEdit::LeadingPosition);
         current_->setAttribute(Qt::WA_InputMethodEnabled, false);  // no suggestions or autocorrect
     } else {
-        current_ = box("Current master password");
+        current_ = box(Text::tr("Current master password"));
     }
-    next_ = box("New master password");
+    next_ = box(Text::tr("New master password"));
     strengthBar_ = new StrengthBar(this);
     strengthLabel_ = new QLabel(this);
     strengthLabel_->setObjectName("setupNote");
-    again_ = box("New master password again");
+    again_ = box(Text::tr("New master password again"));
     needs_ = new QLabel(this);
     needs_->setObjectName("setupNote");
     needs_->setWordWrap(true);
@@ -68,7 +69,7 @@ ChangeMasterDialog::ChangeMasterDialog(ChangeFn change, QWidget* parent, Mode mo
     strengthRow->addWidget(strengthBar_, 1);
     strengthRow->addWidget(strengthLabel_);
 
-    auto* cancel = new QPushButton("Cancel", this);
+    auto* cancel = new QPushButton(Text::tr("Cancel"), this);
     changeButton_ = new QPushButton(buttonText(), this);
     changeButton_->setObjectName("primaryButton");
     changeButton_->setEnabled(false);
@@ -118,7 +119,7 @@ QLineEdit* ChangeMasterDialog::box(const QString& placeholder) {
 }
 
 QString ChangeMasterDialog::buttonText() const {
-    return mode_ == Mode::Recover ? QString("Reset password") : QString("Change password");
+    return mode_ == Mode::Recover ? QString(Text::tr("Reset password")) : QString(Text::tr("Change password"));
 }
 
 std::string ChangeMasterDialog::typedCode(bool* complete) const {
@@ -149,7 +150,7 @@ void ChangeMasterDialog::update() {
         std::string code = typedCode(&haveCurrent);
         core::wipe_secret(code);
         if (!haveCurrent && !current_->text().trimmed().isEmpty()) {
-            codeNeeds = QString("A recovery key is %1 letters and digits, like the one you wrote down.")
+            codeNeeds = QString(Text::tr("A recovery key is %1 letters and digits, like the one you wrote down."))
                             .arg(core::recovery::kCodeChars);
         }
     } else {
@@ -171,13 +172,13 @@ void ChangeMasterDialog::update() {
     if (!codeNeeds.isEmpty()) {
         needs = codeNeeds;
     } else if (!check.long_enough) {
-        needs = QString("At least %1 characters.").arg(core::kMinMasterLength);
+        needs = QString(Text::tr("At least %1 characters.")).arg(core::kMinMasterLength);
     } else if (!check.strong_enough) {
-        needs = QString("Make it at least %1.").arg(strengthName(core::kMinMasterStrength));
+        needs = QString(Text::tr("Make it at least %1.")).arg(strengthName(core::kMinMasterStrength));
     } else if (!check.matches) {
-        needs = "Type the new password again, exactly the same.";
+        needs = Text::tr("Type the new password again, exactly the same.");
     } else if (!different) {
-        needs = "Choose a password different from the current one.";
+        needs = Text::tr("Choose a password different from the current one.");
     }
     needs_->setText(needs);
     needs_->setVisible(!needs.isEmpty() && (length > 0 || !codeNeeds.isEmpty()));
@@ -200,7 +201,7 @@ void ChangeMasterDialog::submit() {
     std::string next = takeMasterPassword(next_);
     again_->clear();
     problem_->hide();
-    changeButton_->setText(mode_ == Mode::Recover ? QString::fromUtf8("Resetting…") : QString::fromUtf8("Changing…"));
+    changeButton_->setText(mode_ == Mode::Recover ? Text::tr("Resetting…") : Text::tr("Changing…"));
     changeButton_->setEnabled(false);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     repaint();  // show "Changing…" before the key derivation (about a second)
@@ -215,15 +216,15 @@ void ChangeMasterDialog::submit() {
     }
     const bool wrong = status.code() == core::session::ErrorCode::WrongPasswordOrDamaged;
     if (mode_ == Mode::Recover) {
-        problem_->setText(wrong ? QString("That recovery key doesn't open this vault. Check it against the one you "
-                                          "wrote down.")
+        problem_->setText(wrong ? QString(Text::tr("That recovery key doesn't open this vault. Check it against the one you "
+                                          "wrote down."))
                           : status.code() == core::session::ErrorCode::NoRecoveryKey
-                              ? QString("This vault has no recovery key.")
-                              : QString("The password wasn't reset (%1).").arg(QString::fromStdString(status.message())));
+                              ? QString(Text::tr("This vault has no recovery key."))
+                              : QString(Text::tr("The password wasn't reset (%1).")).arg(errorText(status)));
     } else {
-        problem_->setText(wrong ? QString("That's not your current master password. Nothing was changed.")
-                                : QString("The password wasn't changed (%1).")
-                                      .arg(QString::fromStdString(status.message())));
+        problem_->setText(wrong ? QString(Text::tr("That's not your current master password. Nothing was changed."))
+                                : QString(Text::tr("The password wasn't changed (%1)."))
+                                      .arg(errorText(status)));
     }
     problem_->show();
     shakeWidget(current_);
@@ -245,7 +246,7 @@ void ChangeMasterDialog::tick() {
         update();
         return;
     }
-    changeButton_->setText(QString("Try again in %1 s").arg(waitLeft_));
+    changeButton_->setText(QString(Text::tr("Try again in %1 s")).arg(waitLeft_));
     --waitLeft_;
     changeButton_->setEnabled(false);
 }

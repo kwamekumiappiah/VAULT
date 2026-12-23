@@ -1,4 +1,5 @@
 #include "ui/widgets/tag_input.h"
+#include "ui/text.h"
 
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -34,13 +35,13 @@ QString messageFor(core::TagProblem problem) {
     case core::TagProblem::Empty:
         return {};
     case core::TagProblem::TooLong:
-        return QString("Use %1 characters or fewer for a tag.").arg(core::kMaxTagLength);
+        return QString(Text::tr("Use %1 characters or fewer for a tag.")).arg(core::kMaxTagLength);
     case core::TagProblem::NoLetters:
-        return QString("A tag needs at least one letter or number.");
+        return QString(Text::tr("A tag needs at least one letter or number."));
     case core::TagProblem::Duplicate:
-        return QString("This credential already has that tag.");
+        return QString(Text::tr("This credential already has that tag."));
     case core::TagProblem::TooMany:
-        return QString("A credential can have up to %1 tags.").arg(core::kMaxTags);
+        return QString(Text::tr("A credential can have up to %1 tags.")).arg(core::kMaxTags);
     }
     return {};
 }
@@ -52,7 +53,7 @@ TagInput::TagInput(QWidget* parent) : QFrame(parent) {
     setCursor(Qt::IBeamCursor);
     input_ = new QLineEdit(this);
     input_->setObjectName("tagInputBox");
-    input_->setPlaceholderText("Add a tag, then press Enter");
+    input_->setPlaceholderText(Text::tr("Add a tag, then press Enter"));
     input_->setMaxLength(static_cast<int>(core::kMaxTagLength) + 16);  // room to see "too long"
     input_->setFixedHeight(kRowHeight);
     input_->installEventFilter(this);
@@ -131,7 +132,7 @@ void TagInput::checkTyped() {
     const std::size_t length = core::utf8_length(core::trim(input_->text().toStdString()));
     const bool tooLong = length > core::kMaxTagLength;
     setInvalid(tooLong);
-    emit problem(tooLong ? QString("Use %1 characters or fewer for a tag (%2 now).").arg(core::kMaxTagLength).arg(length)
+    emit problem(tooLong ? QString(Text::tr("Use %1 characters or fewer for a tag (%2 now).")).arg(core::kMaxTagLength).arg(length)
                          : QString(),
                  false);
 }
@@ -200,7 +201,7 @@ void TagInput::updateSuggestions() {
         return core::ascii_lower(tag) == core::ascii_lower(typed);
     });
     if (!typed.empty() && !exact && core::validate_tag(typed, tags_) == core::TagProblem::None) {
-        addPill(QString("Add \"%1\"").arg(QString::fromStdString(typed)), QString::fromStdString(typed), true);
+        addPill(QString(Text::tr("Add \"%1\"")).arg(QString::fromStdString(typed)), QString::fromStdString(typed), true);
     }
     if (suggestionPills_.isEmpty() || tags_.size() >= core::kMaxTags) {
         hideSuggestions();
@@ -296,7 +297,7 @@ void TagInput::rebuildPills() {
         remove->setIconSize(QSize(12, 12));
         remove->setFixedSize(18, 18);
         remove->setCursor(Qt::PointingHandCursor);
-        remove->setToolTip("Remove this tag");
+        remove->setToolTip(Text::tr("Remove this tag"));
         remove->setFocusPolicy(Qt::NoFocus);
         auto* layout = new QHBoxLayout(pill);
         layout->setContentsMargins(10, 0, 4, 0);

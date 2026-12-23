@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(VAULT_WARNING_FLAGS -Wall -Wextra -Wpedantic)
 
 # --- Dependencies ---
-find_package(Qt6 COMPONENTS Widgets Svg Network)
+find_package(Qt6 COMPONENTS Widgets Svg Network LinguistTools)
 if(NOT Qt6Widgets_FOUND)
   message(FATAL_ERROR "Qt 6 Widgets not found. Install it with: pacman -S mingw-w64-ucrt-x86_64-qt6-base")
 endif()
@@ -169,6 +169,10 @@ add_executable(vault
   src/ui/widgets/field_card.cpp
   src/ui/widgets/halo_label.h
   src/ui/widgets/halo_label.cpp
+  src/ui/text.h
+  src/ui/text.cpp
+  src/ui/language.h
+  src/ui/language.cpp
   src/ui/widgets/security_tab.h
   src/ui/widgets/security_tab.cpp
   src/ui/widgets/activity_tab.h
@@ -260,6 +264,30 @@ if(WIN32)
   target_link_libraries(vault PRIVATE wtsapi32)
 endif()
 
+# --- Languages (L3) ---
+# lupdate collects every Text::tr("...") of the UI and every QT_TRANSLATE_NOOP("Text", "...") of
+# the core into translations/vault_<code>.ts (edit them with Qt Linguist); lrelease turns them into
+# .qm files built into VAULT under :/i18n/. vault_en.ts holds only English singular/plural forms.
+#   Update the .ts files after changing text:  cmake --build build --target update_translations
+# Not C++: lupdate would try to read them as code.
+set_source_files_properties(resources/resources.qrc "${CMAKE_CURRENT_BINARY_DIR}/vault.rc"
+  PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
+qt_add_translations(TARGETS vault
+  SOURCE_TARGETS vault vault_core
+  TS_FILES
+    translations/vault_fr.ts
+    translations/vault_es.ts
+    translations/vault_de.ts
+    translations/vault_pt.ts
+  PLURALS_TS_FILE translations/vault_en.ts
+  RESOURCE_PREFIX /i18n
+  LUPDATE_OPTIONS -no-obsolete -locations none)
+
 # --- Tests ---
 enable_testing()
 add_subdirectory(tests)
+# L3: every finished language translates every text (add a language here once it is translated).
+add_test(NAME translations_complete
+  COMMAND ${CMAKE_COMMAND}
+    "-DTS_FILES=${CMAKE_SOURCE_DIR}/translations/vault_en.ts;${CMAKE_SOURCE_DIR}/translations/vault_fr.ts"
+    -P ${CMAKE_SOURCE_DIR}/tests/check_translations.cmake)

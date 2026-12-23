@@ -1,4 +1,5 @@
 #include "ui/screens/setup_screen.h"
+#include "ui/text.h"
 
 #include <QAction>
 #include <QColor>
@@ -52,16 +53,16 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     auto* logo = new QLabel(card);
     logo->setPixmap(iconPixmap("shield-check", QColor(palette::kColorCyan), 52));
     logo->setAlignment(Qt::AlignCenter);
-    auto* title = new QLabel("Create your vault", card);
+    auto* title = new QLabel(Text::tr("Create your vault"), card);
     title->setObjectName("setupTitle");
     title->setAlignment(Qt::AlignCenter);
-    auto* intro = text("Choose a master password. It's the only key to your vault, so make it long and "
-                       "something only you know.",
+    auto* intro = text(Text::tr("Choose a master password. It's the only key to your vault, so make it long and "
+                       "something only you know."),
                        "hint", card);
     intro->setAlignment(Qt::AlignCenter);
 
     // Master password, its strength, then the confirm box.
-    password_ = passwordBox("Master password", &passwordEye_);
+    password_ = passwordBox(Text::tr("Master password"), &passwordEye_);
     strengthBar_ = new StrengthBar(card);
     strengthLabel_ = new QLabel(card);
     strengthLabel_->setObjectName("generatorVerdict");
@@ -71,10 +72,10 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     strengthRow->addWidget(strengthLabel_);
     strengthHint_ = text(QString(), "strengthHint", card);
     strengthHint_->hide();
-    confirm_ = passwordBox("Confirm master password", &confirmEye_);
+    confirm_ = passwordBox(Text::tr("Confirm master password"), &confirmEye_);
     matchNote_ = text(QString(), "setupNote", card);
     matchNote_->hide();
-    capsNote_ = text("Caps Lock is on.", "setupNote", card);
+    capsNote_ = text(Text::tr("Caps Lock is on."), "setupNote", card);
     capsNote_->setProperty("warning", true);
     capsNote_->hide();
 
@@ -84,9 +85,9 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     auto* needsLayout = new QVBoxLayout(needs);
     needsLayout->setContentsMargins(14, 10, 14, 10);
     needsLayout->setSpacing(6);
-    longEnough_ = requirement(QString("At least %1 characters").arg(core::kMinMasterLength), needs);
-    strongEnough_ = requirement(QString("At least %1").arg(strengthName(core::kMinMasterStrength)), needs);
-    matches_ = requirement("Both boxes match", needs);
+    longEnough_ = requirement(QString(Text::tr("At least %1 characters")).arg(core::kMinMasterLength), needs);
+    strongEnough_ = requirement(QString(Text::tr("At least %1")).arg(strengthName(core::kMinMasterStrength)), needs);
+    matches_ = requirement(Text::tr("Both boxes match"), needs);
     for (const Requirement* need : {&longEnough_, &strongEnough_, &matches_}) {
         needsLayout->addWidget(need->row);
     }
@@ -97,11 +98,11 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     auto* warningIcon = new QLabel(warning);
     warningIcon->setPixmap(iconPixmap("shield-exclamation-point", QColor(palette::kWarning), 20));
     warningIcon->setAlignment(Qt::AlignTop);
-    auto* warningText = text("VAULT can't reset or recover this password. If you forget it, your vault can't be "
-                             "opened by anyone, including you.",
+    auto* warningText = text(Text::tr("VAULT can't reset or recover this password. If you forget it, your vault can't be "
+                             "opened by anyone, including you."),
                              "setupWarningText", warning);
     understood_ = new ToggleSwitch(warning);
-    auto* understoodText = new QLabel("I understand", warning);
+    auto* understoodText = new QLabel(Text::tr("I understand"), warning);
     understoodText->setObjectName("settingsRowTitle");
     understoodText->setBuddy(understood_);
     auto* warningTop = new QHBoxLayout;
@@ -119,7 +120,7 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     warningLayout->addLayout(warningTop);
     warningLayout->addLayout(warningBottom);
 
-    createButton_ = new QPushButton("Create vault", card);
+    createButton_ = new QPushButton(Text::tr("Create vault"), card);
     createButton_->setObjectName("primaryButton");
     createButton_->setCursor(Qt::PointingHandCursor);
     createButton_->setEnabled(false);
@@ -152,7 +153,7 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     column->addWidget(problem_);
     column->addWidget(createButton_);
     // B1: moving to a new PC, or the vault file was lost: start from a backup instead.
-    auto* restore = new QPushButton("Have a backup? Restore it", card);
+    auto* restore = new QPushButton(Text::tr("Have a backup? Restore it"), card);
     restore->setObjectName("securityLink");
     restore->setCursor(Qt::PointingHandCursor);
     column->addWidget(restore, 0, Qt::AlignHCenter);
@@ -251,7 +252,7 @@ void SetupScreen::setVisible(QLineEdit* box, QAction* eye, bool visible) {
     box->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
     spaceOutDots(box);
     eye->setIcon(icon(visible ? "eye-off" : "eye", QColor(palette::kTextSecondary), 16));
-    eye->setToolTip(visible ? "Hide password" : "Show password");
+    eye->setToolTip(visible ? Text::tr("Hide password") : Text::tr("Show password"));
 }
 
 // The password is scored through a temporary copy (normalized exactly as it will be used) that
@@ -272,13 +273,13 @@ void SetupScreen::update() {
     const QColor colour = strengthColor(report.strength);
     strengthBar_->setLevel(length == 0 ? 0 : static_cast<int>(report.strength) + 1, colour, true);
     if (length == 0) {
-        strengthLabel_->setText("No password yet");
+        strengthLabel_->setText(Text::tr("No password yet"));
         strengthLabel_->setStyleSheet(QString("color: %1;").arg(QColor(palette::kTextMuted).name()));
     } else {
         strengthLabel_->setText(strengthName(report.strength));
         strengthLabel_->setStyleSheet(QString("color: %1;").arg(colour.name()));
     }
-    const QString hint = length == 0 ? QString() : QString::fromStdString(core::strength_hint(report));
+    const QString hint = length == 0 ? QString() : Text::tr(core::strength_hint(report).c_str());
     if (hint != strengthHint_->text()) {
         if (strengthHint_->isVisible() && !hint.isEmpty()) {
             crossFade(strengthHint_);
@@ -288,7 +289,7 @@ void SetupScreen::update() {
     }
 
     // Under the confirm box, once something is typed there.
-    const QString note = confirm_->text().isEmpty() ? QString() : same ? QString("Matches.") : QString("Doesn't match yet.");
+    const QString note = confirm_->text().isEmpty() ? QString() : same ? QString(Text::tr("Matches.")) : QString(Text::tr("Doesn't match yet."));
     if (note != matchNote_->text()) {
         if (!note.isEmpty() && matchNote_->isVisible()) {
             crossFade(matchNote_);
@@ -308,8 +309,8 @@ void SetupScreen::update() {
     spaceOutDots(confirm_);
     createButton_->setEnabled(check.ready() && understood_->isChecked());
     createButton_->setToolTip(createButton_->isEnabled() ? QString()
-                              : check.ready()           ? QString("Turn on \"I understand\" first.")
-                                                        : QString("Meet the three requirements first."));
+                              : check.ready()           ? QString(Text::tr("Turn on \"I understand\" first."))
+                                                        : QString(Text::tr("Meet the three requirements first.")));
     fitCard();
 }
 
@@ -356,10 +357,10 @@ void SetupScreen::setBusy(bool busy) {
     confirm_->setEnabled(!busy);
     understood_->setEnabled(!busy);
     if (busy) {
-        createButton_->setText("Creating your vault…");
+        createButton_->setText(Text::tr("Creating your vault…"));
         createButton_->setEnabled(false);
     } else {
-        createButton_->setText("Create vault");
+        createButton_->setText(Text::tr("Create vault"));
         update();  // enables Create again when everything is met
     }
 }

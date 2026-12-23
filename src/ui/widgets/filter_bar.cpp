@@ -1,4 +1,5 @@
 #include "ui/widgets/filter_bar.h"
+#include "ui/text.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -63,7 +64,7 @@ FilterChip::FilterChip(const QString& name, const QString& iconName, bool dropdo
     clear_->setFixedSize(18, 18);
     clear_->setCursor(Qt::PointingHandCursor);
     clear_->setFocusPolicy(Qt::NoFocus);
-    clear_->setToolTip(QString("Remove the %1 filter").arg(name.toLower()));
+    clear_->setToolTip(QString(Text::tr("Remove the %1 filter")).arg(name.toLower()));
     clear_->hide();
     connect(clear_, &QToolButton::clicked, this, &FilterChip::cleared);
     parts->addWidget(clear_);
@@ -120,12 +121,12 @@ FilterBar::FilterBar(QWidget* parent) : QWidget(parent) {
     chips->setContentsMargins(0, 0, 0, 0);
     chips->setSpacing(6);
 
-    chips_[Category] = new FilterChip("Category", {}, true, row);
-    chips_[Tags] = new FilterChip("Tags", {}, true, row);
-    chips_[Favorites] = new FilterChip("Favorites", "star", false, row);
-    chips_[Missing] = new FilterChip("Missing", {}, true, row);
-    chips_[Updated] = new FilterChip("Updated", {}, true, row);
-    chips_[SearchIn] = new FilterChip("Search in", {}, true, row);
+    chips_[Category] = new FilterChip(Text::tr("Category"), {}, true, row);
+    chips_[Tags] = new FilterChip(Text::tr("Tags"), {}, true, row);
+    chips_[Favorites] = new FilterChip(Text::tr("Favorites"), "star", false, row);
+    chips_[Missing] = new FilterChip(Text::tr("Missing"), {}, true, row);
+    chips_[Updated] = new FilterChip(Text::tr("Updated"), {}, true, row);
+    chips_[SearchIn] = new FilterChip(Text::tr("Search in"), {}, true, row);
     chips_[Category]->setToolTip({});
     for (int i = 0; i < ChipCount; ++i) {
         const auto which = static_cast<Chip>(i);
@@ -134,12 +135,12 @@ FilterBar::FilterBar(QWidget* parent) : QWidget(parent) {
         connect(chips_[i], &FilterChip::cleared, this, [this, which] { emit chipCleared(which); });
     }
 
-    clearAll_ = new QPushButton("Clear all", row);
+    clearAll_ = new QPushButton(Text::tr("Clear all"), row);
     clearAll_->setObjectName("clearFilters");
     clearAll_->setCursor(Qt::PointingHandCursor);
     clearAll_->setFocusPolicy(Qt::TabFocus);
     clearAll_->setFixedHeight(kChipHeight);
-    clearAll_->setToolTip("Remove every filter (keeps the words you typed)");
+    clearAll_->setToolTip(Text::tr("Remove every filter (keeps the words you typed)"));
     clearAll_->hide();
     connect(clearAll_, &QPushButton::clicked, this, &FilterBar::clearAllClicked);
     chips->addWidget(clearAll_);

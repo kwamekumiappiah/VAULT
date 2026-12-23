@@ -1,8 +1,10 @@
 #include "ui/single_instance.h"
+#include "ui/text.h"
 
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QString>
+#include <QThread>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -33,15 +35,23 @@ SingleInstance::~SingleInstance() {
 #endif
 }
 
-bool SingleInstance::claim() {
+bool SingleInstance::claim(int waitMs) {
     bool first = true;
 #ifdef Q_OS_WIN
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, reinterpret_cast<LPCWSTR>(QString(kRunningMutex).utf16()));
-    first = mutex == nullptr || GetLastError() != ERROR_ALREADY_EXISTS;
-    if (first) {
-        mutex_ = mutex;
-    } else if (mutex != nullptr) {
-        CloseHandle(mutex);
+    for (int waited = 0;; waited += 100) {
+        HANDLE mutex = CreateMutexW(nullptr, FALSE, reinterpret_cast<LPCWSTR>(QString(kRunningMutex).utf16()));
+        first = mutex == nullptr || GetLastError() != ERROR_ALREADY_EXISTS;
+        if (first) {
+            mutex_ = mutex;
+            break;
+        }
+        if (mutex != nullptr) {
+            CloseHandle(mutex);
+        }
+        if (waited >= waitMs) {
+            break;
+        }
+        QThread::msleep(100);
     }
 #endif
     if (!first) {

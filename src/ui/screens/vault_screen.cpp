@@ -1,4 +1,5 @@
 #include "ui/screens/vault_screen.h"
+#include "ui/text.h"
 
 #include <tuple>
 #include <QPointer>
@@ -115,9 +116,9 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     header->setObjectName("pageHeader");
     header->setFixedHeight(layout::kHeroHeight);
 
-    auto* pageTitle = new HaloLabel("My Vault", header);
+    auto* pageTitle = new HaloLabel(Text::tr("My Vault"), header);
     pageTitle->setObjectName("pageTitle");
-    auto* pageSubtitle = new HaloLabel("Welcome back.", header);
+    auto* pageSubtitle = new HaloLabel(Text::tr("Welcome back."), header);
     pageSubtitle->setObjectName("pageSubtitle");
     pageTitle_ = pageTitle;
     pageSubtitle_ = pageSubtitle;
@@ -177,8 +178,8 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     tabRow->setContentsMargins(0, 0, 0, 0);
     tabRow->setSpacing(6);
     listTabs_ = new QButtonGroup(this);
-    struct TabSpec { const char* text; const char* icon; bool counted; };
-    const TabSpec tabSpecs[] = {{"All Credentials", "list", true}, {"Favorites", "star", true}, {"Recent", "clock", false}};
+    struct TabSpec { QString text; const char* icon; bool counted; };
+    const TabSpec tabSpecs[] = {{Text::tr("All Credentials"), "list", true}, {Text::tr("Favorites"), "star", true}, {Text::tr("Recent"), "clock", false}};
     for (int i = 0; i < 3; ++i) {
         // A pill: [icon] Name [count]. The labels let clicks through to the button.
         ListTabParts parts;
@@ -236,12 +237,12 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     sortButton_->setCursor(Qt::PointingHandCursor);
     auto* sortMenu = new QMenu(sortButton_);
     auto* sortGroup = new QActionGroup(sortMenu);
-    struct SortSpec { const char* text; core::SortOrder order; };
-    const SortSpec sorts[] = {{"My order", core::SortOrder::Custom},
-                              {"Name (A to Z)", core::SortOrder::NameAscending},
-                              {"Name (Z to A)", core::SortOrder::NameDescending},
-                              {"Recently updated", core::SortOrder::RecentlyUpdated},
-                              {"Recently added", core::SortOrder::RecentlyAdded}};
+    struct SortSpec { QString text; core::SortOrder order; };
+    const SortSpec sorts[] = {{Text::tr("My order"), core::SortOrder::Custom},
+                              {Text::tr("Name (A to Z)"), core::SortOrder::NameAscending},
+                              {Text::tr("Name (Z to A)"), core::SortOrder::NameDescending},
+                              {Text::tr("Recently updated"), core::SortOrder::RecentlyUpdated},
+                              {Text::tr("Recently added"), core::SortOrder::RecentlyAdded}};
     for (const SortSpec& spec : sorts) {
         QAction* action = sortMenu->addAction(spec.text);
         action->setCheckable(true);
@@ -265,25 +266,25 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     newButton_->setIconSize(QSize(20, 20));
     newButton_->setFixedSize(44, 44);
     newButton_->setCursor(Qt::PointingHandCursor);
-    newButton_->setToolTip("New credential (Ctrl+N)");
-    newButton_->setAccessibleName("New credential");
+    newButton_->setToolTip(Text::tr("New credential (Ctrl+N)"));
+    newButton_->setAccessibleName(Text::tr("New credential"));
     connect(newButton_, &QToolButton::clicked, this, &VaultScreen::startNewItem);
     tabRow->addWidget(newButton_);
 
     search_ = new QLineEdit(listCard);
     search_->setObjectName("listSearch");
-    search_->setPlaceholderText("Search credentials...   (Ctrl+F)");  // like the top box's (Ctrl+K)
-    search_->setToolTip("Searches titles, descriptions, websites, usernames, tags, categories and notes "
+    search_->setPlaceholderText(Text::tr("Search credentials...   (Ctrl+F)"));  // like the top box's (Ctrl+K)
+    search_->setToolTip(Text::tr("Searches titles, descriptions, websites, usernames, tags, categories and notes "
                         "(never passwords).\nFilters (the chips below write them for you): tag:work,home  "
                         "cat:finance  site:example  is:fav  no:password  no:website  no:category  "
-                        "in:notes  -word");
+                        "in:notes  -word"));
     search_->installEventFilter(this);  // focus and Esc: the recent searches
     search_->setClearButtonEnabled(true);
     search_->setFixedHeight(44);
     // The sliders button at the end of the box opens "Search options" (Gmail-style).
     optionsAction_ = search_->addAction(icon("sliders-horizontal", QColor(palette::kTextSecondary), 16),
                                         QLineEdit::TrailingPosition);
-    optionsAction_->setToolTip("Search options");
+    optionsAction_->setToolTip(Text::tr("Search options"));
     connect(optionsAction_, &QAction::triggered, this, &VaultScreen::openSearchOptions);
     searchIcon_ = new QLabel(search_);  // a 20 px icon (a QLineEdit action would shrink it to 16)
     searchIcon_->setPixmap(iconPixmap("search", QColor(palette::kTextSecondary), 20));
@@ -501,7 +502,7 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
         settings_->showSecuritySection();
     });
     connect(generator_, &GeneratorPage::copyRequested, this,
-            [this](const QString& password) { emit copyRequested(password, true, "Password"); });
+            [this](const QString& password) { emit copyRequested(password, true, Text::tr("Password")); });
     connect(generator_, &GeneratorPage::saveRequested, this, &VaultScreen::startNewItemWith);
     connect(generator_, &GeneratorPage::updateRequested, this, &VaultScreen::updateItemWith);
     connect(generator_, &GeneratorPage::pickUsed, this, &VaultScreen::returnToEditor);
@@ -749,9 +750,9 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
     };
     std::vector<Target> targets;
     auto target = [&targets](const QString& group, const QString& name, const QString& iconName, const QString& subtitle,
-                             const char* words, bool start, std::function<void()> run, const QString& hint = {}) {
+                             const QString& words, bool start, std::function<void()> run, const QString& hint = {}) {
         Target t;
-        t.command = core::Command{name.toStdString(), subtitle.toStdString(), words};
+        t.command = core::Command{name.toStdString(), subtitle.toStdString(), words.toStdString()};
         t.group = group;
         t.icon = iconName;
         t.hint = hint;
@@ -760,55 +761,55 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
         t.run = std::move(run);
         targets.push_back(std::move(t));
     };
-    const QString actions = "Actions";
-    const QString pages = "Pages";
-    target(actions, "New credential", "plus", {}, "add create item login account entry", true, [this] { startNewItem(); },
-           "Ctrl+N");
-    target(actions, "Lock vault", "lock", {}, "close lock exit", true, [this] { emit lockRequested(); }, "Ctrl+L");
-    target(actions, "Backup Vault", "hard-drive", "Save an encrypted copy, e.g. on a USB stick", "backup save copy usb",
+    const QString actions = Text::tr("Actions");
+    const QString pages = Text::tr("Pages");
+    target(actions, Text::tr("New credential"), "plus", {}, Text::tr("add create item login account entry"), true, [this] { startNewItem(); },
+           Text::tr("Ctrl+N"));
+    target(actions, Text::tr("Lock vault"), "lock", {}, Text::tr("close lock exit"), true, [this] { emit lockRequested(); }, Text::tr("Ctrl+L"));
+    target(actions, Text::tr("Backup Vault"), "hard-drive", Text::tr("Save an encrypted copy, e.g. on a USB stick"), Text::tr("backup save copy usb"),
            false, [this] { emit settings_->backupRequested(); });
-    target(actions, "Restore Backup", "cloud-upload", "Replace this vault with a backup", "restore backup load", false,
+    target(actions, Text::tr("Restore Backup"), "cloud-upload", Text::tr("Replace this vault with a backup"), Text::tr("restore backup load"), false,
            [this] { emit settings_->restoreRequested(); });
-    target(actions, "Manage Backups", "archive", "Your backups, and undo a restore", "backups list undo switch back",
+    target(actions, Text::tr("Manage Backups"), "archive", Text::tr("Your backups, and undo a restore"), Text::tr("backups list undo switch back"),
            false, [this] { emit settings_->manageBackupsRequested(); });
-    target(actions, "Export Vault", "external-link", "A CSV file for another password manager", "export csv save download",
+    target(actions, Text::tr("Export Vault"), "external-link", Text::tr("A CSV file for another password manager"), Text::tr("export csv save download"),
            false, [this] { emit settings_->exportRequested(); });
-    target(actions, "Import Data", "import", "From Chrome, Bitwarden, 1Password and others",
-           "import csv chrome firefox edge bitwarden 1password lastpass keepass proton move", false,
+    target(actions, Text::tr("Import Data"), "import", Text::tr("From Chrome, Bitwarden, 1Password and others"),
+           Text::tr("import csv chrome firefox edge bitwarden 1password lastpass keepass proton move"), false,
            [this] { emit settings_->importRequested(); });
-    target(actions, "Change master password", "lock", "Asks for the current one first", "main password change",
+    target(actions, Text::tr("Change master password"), "lock", Text::tr("Asks for the current one first"), Text::tr("main password change"),
            false, [this] { emit changeMasterPasswordRequested(); });
-    target(actions, "Set up or replace recovery key", "life-buoy", "A code that opens the vault if you forget the password",
-           "forgot forgotten lost reset code recovery", false, [this] { emit recoveryKeyRequested(); });
+    target(actions, Text::tr("Set up or replace recovery key"), "life-buoy", Text::tr("A code that opens the vault if you forget the password"),
+           Text::tr("forgot forgotten lost reset code recovery"), false, [this] { emit recoveryKeyRequested(); });
     if (!search_->text().isEmpty()) {
-        target(actions, "Clear search and filters", "x", {}, "reset", true, [this] { search_->clear(); });
+        target(actions, Text::tr("Clear search and filters"), "x", {}, "reset", true, [this] { search_->clear(); });
     }
 
-    target(pages, "Security Center", "shield-check", "Score, checks and recommendations",
-           "security score health audit check weak reused", true, [this] { openSecurity(); });
-    target(pages, "Password Generator", "zap", "Make a strong password, passphrase or PIN",
-           "generate random passphrase pin new password", true,
+    target(pages, Text::tr("Security Center"), "shield-check", Text::tr("Score, checks and recommendations"),
+           Text::tr("security score health audit check weak reused"), true, [this] { openSecurity(); });
+    target(pages, Text::tr("Password Generator"), "zap", Text::tr("Make a strong password, passphrase or PIN"),
+           Text::tr("generate random passphrase pin new password"), true,
            [this] { sidebar_->select({SidebarSelection::Kind::Generator, 0}); });
-    target(pages, "Settings", "settings", "Every setting, page by page", "preferences options configure", true,
+    target(pages, Text::tr("Settings"), "settings", Text::tr("Every setting, page by page"), Text::tr("preferences options configure"), true,
            [this] { sidebar_->select({SidebarSelection::Kind::Settings, 0}); });
     for (const SettingsPage::SectionTarget& section : SettingsPage::sections()) {
         const int index = section.index;
-        target(pages, QString("Settings: %1").arg(section.name), section.icon, section.about, "settings preferences",
+        target(pages, QString(Text::tr("Settings: %1")).arg(section.name), section.icon, section.about, Text::tr("settings preferences"),
                false, [this, index] {
                    sidebar_->select({SidebarSelection::Kind::Settings, 0});
                    settings_->showSectionAt(index);
                });
     }
-    target(pages, "All Credentials", "layout-grid", {}, "everything list items", true, [this] {
+    target(pages, Text::tr("All Credentials"), "layout-grid", {}, Text::tr("everything list items"), true, [this] {
         sidebar_->selectAllItems();
         listTabs_->button(0)->click();
     });
-    target(pages, "Favorites", "star", {}, "starred favourites", true, [this] { listTabs_->button(1)->click(); });
-    target(pages, "Recent", "clock", {}, "recently used last", true, [this] { listTabs_->button(2)->click(); });
+    target(pages, Text::tr("Favorites"), "star", {}, Text::tr("starred favourites"), true, [this] { listTabs_->button(1)->click(); });
+    target(pages, Text::tr("Recent"), "clock", {}, Text::tr("recently used last"), true, [this] { listTabs_->button(2)->click(); });
     for (const core::Category& category : vault_->categories) {
         const qlonglong id = category.id;
-        target(pages, QString::fromStdString(category.name), QString::fromStdString(category.icon), "Category",
-               "category folder go to", true, [this, id] { sidebar_->select({SidebarSelection::Kind::Category, id}); });
+        target(pages, QString::fromStdString(category.name), QString::fromStdString(category.icon), Text::tr("Category"),
+               Text::tr("category folder go to"), true, [this, id] { sidebar_->select({SidebarSelection::Kind::Category, id}); });
     }
 
     if (!query.empty()) {  // the rest only when something is typed
@@ -818,7 +819,7 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
             Target t;
             const std::string words = setting.words.toStdString() + " " + setting.hint.toStdString();
             t.command = core::Command{setting.title.toStdString(), setting.sectionName.toStdString(), words};
-            t.group = "Settings";
+            t.group = Text::tr("Settings");
             t.icon = setting.icon;
             t.subtitle = setting.sectionName;
             t.run = [this, section, row] {
@@ -832,23 +833,23 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
 
         // Security lists (what the check found), with how many.
         const auto count = [](std::size_t n) {
-            return n == 1 ? QString("1 credential") : QString("%1 credentials").arg(n);
+            return credentialsCount(static_cast<qsizetype>(n));
         };
         std::size_t reusedCount = 0;
         for (const auto& group : report_.reused) {
             reusedCount += group.size();
         }
         for (const auto& [name, icon, filter, words, n] :
-             {std::tuple{"Weak passwords", "shield-exclamation-point", "is:weak", "weak bad insecure easy", report_.weak.size()},
-              std::tuple{"Fair passwords", "shield-half", "is:fair", "fair medium", report_.fair.size()},
-              std::tuple{"Reused passwords", "repeat", "is:reused", "reused same duplicate shared", reusedCount},
-              std::tuple{"Old passwords", "clock", "is:old", "old year aged change", report_.old.size()},
-              std::tuple{"Credentials without a password", "key-round", "no:password", "missing empty no password",
+             {std::tuple{Text::tr("Weak passwords"), "shield-exclamation-point", "is:weak", Text::tr("weak bad insecure easy"), report_.weak.size()},
+              std::tuple{Text::tr("Fair passwords"), "shield-half", "is:fair", Text::tr("fair medium"), report_.fair.size()},
+              std::tuple{Text::tr("Reused passwords"), "repeat", "is:reused", Text::tr("reused same duplicate shared"), reusedCount},
+              std::tuple{Text::tr("Old passwords"), "clock", "is:old", Text::tr("old year aged change"), report_.old.size()},
+              std::tuple{Text::tr("Credentials without a password"), "key-round", "no:password", Text::tr("missing empty no password"),
                          report_.no_password.size()},
-              std::tuple{"Credentials without a website", "globe", "no:website", "missing no website url",
+              std::tuple{Text::tr("Credentials without a website"), "globe", "no:website", Text::tr("missing no website url"),
                          report_.no_website.size()}}) {
             const std::string text = filter;
-            target("Security", name, icon, count(n), words, false, [this, text] { review(QString::fromStdString(text)); });
+            target(Text::tr("Security"), name, icon, count(n), words, false, [this, text] { review(QString::fromStdString(text)); });
         }
 
         // Tags, with how many credentials have each.
@@ -860,7 +861,7 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
         }
         for (const auto& [tag, n] : tags) {
             const std::string filter = core::set_filter("", "tag", {tag}, true);
-            target("Tags", QString("Tag: %1").arg(QString::fromStdString(tag)), "tag", count(n), "tag label", false,
+            target(Text::tr("Tags"), QString(Text::tr("Tag: %1")).arg(QString::fromStdString(tag)), "tag", count(n), Text::tr("tag label"), false,
                    [this, filter] { showOnly(filter); });
         }
     }
@@ -917,9 +918,9 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
     if (!typed.empty()) {
         // Always offered, last: the same search in the list, with every result and the filters.
         PaletteEntry line;
-        line.title = QString("Show all results for “%1”").arg(text.trimmed());
+        line.title = QString(Text::tr("Show all results for “%1”")).arg(text.trimmed());
         line.icon = "search";
-        line.detail = "List";
+        line.detail = Text::tr("List");
         const QString words = text.trimmed();
         line.run = [this, words] {
             setGlobalSearch(words);
@@ -959,8 +960,8 @@ QRect VaultScreen::bannerArea() const {
 
 void VaultScreen::updateClock() {
     const QDateTime now = QDateTime::currentDateTime();
-    const QString date = QLocale(QLocale::English).toString(now.date(), "ddd, MMM d, yyyy");
-    const QString time = QLocale(QLocale::English).toString(now.time(), "h:mm AP");
+    const QString date = QLocale().toString(now.date(), Text::tr("ddd, MMM d, yyyy"));
+    const QString time = QLocale().toString(now.time(), QLocale::ShortFormat);
     if (clockDate_->text() != date) {
         clockDate_->setText(date);
     }
@@ -1051,8 +1052,8 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
         return;  // cancelled, before or during the countdown: nothing was deleted
     }
     forgetUndo();  // a credential waiting for Undo is deleted first, so the file and the screen agree
-    const QString quotedName = QString::fromUtf8("\u201c") + name + QString::fromUtf8("\u201d");
-    const QString itemsText = QString("%1 %2").arg(titles.size()).arg(titles.size() == 1 ? "credential" : "credentials");
+    const QString quotedName = Text::tr("\u201c") + name + Text::tr("\u201d");
+    const QString itemsText = credentialsCount(static_cast<qsizetype>(titles.size()));
     const bool withItems = dialog.choice() == DeleteCategoryDialog::Choice::WithItems;
     if (!saved(session_->delete_category(categoryId, withItems ? core::CategoryCredentials::Delete
                                                                : core::CategoryCredentials::KeepUncategorized))) {
@@ -1060,11 +1061,11 @@ void VaultScreen::deleteCategory(qlonglong categoryId) {
     }
     if (withItems) {
         core::delete_category_and_entries(vault_->categories, vault_->entries, categoryId);
-        emit notify(QString("Deleted %1 and %2.").arg(quotedName, itemsText));
+        emit notify(QString(Text::tr("Deleted %1 and %2.")).arg(quotedName, itemsText));
     } else {
         core::delete_category(vault_->categories, vault_->entries, categoryId);
-        emit notify(titles.isEmpty() ? QString("Deleted %1.").arg(quotedName)
-                                     : QString("Deleted %1. Its %2 are now Uncategorized.").arg(quotedName, itemsText));
+        emit notify(titles.isEmpty() ? QString(Text::tr("Deleted %1.")).arg(quotedName)
+                                     : QString(Text::tr("Deleted %1. Its %2 are now Uncategorized.")).arg(quotedName, itemsText));
     }
     refreshVault();  // the sidebar falls back to All Items if this category was selected; a deleted
                      // item that was open leaves the detail panel
@@ -1081,20 +1082,21 @@ void VaultScreen::moveCategory(qlonglong categoryId, int position) {
 namespace {
 
 // The filter fields the "Search in" chip offers, in the search's ranking order.
-const std::vector<std::pair<core::SearchField, const char*>>& searchInFields() {
-    static const std::vector<std::pair<core::SearchField, const char*>> fields = {
-        {core::SearchField::Title, "Title"},       {core::SearchField::Subtitle, "Description"},
-        {core::SearchField::Website, "Website"},   {core::SearchField::Username, "Username"},
-        {core::SearchField::Tags, "Tags"},         {core::SearchField::Category, "Category"},
-        {core::SearchField::Notes, "Notes"},
+// (Made on first use, after the language is loaded.)
+const std::vector<std::pair<core::SearchField, QString>>& searchInFields() {
+    static const std::vector<std::pair<core::SearchField, QString>> fields = {
+        {core::SearchField::Title, Text::tr("Title")},       {core::SearchField::Subtitle, Text::tr("Description")},
+        {core::SearchField::Website, Text::tr("Website")},   {core::SearchField::Username, Text::tr("Username")},
+        {core::SearchField::Tags, Text::tr("Tags")},         {core::SearchField::Category, Text::tr("Category")},
+        {core::SearchField::Notes, Text::tr("Notes")},
     };
     return fields;
 }
 
 // The Updated chip's choices: what is written after updated:, and the words shown.
-const std::vector<std::pair<const char*, const char*>>& updatedChoices() {
-    static const std::vector<std::pair<const char*, const char*>> choices = {
-        {"7d", "Last 7 days"}, {"30d", "Last 30 days"}, {">1y", "Older than a year"}};
+const std::vector<std::pair<const char*, QString>>& updatedChoices() {
+    static const std::vector<std::pair<const char*, QString>> choices = {
+        {"7d", Text::tr("Last 7 days")}, {"30d", Text::tr("Last 30 days")}, {">1y", Text::tr("Older than a year")}};
     return choices;
 }
 
@@ -1273,8 +1275,8 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
                                QString::fromStdString(category.icon),
                                static_cast<int>(counts.in_category(category.id)), listed(chosen, category.name)});
         }
-        heading = "Show credentials in any of these categories";
-        empty = "No categories yet";
+        heading = Text::tr("Show credentials in any of these categories");
+        empty = Text::tr("No categories yet");
         searchable = vault_->categories.size() > 6;
         break;
     }
@@ -1285,20 +1287,20 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
             options.push_back({QString::fromStdString(tag.tag), QString::fromStdString(tag.tag), {},
                                static_cast<int>(tag.count), listed(chosen, tag.tag)});
         }
-        heading = "Show credentials with any of these tags";
-        empty = "No tags yet. Add tags to a credential in its editor.";
+        heading = Text::tr("Show credentials with any of these tags");
+        empty = Text::tr("No tags yet. Add tags to a credential in its editor.");
         searchable = true;
         break;
     }
     case FilterBar::Missing: {
         const core::VaultOverview overview = core::overview(vault_->entries, 0, 0);
-        options.push_back({"password", "No password", "key-round", static_cast<int>(overview.without_password),
+        options.push_back({"password", Text::tr("No password"), "key-round", static_cast<int>(overview.without_password),
                            query.without_password});
-        options.push_back({"website", "No website", "globe", static_cast<int>(overview.without_website),
+        options.push_back({"website", Text::tr("No website"), "globe", static_cast<int>(overview.without_website),
                            query.without_website});
-        options.push_back({"category", "No category", "inbox", static_cast<int>(overview.uncategorized),
+        options.push_back({"category", Text::tr("No category"), "inbox", static_cast<int>(overview.uncategorized),
                            query.without_category});
-        heading = "Show credentials that are missing";
+        heading = Text::tr("Show credentials that are missing");
         break;
     }
     case FilterBar::Updated: {
@@ -1313,7 +1315,7 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
                                              });
             options.push_back({value, label, {}, static_cast<int>(count), std::string(value) == updatedValue(query.updated)});
         }
-        heading = "Show credentials last changed";
+        heading = Text::tr("Show credentials last changed");
         openChip_ = which;
         filterDropdown_->open(filterBar_->chip(which), heading, std::move(options), false, {}, true);
         return;
@@ -1323,7 +1325,7 @@ void VaultScreen::openFilterChip(FilterBar::Chip which) {
             options.push_back({QString::fromStdString(core::field_name(field)), name, {}, -1,
                                !query.fields.empty() && query.searches(field)});
         }
-        heading = "Search only in (each one gets its own section)";
+        heading = Text::tr("Search only in (each one gets its own section)");
         break;
     default:
         return;
@@ -1471,9 +1473,9 @@ void VaultScreen::showSearchHistory() {
     auto* layout = new QVBoxLayout(searchHistory_);
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(2);
-    auto* title = new QLabel("Recent searches", searchHistory_);
+    auto* title = new QLabel(Text::tr("Recent searches"), searchHistory_);
     title->setObjectName("historyTitle");
-    auto* clearButton = new QPushButton("Clear", searchHistory_);
+    auto* clearButton = new QPushButton(Text::tr("Clear"), searchHistory_);
     clearButton->setObjectName("historyClear");
     clearButton->setFocusPolicy(Qt::NoFocus);  // clicking keeps the typing in the search box
     clearButton->setCursor(Qt::PointingHandCursor);
@@ -1593,7 +1595,7 @@ void VaultScreen::revealOldPassword(std::int64_t id, std::size_t index, bool cop
     core::SecretBytes password;
     const core::session::Status status = session_->old_password_of(id, index, password);
     if (!status.ok()) {
-        emit notify("Couldn't read that previous password.");
+        emit notify(Text::tr("Couldn't read that previous password."));
         return;
     }
     // Decrypted only now; the QString is the one copy that leaves here (shown or copied).
@@ -1601,7 +1603,7 @@ void VaultScreen::revealOldPassword(std::int64_t id, std::size_t index, bool cop
                                            static_cast<qsizetype>(password.size()));
     password.clear();
     if (copy) {
-        emit copyRequested(text, true, "Previous password");
+        emit copyRequested(text, true, Text::tr("Previous password"));
     } else {
         detail_->activityTab()->revealOldPassword(index, text);
     }
@@ -1612,11 +1614,11 @@ void VaultScreen::clearHistory(std::int64_t id) {
         return;
     }
     const bool hasOld = !session_->old_password_dates(id).empty();
-    ConfirmDialog dialog("Clear this history?",
-                         hasOld ? QString("This credential's history and its previous passwords are deleted. This "
-                                          "can't be undone.")
-                                : QString("This credential's history is deleted. This can't be undone."),
-                         "Clear", this);
+    ConfirmDialog dialog(Text::tr("Clear this history?"),
+                         hasOld ? QString(Text::tr("This credential's history and its previous passwords are deleted. This "
+                                          "can't be undone."))
+                                : QString(Text::tr("This credential's history is deleted. This can't be undone.")),
+                         Text::tr("Clear"), this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
@@ -1626,7 +1628,7 @@ void VaultScreen::clearHistory(std::int64_t id) {
     if (const core::Entry* entry = findEntry(id)) {
         showActivityTab(*entry, false);
     }
-    emit notify("History cleared.");
+    emit notify(Text::tr("History cleared."));
 }
 
 core::EntryFilter VaultScreen::currentFilter() const {
@@ -1669,18 +1671,18 @@ void VaultScreen::updateListChrome() {
     const bool filtering = !query.empty() && !searching;
 
     const int shown = model_->rowCount();
-    footer_->setText(QString("Showing %1 of %2 %3").arg(shown).arg(total).arg(total == 1 ? "credential" : "credentials"));
+    footer_->setText(QString(Text::tr("Showing %1 of %2")).arg(shown).arg(credentialsCount(total)));
 
     if (shown == 0) {
-        QString message = "No credentials in this category yet.";
+        QString message = Text::tr("No credentials in this category yet.");
         if (searching) {
-            message = "No credentials match your search.";
+            message = Text::tr("No credentials match your search.");
         } else if (filtering) {
-            message = "No credentials match the filters.";
+            message = Text::tr("No credentials match the filters.");
         } else if (tab_ == core::ListTab::Recent) {
-            message = "Nothing used yet.\nItems you copy, reveal or open show up here.";
+            message = Text::tr("Nothing used yet.\nItems you copy, reveal or open show up here.");
         } else if (tab_ == core::ListTab::Favorites || sidebarFilter_.favorites_only) {
-            message = "No favorites yet.\nClick the star on a credential to add it.";
+            message = Text::tr("No favorites yet.\nClick the star on a credential to add it.");
         }
         emptyLabel_->setText(message);
         listStack_->setCurrentWidget(emptyLabel_);
@@ -1728,22 +1730,22 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
         return;
     }
     QMenu menu(this);
-    QAction* copyUser = menu.addAction(icon("user", QColor(palette::kTextSecondary), 16), "Copy username");
-    QAction* copyPass = menu.addAction(icon("lock", QColor(palette::kTextSecondary), 16), "Copy password");
-    QAction* open = menu.addAction(icon("external-link", QColor(palette::kTextSecondary), 16), "Open website");
+    QAction* copyUser = menu.addAction(icon("user", QColor(palette::kTextSecondary), 16), Text::tr("Copy username"));
+    QAction* copyPass = menu.addAction(icon("lock", QColor(palette::kTextSecondary), 16), Text::tr("Copy password"));
+    QAction* open = menu.addAction(icon("external-link", QColor(palette::kTextSecondary), 16), Text::tr("Open website"));
     copyUser->setEnabled(!entry->username.empty());
     copyPass->setEnabled(entry->has_password);
     open->setEnabled(core::is_openable_web_url(entry->url));
     menu.addSeparator();
-    QAction* editAction = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Edit");
+    QAction* editAction = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), Text::tr("Edit"));
     editAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));  // shown as a hint
     menu.addSeparator();
     const int row = model_->rowOf(entryId);
     const int rows = model_->rowCount();
-    QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), "Move up");
-    QAction* down = menu.addAction(icon("arrow-down", QColor(palette::kTextSecondary), 16), "Move down");
-    QAction* top = menu.addAction(icon("arrow-up-to-line", QColor(palette::kTextSecondary), 16), "Move to top");
-    QAction* bottom = menu.addAction(icon("arrow-down-to-line", QColor(palette::kTextSecondary), 16), "Move to bottom");
+    QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), Text::tr("Move up"));
+    QAction* down = menu.addAction(icon("arrow-down", QColor(palette::kTextSecondary), 16), Text::tr("Move down"));
+    QAction* top = menu.addAction(icon("arrow-up-to-line", QColor(palette::kTextSecondary), 16), Text::tr("Move to top"));
+    QAction* bottom = menu.addAction(icon("arrow-down-to-line", QColor(palette::kTextSecondary), 16), Text::tr("Move to bottom"));
     up->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Up));  // shown as a hint; the list handles the keys
     down->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Down));
     QString why;
@@ -1759,7 +1761,7 @@ void VaultScreen::showRowMenu(qlonglong entryId, const QPoint& globalPos) {
         }
     }
     menu.addSeparator();
-    QAction* deleteAction = menu.addAction(icon("trash", QColor(palette::kDanger), 16), QString::fromUtf8("Delete\u2026"));
+    QAction* deleteAction = menu.addAction(icon("trash", QColor(palette::kDanger), 16), Text::tr("Delete\u2026"));
     deleteAction->setShortcut(QKeySequence(Qt::Key_Delete));  // shown as a hint; the list handles the key
     QAction* chosen = menu.exec(globalPos);  // waits until the menu closes
     if (chosen == up) {
@@ -1795,14 +1797,14 @@ void VaultScreen::copyField(std::int64_t id, const char* field) {
         if (!password) {
             return;
         }
-        emit copyRequested(QString::fromStdString(*password), true, "Password");
+        emit copyRequested(QString::fromStdString(*password), true, Text::tr("Password"));
         core::wipe_secret(*password);
         markUsed(id, core::history::EventKind::CopiedPassword);
     } else if (which == "username") {
-        emit copyRequested(QString::fromStdString(entry->username), false, "Username");
+        emit copyRequested(QString::fromStdString(entry->username), false, Text::tr("Username"));
         markUsed(id, core::history::EventKind::CopiedUsername);
     } else {
-        emit copyRequested(QString::fromStdString(entry->url), false, "Website");
+        emit copyRequested(QString::fromStdString(entry->url), false, Text::tr("Website"));
         markUsed(id, std::nullopt);
     }
 }
@@ -2052,7 +2054,7 @@ void VaultScreen::fitListTabs() {
             parts.badge->setVisible(counted && level < 2);
             parts.text->setVisible(!iconOnly);
             parts.button->setToolTip(iconOnly || level >= 2 ? QString(parts.text->text())
-                                     : i == 2 ? QString("Credentials you copied, revealed or opened, most recent first")
+                                     : i == 2 ? QString(Text::tr("Credentials you copied, revealed or opened, most recent first"))
                                               : QString());
             parts.button->layout()->invalidate();
             const int width = parts.button->layout()->sizeHint().width();
@@ -2086,19 +2088,19 @@ void VaultScreen::fitListToWholeRows() {
 bool VaultScreen::canRearrange(QString* why) const {
     if (selectedIds().size() >= 2) {
         if (why != nullptr) {
-            *why = "Rearranging moves one credential at a time. Press Esc to clear the selection first.";
+            *why = Text::tr("Rearranging moves one credential at a time. Press Esc to clear the selection first.");
         }
         return false;
     }
     if (model_->grouped()) {
         if (why != nullptr) {
-            *why = "Search results split by field can't be rearranged. Choose \"All fields\" or clear the search.";
+            *why = Text::tr("Search results split by field can't be rearranged. Choose \"All fields\" or clear the search.");
         }
         return false;
     }
     if (vault_ == nullptr || tab_ == core::ListTab::Recent) {
         if (why != nullptr) {
-            *why = "Recent is always newest first, so it can't be rearranged.";
+            *why = Text::tr("Recent is always newest first, so it can't be rearranged.");
         }
         return false;
     }
@@ -2110,7 +2112,7 @@ void VaultScreen::setSortOrder(core::SortOrder order) {
     const int index = static_cast<int>(order);
     if (index >= 0 && index < sortActions_.size()) {
         sortActions_[index]->setChecked(true);
-        sortButton_->setToolTip("Sort: " + sortActions_[index]->text());
+        sortButton_->setToolTip(Text::tr("Sort: ") + sortActions_[index]->text());
     }
 }
 
@@ -2303,20 +2305,20 @@ void VaultScreen::showPage(Page page) {
     pages_->setCurrentWidget(target);
     switch (page) {
     case Page::Generator:
-        pageTitle_->setText("Password Generator");
-        pageSubtitle_->setText("Create strong, secure passwords for your accounts.");
+        pageTitle_->setText(Text::tr("Password Generator"));
+        pageSubtitle_->setText(Text::tr("Create strong, secure passwords for your accounts."));
         break;
     case Page::Security:
-        pageTitle_->setText("Security Center");
-        pageSubtitle_->setText("Monitor your vault's security, find risks, and keep your data protected.");
+        pageTitle_->setText(Text::tr("Security Center"));
+        pageSubtitle_->setText(Text::tr("Monitor your vault's security, find risks, and keep your data protected."));
         break;
     case Page::Settings:
-        pageTitle_->setText("Settings");
-        pageSubtitle_->setText("Customize VAULT to fit your workflow and security needs.");
+        pageTitle_->setText(Text::tr("Settings"));
+        pageSubtitle_->setText(Text::tr("Customize VAULT to fit your workflow and security needs."));
         break;
     case Page::Vault:
-        pageTitle_->setText("My Vault");
-        pageSubtitle_->setText("Welcome back.");
+        pageTitle_->setText(Text::tr("My Vault"));
+        pageSubtitle_->setText(Text::tr("Welcome back."));
         break;
     }
     crossFade(pages_);
@@ -2348,7 +2350,7 @@ void VaultScreen::startNewItemWith(const QString& password) {
     sidebar_->selectAllItems();  // back to the vault (signals applySelection)
     showGenerator(false);
     if (vault_ == nullptr || !confirmLeaveEditor()) {
-        generator_->noteHandOver("Not saved");
+        generator_->noteHandOver(Text::tr("Not saved"));
         return;
     }
     core::EntryDraft draft;
@@ -2356,7 +2358,7 @@ void VaultScreen::startNewItemWith(const QString& password) {
     draft.category_id = defaultCategoryIfAny();
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
-    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries),
+    editor_->start(EntryEditor::Mode::New, Text::tr("New credential"), draft, vault_->categories, core::tags_in_use(vault_->entries),
                    core::usernames_in_use(vault_->entries));
     core::wipe_secret(draft.password);
     openEditor();
@@ -2366,7 +2368,7 @@ void VaultScreen::startNewItemWith(const QString& password) {
 
 void VaultScreen::updateItemWith(const QString& password) {
     if (vault_ == nullptr || vault_->entries.empty()) {
-        generator_->noteHandOver("Not saved");
+        generator_->noteHandOver(Text::tr("Not saved"));
         return;
     }
     // The picker's rows: the best matches for what is typed, or the first items in list order.
@@ -2407,28 +2409,28 @@ void VaultScreen::updateItemWith(const QString& password) {
         }
         return items;
     };
-    ItemPicker picker("Update an existing credential",
-                      "Choose the credential that gets this password. It opens in the editor: nothing changes "
-                      "until you press Save.",
+    ItemPicker picker(Text::tr("Update an existing credential"),
+                      Text::tr("Choose the credential that gets this password. It opens in the editor: nothing changes "
+                      "until you press Save."),
                       source, this);
     if (picker.exec() != QDialog::Accepted || !picker.chosenId() || findEntry(*picker.chosenId()) == nullptr) {
-        generator_->noteHandOver("Not saved");
+        generator_->noteHandOver(Text::tr("Not saved"));
         return;
     }
     const std::int64_t id = *picker.chosenId();
     sidebar_->selectAllItems();  // back to the vault (signals applySelection)
     showGenerator(false);
     if (pages_->currentWidget() == generator_) {
-        generator_->noteHandOver("Not saved");
+        generator_->noteHandOver(Text::tr("Not saved"));
         return;  // stayed (unsaved changes kept)
     }
     editEntry(id, false);
     if (editorOpen_ && editingId_ == id) {
         editor_->setGeneratedPassword(password);
-        generator_->noteHandOver(QString("In %1, not saved yet").arg(quoted(findEntry(id)->title)));
+        generator_->noteHandOver(QString(Text::tr("In %1, not saved yet")).arg(quoted(findEntry(id)->title)));
         handOver_ = true;
     } else {
-        generator_->noteHandOver("Not saved");
+        generator_->noteHandOver(Text::tr("Not saved"));
     }
 }
 
@@ -2455,7 +2457,7 @@ void VaultScreen::startNewItem() {
     }
     editingId_ = 0;
     editorAnchorId_ = detail_->shownId();
-    editor_->start(EntryEditor::Mode::New, "New credential", draft, vault_->categories, core::tags_in_use(vault_->entries),
+    editor_->start(EntryEditor::Mode::New, Text::tr("New credential"), draft, vault_->categories, core::tags_in_use(vault_->entries),
                    core::usernames_in_use(vault_->entries));
     openEditor();
     editor_->focusTitle();
@@ -2486,7 +2488,7 @@ void VaultScreen::editEntry(std::int64_t id, bool atTags) {
         }
         draft.password = std::move(*password);
     }
-    editor_->start(EntryEditor::Mode::Edit, QString("Edit %1").arg(quoted(entry->title)), draft,
+    editor_->start(EntryEditor::Mode::Edit, QString(Text::tr("Edit %1")).arg(quoted(entry->title)), draft,
                    vault_->categories, core::tags_in_use(vault_->entries),
                    core::usernames_in_use(vault_->entries));
     core::wipe_secret(draft.password);  // the form has its own copy now
@@ -2518,7 +2520,7 @@ void VaultScreen::saveEditor() {
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     const bool changed = editor_->isDirty();
     if (handOver_) {  // the generator's password is in this credential now
-        generator_->noteHandOver(QString("Saved to %1").arg(quoted(std::as_const(draft.title))));
+        generator_->noteHandOver(QString(Text::tr("Saved to %1")).arg(quoted(std::as_const(draft.title))));
         handOver_ = false;
     }
     if (editingId_ == 0) {
@@ -2529,7 +2531,7 @@ void VaultScreen::saveEditor() {
         }
         closeEditor();
         showSavedEntry(id, true);
-        emit notify(QString("Added %1").arg(quoted(findEntry(id)->title)));
+        emit notify(QString(Text::tr("Added %1")).arg(quoted(findEntry(id)->title)));
         return;
     }
     const std::int64_t id = editingId_;
@@ -2542,7 +2544,7 @@ void VaultScreen::saveEditor() {
     if (updated) {
         showSavedEntry(id, false);
         if (changed) {
-            emit notify(QString("Saved changes to %1").arg(quoted(findEntry(id)->title)));
+            emit notify(QString(Text::tr("Saved changes to %1")).arg(quoted(findEntry(id)->title)));
         }
     }
 }
@@ -2565,9 +2567,9 @@ bool VaultScreen::confirmLeaveEditor() {
     if (editor_->isDirty()) {
         const core::Entry* entry = editingId_ != 0 ? findEntry(editingId_) : nullptr;
         const QString message = entry != nullptr
-            ? QString("Discard your changes to %1? They haven't been saved.").arg(quoted(entry->title))
-            : QString("Discard the new credential? It hasn't been saved.");
-        ConfirmDialog dialog("Discard changes?", message, "Discard", this, "Keep editing");
+            ? QString(Text::tr("Discard your changes to %1? They haven't been saved.")).arg(quoted(entry->title))
+            : QString(Text::tr("Discard the new credential? It hasn't been saved."));
+        ConfirmDialog dialog(Text::tr("Discard changes?"), message, Text::tr("Discard"), this, Text::tr("Keep editing"));
         if (dialog.exec() != QDialog::Accepted) {
             return false;  // keep editing (the focus goes back to where it was)
         }
@@ -2585,7 +2587,7 @@ void VaultScreen::openEditor() {
 
 void VaultScreen::closeEditor() {
     if (handOver_) {  // closed without saving the generator's password
-        generator_->noteHandOver("Not saved");
+        generator_->noteHandOver(Text::tr("Not saved"));
         handOver_ = false;
     }
     crossFade(detailStack_);  // the form fades back into the details
@@ -2763,15 +2765,16 @@ void VaultScreen::updateWelcome() {
     for (const std::int64_t id : overview.recently_used) {
         if (const core::Entry* entry = entryById(id)) {
             data.recentlyUsed.push_back({id, QString::fromStdString(entry->title),
-                                         "Used " + QString::fromStdString(core::time_ago(entry->last_used_at, now)),
+                                         Text::tr("Used %1").arg(timeAgo(entry->last_used_at, now)),
                                          QString::fromStdString(entry->url)});
         }
     }
     for (const std::int64_t id : overview.recently_changed) {
         if (const core::Entry* entry = entryById(id)) {
-            const QString verb = entry->created_at == entry->updated_at ? "Added " : "Edited ";
+            const QString when = timeAgo(entry->updated_at, now);
+            const QString line = entry->created_at == entry->updated_at ? Text::tr("Added %1").arg(when) : Text::tr("Edited %1").arg(when);
             data.recentlyChanged.push_back({id, QString::fromStdString(entry->title),
-                                            verb + QString::fromStdString(core::time_ago(entry->updated_at, now)),
+                                            line,
                                             QString::fromStdString(entry->url)});
         }
     }
@@ -2846,7 +2849,7 @@ void VaultScreen::deleteEntry(std::int64_t id) {
     applyFilter(false);   // the row has its own animation
     rowDelegate_->showRemoved(picture, at, below);
     focusList();
-    emit undoOffered(QString("Deleted %1.").arg(quoted(title.toStdString())), kUndoMs);
+    emit undoOffered(QString(Text::tr("Deleted %1.")).arg(quoted(title.toStdString())), kUndoMs);
 }
 
 void VaultScreen::undoDelete() {
@@ -2860,7 +2863,7 @@ void VaultScreen::undoDelete() {
         const std::int64_t id = core::restore_entry(vault_->entries, std::move(pendingUndo_.front()));
         pendingUndo_.clear();
         showSavedEntry(id, true); // back in its place, with the new-row glow
-        emit notify(QString("Restored %1.").arg(quoted(title.toStdString())));
+        emit notify(QString(Text::tr("Restored %1.")).arg(quoted(title.toStdString())));
         return;
     }
     const std::size_t count = pendingUndo_.size();
@@ -2868,7 +2871,7 @@ void VaultScreen::undoDelete() {
     pendingUndo_.clear();
     refreshVault();
     selectIds(ids);  // back in their places, still selected
-    emit notify(QString("Restored %1 credentials.").arg(count));
+    emit notify(QString(Text::tr("Restored %1 credentials.")).arg(count));
 }
 
 void VaultScreen::forgetUndo() {
@@ -2904,7 +2907,7 @@ bool VaultScreen::saved(const core::session::Status& status) {
     if (status.ok()) {
         return true;
     }
-    emit notify(QString("Couldn't save that change: %1").arg(QString::fromStdString(status.message())));
+    emit notify(QString(Text::tr("Couldn't save that change: %1")).arg(errorText(status)));
     resyncFromSession();  // back to what the file holds
     refreshVault();
     return false;
@@ -3209,7 +3212,7 @@ void VaultScreen::deleteSelected() {
     detail_->clear();
     refreshVault();
     focusList();
-    emit undoOffered(QString("Deleted %1 credentials.").arg(titles.size()), kUndoMs);
+    emit undoOffered(QString(Text::tr("Deleted %1 credentials.")).arg(titles.size()), kUndoMs);
 }
 
 void VaultScreen::moveSelected(std::optional<std::int64_t> category) {
@@ -3231,11 +3234,8 @@ void VaultScreen::moveSelected(std::optional<std::int64_t> category) {
     }
     refreshVault();
     selectIds(ids);  // those the view still shows stay selected
-    const QString where = category ? QString::fromStdString(findCategory(*category)->name) : QString("Uncategorized");
-    emit notify(QString("Moved %1 %2 to %3.")
-                    .arg(changed.size())
-                    .arg(changed.size() == 1 ? "credential" : "credentials")
-                    .arg(where));
+    const QString where = category ? QString::fromStdString(findCategory(*category)->name) : QString(Text::tr("Uncategorized"));
+    emit notify(Text::tr("Moved %n credential(s) to %1.", nullptr, static_cast<int>(changed.size())).arg(where));
 }
 
 void VaultScreen::favoriteSelected(bool favorite) {
@@ -3256,8 +3256,8 @@ void VaultScreen::favoriteSelected(bool favorite) {
     }
     refreshVault();
     selectIds(ids);
-    emit notify(QString(favorite ? "Added %1 to Favorites." : "Removed %1 from Favorites.")
-                    .arg(changed.size() == 1 ? QString("1 credential") : QString("%1 credentials").arg(changed.size())));
+    emit notify(QString(favorite ? Text::tr("Added %1 to Favorites.") : Text::tr("Removed %1 from Favorites."))
+                    .arg(credentialsCount(static_cast<qsizetype>(changed.size()))));
 }
 
 std::optional<std::string> VaultScreen::passwordOf(std::int64_t id) {
@@ -3268,7 +3268,7 @@ std::optional<std::string> VaultScreen::passwordOf(std::int64_t id) {
     const core::session::Status status = session_->password_of(id, bytes);
     if (!status.ok()) {
         if (status.code() != core::session::ErrorCode::NoPassword) {
-            emit notify(QString("Couldn't read that password: %1").arg(QString::fromStdString(status.message())));
+            emit notify(QString(Text::tr("Couldn't read that password: %1")).arg(errorText(status)));
         }
         return std::nullopt;
     }

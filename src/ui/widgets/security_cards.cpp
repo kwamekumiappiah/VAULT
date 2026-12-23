@@ -1,4 +1,5 @@
 #include "ui/widgets/security_cards.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -75,9 +76,7 @@ QLabel* iconTile(const QString& iconName, int box, int size, QWidget* parent) {
     return tile;
 }
 
-QString plural(int count, const char* one, const char* many) {
-    return QString("%1 %2").arg(count).arg(count == 1 ? one : many);
-}
+
 
 // "85.7%" from tenths of a percent.
 QString percentText(int tenths) {
@@ -178,10 +177,10 @@ void SecurityStatTile::setInfo(const QString& tip) {
 // --- SecurityScoreCard ---
 
 SecurityScoreCard::SecurityScoreCard(QWidget* parent) : QWidget(parent) {
-    QHBoxLayout* title = titleLine("shield-check", "Security Score", this);
-    title->addWidget(infoMark("The share of checked passwords that are Good or better and not used anywhere else.\n"
+    QHBoxLayout* title = titleLine("shield-check", Text::tr("Security Score"), this);
+    title->addWidget(infoMark(Text::tr("The share of checked passwords that are Good or better and not used anywhere else.\n"
                               "VAULT checks them on this PC only, one at a time: nothing is sent anywhere,\n"
-                              "and no password is kept after it is checked.",
+                              "and no password is kept after it is checked."),
                               this));
     ring_ = new HealthRing(this);
     ring_->setMinimumSize(220, 180);
@@ -204,27 +203,27 @@ void SecurityScoreCard::setState(const SecurityState& state) {
     ring_->setScore(report.score, checking);
     QString text;
     if (checking) {
-        text = QString::fromUtf8("Checking your passwords on this PC…\n%1 of %2 done.")
+        text = Text::tr("Checking your passwords on this PC…\n%1 of %2 done.")
                    .arg(report.checked + static_cast<int>(report.unreadable.size()))
                    .arg(report.with_password);
     } else if (!report.score) {
-        text = report.total == 0 ? QString("Add a credential to see your score.")
-                                 : QString("Add passwords to your credentials\nto see your score.");
+        text = report.total == 0 ? QString(Text::tr("Add a credential to see your score."))
+                                 : QString(Text::tr("Add passwords to your credentials\nto see your score."));
     } else {
         const bool nothingToDo = core::recommendations(report).empty();
         switch (core::health_level(*report.score)) {
         case core::HealthLevel::Excellent:
-            text = nothingToDo ? QString("Your vault is in great shape!\nNothing needs doing right now.")
-                               : QString("Your vault is in great shape!\nOnly a few minor improvements\nare recommended.");
+            text = nothingToDo ? QString(Text::tr("Your vault is in great shape!\nNothing needs doing right now."))
+                               : QString(Text::tr("Your vault is in great shape!\nOnly a few minor improvements\nare recommended."));
             break;
         case core::HealthLevel::Good:
-            text = QString("Your vault is in good shape.\nA few passwords could be safer.");
+            text = QString(Text::tr("Your vault is in good shape.\nA few passwords could be safer."));
             break;
         case core::HealthLevel::Fair:
-            text = QString("Some passwords need attention.\nStart with the recommendations below.");
+            text = QString(Text::tr("Some passwords need attention.\nStart with the recommendations below."));
             break;
         case core::HealthLevel::AtRisk:
-            text = QString("Many passwords are weak or reused.\nFix the top recommendations first.");
+            text = QString(Text::tr("Many passwords are weak or reused.\nFix the top recommendations first."));
             break;
         }
     }
@@ -242,17 +241,17 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(20, 16, 20, 16);
     layout->setSpacing(0);
-    QHBoxLayout* title = titleLine("shield-check", "Security Checks", this);
-    title->addWidget(infoMark("How VAULT itself is protected and set up (not your individual passwords).\n"
+    QHBoxLayout* title = titleLine("shield-check", Text::tr("Security Checks"), this);
+    title->addWidget(infoMark(Text::tr("How VAULT itself is protected and set up (not your individual passwords).\n"
                               "Green: fine. Amber: could be better. Red: something is wrong.\n"
-                              "Point at any row for details.",
+                              "Point at any row for details."),
                               this));
     title->addStretch();
-    auto* settingsLink = new QPushButton("Security settings", this);
+    auto* settingsLink = new QPushButton(Text::tr("Security settings"), this);
     settingsLink->setObjectName("securityLink");
     settingsLink->setCursor(Qt::PointingHandCursor);
-    settingsLink->setToolTip("Auto-lock, clipboard clearing, how long a shown password stays visible, privacy and "
-                             "the recovery key.");
+    settingsLink->setToolTip(Text::tr("Auto-lock, clipboard clearing, how long a shown password stays visible, privacy and "
+                             "the recovery key."));
     connect(settingsLink, &QPushButton::clicked, this, &SecurityChecksCard::settingsRequested);
     title->addWidget(settingsLink);
     layout->addLayout(title);
@@ -260,24 +259,24 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
 
     const char* const icons[] = {"lock-keyhole", "shield-keyhole", "lock", "fingerprint-pattern", "database",
                                  "life-buoy", "hard-drive"};
-    const char* const tips[] = {
-        "The password that opens VAULT. It was scored as you unlocked; only the level is kept, never the password.\n"
-        "Green: Strong or better. Amber: it could be guessed more easily; use Change Master Password.",
-        "Every credential in your vault file is encrypted with XChaCha20-Poly1305, using a key made from your\n"
-        "master password. Without that password the file is unreadable. This is always on.",
-        "VAULT locks itself after a while without use, so nobody can open your vault if you leave your PC.\n"
-        "Amber: auto-lock is off. Turn it on in Security Settings.",
-        "Whether two or more credentials share the same password. If one site leaks it, every account using it\n"
-        "is open. Amber: some passwords are reused; Review them under Security Recommendations.",
-        "Whether every stored password still decrypts correctly. The encryption also works as a seal: if even one\n"
+    const QString tips[] = {
+        Text::tr("The password that opens VAULT. It was scored as you unlocked; only the level is kept, never the password.\n"
+        "Green: Strong or better. Amber: it could be guessed more easily; use Change Master Password."),
+        Text::tr("Every credential in your vault file is encrypted with XChaCha20-Poly1305, using a key made from your\n"
+        "master password. Without that password the file is unreadable. This is always on."),
+        Text::tr("VAULT locks itself after a while without use, so nobody can open your vault if you leave your PC.\n"
+        "Amber: auto-lock is off. Turn it on in Security Settings."),
+        Text::tr("Whether two or more credentials share the same password. If one site leaks it, every account using it\n"
+        "is open. Amber: some passwords are reused; Review them under Security Recommendations."),
+        Text::tr("Whether every stored password still decrypts correctly. The encryption also works as a seal: if even one\n"
         "byte is damaged (a failing disk, a bad copy, tampering), it fails instead of giving a wrong password.\n"
-        "Red: some passwords could not be decrypted; restore them from a backup or set new ones.",
-        "A long code, shown once, that opens your vault if you ever forget the master password. Without it, a\n"
+        "Red: some passwords could not be decrypted; restore them from a backup or set new ones."),
+        Text::tr("A long code, shown once, that opens your vault if you ever forget the master password. Without it, a\n"
         "forgotten master password means the vault can't be opened by anyone, you included.\n"
-        "Amber: none is set up yet. Use Set Up Recovery Key, then keep the code somewhere safe, away from this PC.",
-        "A copy of your vault kept away from this PC (a USB stick, another disk), in case the disk fails or the file\n"
+        "Amber: none is set up yet. Use Set Up Recovery Key, then keep the code somewhere safe, away from this PC."),
+        Text::tr("A copy of your vault kept away from this PC (a USB stick, another disk), in case the disk fails or the file\n"
         "is lost. It stays encrypted and opens with the master password the vault had when it was made.\n"
-        "Amber: no backup in the last 30 days. Use Settings → Data & Maintenance → Backup Vault.",
+        "Amber: no backup in the last 30 days. Use Settings → Data & Maintenance → Backup Vault."),
     };
     static_assert(std::size(icons) == std::tuple_size_v<decltype(rows_)>);
     static_assert(std::size(tips) == std::tuple_size_v<decltype(rows_)>);
@@ -334,45 +333,44 @@ void SecurityChecksCard::setState(const SecurityState& state) {
     const core::SecurityChecks checks =
         core::security_checks(state.report, state.master, state.autoLockMinutes, state.recoveryKey);
 
-    rows_[0].name->setText("Master password strength");
+    rows_[0].name->setText(Text::tr("Master password strength"));
     setRow(rows_[0], checks.master,
-           checks.master == core::CheckState::Pending ? QString("Not known")
-           : checks.master == core::CheckState::Pass  ? (*state.master >= core::Strength::VeryStrong ? QString("Very strong")
-                                                                                                   : QString("Strong"))
-                                                      : QString("Could be stronger"));
+           checks.master == core::CheckState::Pending ? QString(Text::tr("Not known"))
+           : checks.master == core::CheckState::Pass  ? (*state.master >= core::Strength::VeryStrong ? QString(Text::tr("Very strong"))
+                                                                                                   : QString(Text::tr("Strong")))
+                                                      : QString(Text::tr("Could be stronger")));
 
-    rows_[1].name->setText("Database encryption (XChaCha20)");
-    setRow(rows_[1], checks.encryption, "Enabled");
+    rows_[1].name->setText(Text::tr("Database encryption (XChaCha20)"));
+    setRow(rows_[1], checks.encryption, Text::tr("Enabled"));
 
-    rows_[2].name->setText(state.autoLockMinutes > 0 ? QString("Auto-lock (%1 min)").arg(state.autoLockMinutes)
-                                                     : QString("Auto-lock"));
-    setRow(rows_[2], checks.auto_lock, checks.auto_lock == core::CheckState::Pass ? QString("Enabled") : QString("Off"));
+    rows_[2].name->setText(state.autoLockMinutes > 0 ? QString(Text::tr("Auto-lock (%1 min)")).arg(state.autoLockMinutes)
+                                                     : QString(Text::tr("Auto-lock")));
+    setRow(rows_[2], checks.auto_lock, checks.auto_lock == core::CheckState::Pass ? QString(Text::tr("Enabled")) : QString(Text::tr("Off")));
 
-    rows_[3].name->setText("Password uniqueness");
+    rows_[3].name->setText(Text::tr("Password uniqueness"));
     const int reused = state.report.reused_count();
     setRow(rows_[3], checks.uniqueness,
-           checks.uniqueness == core::CheckState::Pass   ? QString("No duplicates")
-           : checks.uniqueness == core::CheckState::Warn ? QString("%1 reused").arg(reused)
-                                                         : QString::fromUtf8("Checking…"));
+           checks.uniqueness == core::CheckState::Pass   ? QString(Text::tr("No duplicates"))
+           : checks.uniqueness == core::CheckState::Warn ? QString(Text::tr("%1 reused")).arg(reused)
+                                                         : Text::tr("Checking…"));
 
-    rows_[4].name->setText("Data integrity");
+    rows_[4].name->setText(Text::tr("Data integrity"));
     const int unreadable = static_cast<int>(state.report.unreadable.size());
     setRow(rows_[4], checks.integrity,
-           checks.integrity == core::CheckState::Pass ? QString("Verified") : QString("%1 unreadable").arg(unreadable));
-    rows_[4].status->setToolTip(unreadable > 0 ? QString("%1 could not be decrypted. Restore them from a backup or "
-                                                         "set a new password.")
-                                                     .arg(plural(unreadable, "password", "passwords"))
+           checks.integrity == core::CheckState::Pass ? QString(Text::tr("Verified")) : QString(Text::tr("%1 unreadable")).arg(unreadable));
+    rows_[4].status->setToolTip(unreadable > 0 ? Text::tr("%n password(s) could not be decrypted. Restore them from a backup "
+                                                          "or set a new password.", nullptr, unreadable)
                                                : QString());
 
-    rows_[5].name->setText("Recovery key");
+    rows_[5].name->setText(Text::tr("Recovery key"));
     setRow(rows_[5], checks.recovery,
-           checks.recovery == core::CheckState::Pass ? QString("Set up") : QString("Not set up"));
+           checks.recovery == core::CheckState::Pass ? QString(Text::tr("Set up")) : QString(Text::tr("Not set up")));
 
-    rows_[6].name->setText("Backup");
+    rows_[6].name->setText(Text::tr("Backup"));
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     setRow(rows_[6], core::backup_check(state.lastBackupAt, now),
-           state.lastBackupAt > 0 ? QString::fromStdString(core::time_ago(state.lastBackupAt, now))
-                                  : QString("None yet"));
+           state.lastBackupAt > 0 ? timeAgo(state.lastBackupAt, now)
+                                  : QString(Text::tr("None yet")));
 }
 
 void SecurityChecksCard::clear() {
@@ -390,7 +388,7 @@ SecurityActionsCard::SecurityActionsCard(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(20, 16, 20, 16);
     layout->setSpacing(10);
-    layout->addLayout(titleLine("zap", "Quick Actions", this));
+    layout->addLayout(titleLine("zap", Text::tr("Quick Actions"), this));
     layout->addSpacing(4);
 
     auto add = [this, layout](const QString& iconName, const QString& text, const QString& tip, bool primary) {
@@ -408,11 +406,11 @@ SecurityActionsCard::SecurityActionsCard(QWidget* parent) : QWidget(parent) {
         layout->addWidget(button, 1);
         return button;
     };
-    fix_ = add("wrench", "Fix Top Issue", QString(), true);
-    QPushButton* master = add("key-round", "Change Master Password",
-                              "Change the password that opens VAULT. Your credentials stay as they are.", false);
-    QPushButton* generator = add("dices", "Password Generator", "Make a strong, random new password.", false);
-    recovery_ = add("life-buoy", "Set Up Recovery Key", QString(), false);
+    fix_ = add("wrench", Text::tr("Fix Top Issue"), QString(), true);
+    QPushButton* master = add("key-round", Text::tr("Change Master Password"),
+                              Text::tr("Change the password that opens VAULT. Your credentials stay as they are."), false);
+    QPushButton* generator = add("dices", Text::tr("Password Generator"), Text::tr("Make a strong, random new password."), false);
+    recovery_ = add("life-buoy", Text::tr("Set Up Recovery Key"), QString(), false);
     connect(fix_, &QPushButton::clicked, this, [this] {
         if (!fixFilter_.isEmpty()) {
             emit reviewRequested(fixFilter_);
@@ -428,10 +426,10 @@ namespace {
 // The recovery key action: what it does depends on whether one is set up.
 void showRecoveryAction(QPushButton* button, bool hasKey) {
     button->setIcon(icon(hasKey ? "rotate-ccw-key" : "life-buoy", QColor(palette::kColorSky), 20));
-    button->setText(hasKey ? QString("Replace Recovery Key") : QString("Set Up Recovery Key"));
-    button->setToolTip(hasKey ? QString("Make a new recovery key. The old code stops working at once.")
-                              : QString("A long code, shown once, that opens your vault if you forget the master "
-                                        "password."));
+    button->setText(hasKey ? QString(Text::tr("Replace Recovery Key")) : QString(Text::tr("Set Up Recovery Key")));
+    button->setToolTip(hasKey ? QString(Text::tr("Make a new recovery key. The old code stops working at once."))
+                              : QString(Text::tr("A long code, shown once, that opens your vault if you forget the master "
+                                        "password.")));
 }
 }  // namespace
 
@@ -441,9 +439,9 @@ void SecurityActionsCard::setState(const SecurityState& state) {
     if (items.empty()) {
         fixFilter_.clear();
         const bool checking = state.report.checking();
-        fix_->setText(checking ? QString::fromUtf8("Checking…") : QString("Nothing to Fix"));
-        fix_->setToolTip(checking ? QString("Your passwords are still being checked.")
-                                  : QString("No recommendations right now. Well done."));
+        fix_->setText(checking ? Text::tr("Checking…") : QString(Text::tr("Nothing to Fix")));
+        fix_->setToolTip(checking ? QString(Text::tr("Your passwords are still being checked."))
+                                  : QString(Text::tr("No recommendations right now. Well done.")));
         fix_->setEnabled(false);
         return;
     }
@@ -452,15 +450,15 @@ void SecurityActionsCard::setState(const SecurityState& state) {
     fixFilter_ = QString::fromLatin1(core::review_filter(top.kind));
     QString what;
     switch (top.kind) {
-    case core::Recommendation::UpdateReused:   what = "the reused passwords"; break;
-    case core::Recommendation::StrengthenWeak: what = "the weak passwords"; break;
-    case core::Recommendation::ImproveFair:    what = "the fair passwords"; break;
-    case core::Recommendation::ChangeOld:      what = "the passwords not changed in over a year"; break;
-    case core::Recommendation::AddPasswords:   what = "the credentials without a password"; break;
-    case core::Recommendation::AddWebsites:    what = "the credentials without a website"; break;
+    case core::Recommendation::UpdateReused:   what = Text::tr("the reused passwords"); break;
+    case core::Recommendation::StrengthenWeak: what = Text::tr("the weak passwords"); break;
+    case core::Recommendation::ImproveFair:    what = Text::tr("the fair passwords"); break;
+    case core::Recommendation::ChangeOld:      what = Text::tr("the passwords not changed in over a year"); break;
+    case core::Recommendation::AddPasswords:   what = Text::tr("the credentials without a password"); break;
+    case core::Recommendation::AddWebsites:    what = Text::tr("the credentials without a website"); break;
     }
-    fix_->setText("Fix Top Issue");
-    fix_->setToolTip(QString("Show %1 in the vault (%2 in all): the most important thing to fix right now.")
+    fix_->setText(Text::tr("Fix Top Issue"));
+    fix_->setToolTip(QString(Text::tr("Show %1 in the vault (%2 in all): the most important thing to fix right now."))
                          .arg(what).arg(top.count));
     fix_->setEnabled(true);
 }
@@ -468,7 +466,7 @@ void SecurityActionsCard::setState(const SecurityState& state) {
 void SecurityActionsCard::clear() {
     showRecoveryAction(recovery_, false);
     fixFilter_.clear();
-    fix_->setText("Fix Top Issue");
+    fix_->setText(Text::tr("Fix Top Issue"));
     fix_->setToolTip(QString());
     fix_->setEnabled(false);
 }
@@ -573,7 +571,7 @@ void OverviewRing::paintEvent(QPaintEvent*) {
     painter.setPen(QColor(palette::kTextSecondary));
     painter.setFont(uiFont(type::kSecondary));
     painter.drawText(QRectF(rect.left(), top.bottom() + 2, rect.width(), 20), Qt::AlignHCenter | Qt::AlignTop,
-                     total_ == 1 ? QString("Item") : QString("Items"));
+                     Text::tr("Item(s)", "under a count", total_));
 }
 
 // --- OverviewCard ---
@@ -593,12 +591,12 @@ OverviewCard::OverviewCard(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(20, 16, 24, 18);
     layout->setSpacing(12);
-    QHBoxLayout* title = titleLine("chart-pie", "Password Security Overview", this);
-    title->addWidget(infoMark("Every credential, counted once, by how safe its password is.\n"
+    QHBoxLayout* title = titleLine("chart-pie", Text::tr("Password Security Overview"), this);
+    title->addWidget(infoMark(Text::tr("Every credential, counted once, by how safe its password is.\n"
                               "VAULT rates a password by its length and variety, and by the patterns attackers\n"
                               "try first: common passwords, words, keyboard runs (qwerty), sequences (1234),\n"
                               "repeats, dates and the site's own name. Reused comes first, whatever the strength.\n"
-                              "Point at any row for details.",
+                              "Point at any row for details."),
                               this));
     layout->addLayout(title);
     layout->addLayout(body, 1);
@@ -614,29 +612,29 @@ void OverviewCard::setState(const SecurityState& state) {
     }
     struct Part {
         int index;
-        const char* name;
+        QString name;
         int count;
-        bool always;      // shown even at 0 (the four of the design)
-        const char* tip;  // what it means, for people new to this
+        bool always;  // shown even at 0 (the four of the design)
+        QString tip;  // what it means, for people new to this
     };
     const Part parts[] = {
-        {0, "Strong", buckets.strong, true,
-         "Rated Good or better, and not used for any other credential. Nothing to do."},
-        {1, "Fair", buckets.fair, true,
-         "Not terrible, but could be guessed with some effort, e.g. a word plus a year like \"Summer2024!\".\n"
-         "Worth upgrading when you have time."},
-        {2, "Weak", buckets.weak, true,
-         "Easy to guess: short, very common, or built from obvious patterns, e.g. \"password1\".\n"
-         "Change these first after any reused ones."},
-        {3, "Reused", buckets.reused, true,
-         "The same password as another credential, however strong it is. If one site leaks it, every\n"
-         "account using it is open. Give each one its own password."},
-        {4, "No password", buckets.no_password, false,
-         "No password saved. Fine for a note or a site you sign in to by email link."},
-        {5, "Unreadable", buckets.unreadable, false,
-         "A password that could not be decrypted: the data is damaged (see Data integrity)."},
-        {6, "Checking", buckets.unchecked, false,
-         "Not looked at yet. Passwords are checked on this PC, one at a time, right after unlocking or a change."},
+        {0, Text::tr("Strong"), buckets.strong, true,
+         Text::tr("Rated Good or better, and not used for any other credential. Nothing to do.")},
+        {1, Text::tr("Fair"), buckets.fair, true,
+         Text::tr("Not terrible, but could be guessed with some effort, e.g. a word plus a year like \"Summer2024!\".\n"
+         "Worth upgrading when you have time.")},
+        {2, Text::tr("Weak"), buckets.weak, true,
+         Text::tr("Easy to guess: short, very common, or built from obvious patterns, e.g. \"password1\".\n"
+         "Change these first after any reused ones.")},
+        {3, Text::tr("Reused"), buckets.reused, true,
+         Text::tr("The same password as another credential, however strong it is. If one site leaks it, every\n"
+         "account using it is open. Give each one its own password.")},
+        {4, Text::tr("No password"), buckets.no_password, false,
+         Text::tr("No password saved. Fine for a note or a site you sign in to by email link.")},
+        {5, Text::tr("Unreadable"), buckets.unreadable, false,
+         Text::tr("A password that could not be decrypted: the data is damaged (see Data integrity).")},
+        {6, Text::tr("Checking"), buckets.unchecked, false,
+         Text::tr("Not looked at yet. Passwords are checked on this PC, one at a time, right after unlocking or a change.")},
     };
     const int total = buckets.total();
     const qreal dpr = devicePixelRatioF();
@@ -657,7 +655,7 @@ void OverviewCard::setState(const SecurityState& state) {
         setHelpCursor(row);
         auto* mark = new QLabel(row);
         mark->setPixmap(dot(OverviewRing::partColour(part.index), dpr));
-        const QString label = part.index == 6 ? QString::fromUtf8("Checking… (%1)").arg(part.count)
+        const QString label = part.index == 6 ? Text::tr("Checking… (%1)").arg(part.count)
                                               : QString("%1 (%2)").arg(part.name).arg(part.count);
         auto* name = new ElidedLabel(label, row);
         name->setObjectName("overviewName");
@@ -692,10 +690,10 @@ RecommendationsCard::RecommendationsCard(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(20, 16, 20, 18);
     layout->setSpacing(12);
-    QHBoxLayout* title = titleLine("lightbulb", "Security Recommendations", this);
-    title->addWidget(infoMark("What to fix, most important first. Review shows exactly those credentials in the vault:\n"
+    QHBoxLayout* title = titleLine("lightbulb", Text::tr("Security Recommendations"), this);
+    title->addWidget(infoMark(Text::tr("What to fix, most important first. Review shows exactly those credentials in the vault:\n"
                               "fix each one and the recommendation shrinks or goes away.\n"
-                              "Point at any row for details.",
+                              "Point at any row for details."),
                               this));
     layout->addLayout(title);
     layout->addWidget(rows_);
@@ -734,14 +732,14 @@ void RecommendationsCard::setState(const SecurityState& state) {
         note->setObjectName("insightsFine");
         auto* icon = new QLabel(note);
         icon->setPixmap(iconPixmap(checking ? "hourglass" : "circle-check", QColor(palette::kColorPrimary), 26));
-        auto* title = new QLabel(checking            ? QString::fromUtf8("Checking your passwords…")
-                                 : report.total == 0 ? QString("Nothing to check yet")
-                                                     : QString("Nothing to fix right now"),
+        auto* title = new QLabel(checking            ? Text::tr("Checking your passwords…")
+                                 : report.total == 0 ? QString(Text::tr("Nothing to check yet"))
+                                                     : QString(Text::tr("Nothing to fix right now")),
                                  note);
         title->setObjectName("insightsFineTitle");
-        auto* text = new QLabel(checking            ? QString("Recommendations appear in a moment.")
-                                : report.total == 0 ? QString("Add a credential to see recommendations.")
-                                                    : QString("Every password is strong, unique and up to date."),
+        auto* text = new QLabel(checking            ? QString(Text::tr("Recommendations appear in a moment."))
+                                : report.total == 0 ? QString(Text::tr("Add a credential to see recommendations."))
+                                                    : QString(Text::tr("Every password is strong, unique and up to date.")),
                                 note);
         text->setObjectName("insightsFineText");
         auto* words = new QVBoxLayout;
@@ -766,45 +764,44 @@ void RecommendationsCard::setState(const SecurityState& state) {
         switch (item.kind) {
         case core::Recommendation::UpdateReused:
             iconName = "copy";
-            title = "Update reused passwords";
-            detail = QString("You have %1 used across multiple accounts.").arg(plural(n, "password", "passwords"));
-            why = "If one site leaks a password you use elsewhere, attackers try it on your other accounts too.\nGive each credential its own password (the Password Generator makes one in a click).";
+            title = Text::tr("Update reused passwords");
+            detail = Text::tr("You have %n password(s) used across multiple accounts.", nullptr, n);
+            why = Text::tr("If one site leaks a password you use elsewhere, attackers try it on your other accounts too.\nGive each credential its own password (the Password Generator makes one in a click).");
             break;
         case core::Recommendation::StrengthenWeak:
             iconName = "shield-exclamation-point";
-            title = "Strengthen weak passwords";
-            detail = QString("%1 easy to guess.").arg(n == 1 ? QString("1 password is") : QString("%1 passwords are").arg(n));
-            why = "Short, common or patterned passwords are the first ones attackers try. Replace them with long,\nrandom ones.";
+            title = Text::tr("Strengthen weak passwords");
+            detail = Text::tr("%n password(s) easy to guess.", nullptr, n);
+            why = Text::tr("Short, common or patterned passwords are the first ones attackers try. Replace them with long,\nrandom ones.");
             break;
         case core::Recommendation::ImproveFair:
             iconName = "shield-half";
-            title = "Improve fair passwords";
-            detail = QString("%1 be stronger.").arg(n == 1 ? QString("1 password could") : QString("%1 passwords could").arg(n));
-            why = "Not weak, but guessable with some effort. Upgrade them when you have a moment.";
+            title = Text::tr("Improve fair passwords");
+            detail = Text::tr("%n password(s) could be stronger.", nullptr, n);
+            why = Text::tr("Not weak, but guessable with some effort. Upgrade them when you have a moment.");
             break;
         case core::Recommendation::ChangeOld:
             iconName = "clock";
-            title = "Change old passwords";
-            detail = QString("%1 changed in over a year.")
-                         .arg(n == 1 ? QString("1 password hasn't been") : QString("%1 passwords haven't been").arg(n));
-            why = "A password that leaked without anyone noticing keeps working until it is changed. Changing\nolder ones limits that.";
+            title = Text::tr("Change old passwords");
+            detail = Text::tr("%n password(s) not changed in over a year.", nullptr, n);
+            why = Text::tr("A password that leaked without anyone noticing keeps working until it is changed. Changing\nolder ones limits that.");
             break;
         case core::Recommendation::AddPasswords:
             iconName = "key-round";
-            title = "Add missing passwords";
-            detail = QString("%1 no password.").arg(n == 1 ? QString("1 item has") : QString("%1 items have").arg(n));
-            why = "Maybe the password was never saved. Fine for notes or sites you sign in to by email link.";
+            title = Text::tr("Add missing passwords");
+            detail = Text::tr("%n item(s) without a password.", nullptr, n);
+            why = Text::tr("Maybe the password was never saved. Fine for notes or sites you sign in to by email link.");
             break;
         case core::Recommendation::AddWebsites:
             iconName = "link";
-            title = "Add missing website information";
-            detail = QString("%1 missing a website URL.").arg(n == 1 ? QString("1 item is") : QString("%1 items are").arg(n));
-            why = "Not a security risk: with the website saved, VAULT can open the site for you and you can tell\nsimilar logins apart.";
+            title = Text::tr("Add missing website information");
+            detail = Text::tr("%n item(s) without a website URL.", nullptr, n);
+            why = Text::tr("Not a security risk: with the website saved, VAULT can open the site for you and you can tell\nsimilar logins apart.");
             break;
         }
         auto* row = new QFrame(rows_);
         row->setObjectName("recommendationRow");
-        row->setToolTip(why + "\n\nReview shows exactly these credentials in the vault.");
+        row->setToolTip(why + Text::tr("\n\nReview shows exactly these credentials in the vault."));
         setHelpCursor(row);
         auto* titleLabel = new ElidedLabel(title, row);
         titleLabel->setObjectName("recommendationTitle");
@@ -814,10 +811,10 @@ void RecommendationsCard::setState(const SecurityState& state) {
         words->setSpacing(2);
         words->addWidget(titleLabel);
         words->addWidget(detailLabel);
-        auto* review = new QPushButton("Review", row);
+        auto* review = new QPushButton(Text::tr("Review"), row);
         review->setObjectName("reviewButton");
         review->setCursor(Qt::PointingHandCursor);
-        review->setToolTip("Show them in the vault");
+        review->setToolTip(Text::tr("Show them in the vault"));
         auto* line = new QHBoxLayout(row);
         line->setContentsMargins(12, 10, 12, 10);
         line->setSpacing(14);

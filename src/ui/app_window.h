@@ -20,6 +20,10 @@ class QStackedWidget;
 
 namespace vault::ui {
 
+// Where the preferences are (preferences.txt next to the vault), for main() to read the language
+// before any window is made (L3).
+std::filesystem::path defaultPreferencesPath();
+
 class ClipboardGuard;
 class CommandPalette;
 class TitleBar;
@@ -98,7 +102,7 @@ private:
     bool working_ = false;
     // What the toast's Undo button undoes: a delete (the vault screen's), a restore (switch back)
     // or an import (B2).
-    enum class ToastUndo { Delete, Restore, Import };
+    enum class ToastUndo { Delete, Restore, Import, Restart };  // what the toast's button does
     ToastUndo toastUndo_ = ToastUndo::Delete;
     core::Preferences appearance_;  // M17: theme, animations and the tray
     Tray* tray_ = nullptr;
@@ -135,6 +139,7 @@ private:
     void showFromTray();  // the tray icon (or its pop-up) was clicked
     void hideToTray();    // the close button, with "Minimize to tray on close"
     void quitApp();       // really quits (Quit, Ctrl+Q, the tray menu)
+    void restartApp();    // L3: Restart now, after choosing another language
     void importData();   // B2: Settings → Import Data
     void undoImport();   // B2: Undo in the toast after an import
     void switchBack();     // B1: the safety copy back in place (Undo after a restore)

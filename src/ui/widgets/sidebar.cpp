@@ -1,4 +1,5 @@
 #include "ui/widgets/sidebar.h"
+#include "ui/text.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -340,7 +341,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     auto* wordmark = new QLabel("VAULT", header_);
     wordmark->setFont(wordmarkFont(26));
     wordmark->setAlignment(Qt::AlignCenter);
-    auto* tagline = new QLabel("Password Manager", header_);
+    auto* tagline = new QLabel(Text::tr("Password Manager"), header_);
     tagline->setObjectName("subtitle");
     tagline->setAlignment(Qt::AlignCenter);
 
@@ -364,7 +365,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     vaultPage->setObjectName("navPage");
     vaultPage->setFixedHeight(44);
     vaultPage->setFocusPolicy(Qt::NoFocus);
-    const RowParts vaultRow = buildRow(vaultPage, "Vault");
+    const RowParts vaultRow = buildRow(vaultPage, Text::tr("Vault"));
     vaultRow.icon->setPixmap(iconPixmap("house", QColor(palette::kTextOnAccent), kIconSize));
     vaultRow.icon->setObjectName("navPageIcon");
     vaultRow.text->setObjectName("navPageText");
@@ -376,8 +377,8 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     filters_ = new QButtonGroup(this);
     filters_->setExclusive(true);
 
-    allItems_ = new NavItem("list", "All Credentials", 0, content);
-    favorites_ = new NavItem("star", "Favorites", 0, content);
+    allItems_ = new NavItem("list", Text::tr("All Credentials"), 0, content);
+    favorites_ = new NavItem("star", Text::tr("Favorites"), 0, content);
     filters_->addButton(allItems_);
     filters_->addButton(favorites_);
     nav->addWidget(allItems_);
@@ -389,7 +390,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     header->setFixedHeight(kRowHeight);
     header->setCursor(Qt::PointingHandCursor);
     header->setFocusPolicy(Qt::TabFocus);
-    const RowParts headerRow = buildRow(header, "Categories");
+    const RowParts headerRow = buildRow(header, Text::tr("Categories"));
     headerRow.icon->setPixmap(iconPixmap("layers", QColor(palette::kTextSecondary), kIconSize));
     headerRow.text->setObjectName("navText");
     chevron_ = new QLabel(header);
@@ -405,7 +406,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     categoryLayout_->setContentsMargins(kCategoryIndent, 0, 0, 0);  // nested under "Categories"
     categoryLayout_->setSpacing(2);
     // Only shown when some entries have no category (e.g. after deleting a category).
-    uncategorized_ = new NavItem("inbox", "Uncategorized", 0, categoryBox_);
+    uncategorized_ = new NavItem("inbox", Text::tr("Uncategorized"), 0, categoryBox_);
     uncategorized_->hide();
     filters_->addButton(uncategorized_);
     categoryLayout_->addWidget(uncategorized_);
@@ -446,7 +447,7 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     newCategory->setFixedHeight(kRowHeight);
     newCategory->setCursor(Qt::PointingHandCursor);
     newCategory->setFocusPolicy(Qt::TabFocus);
-    const RowParts newRow = buildRow(newCategory, "Create new category", 12);
+    const RowParts newRow = buildRow(newCategory, Text::tr("Create new category"), 12);
     newRow.icon->setPixmap(iconPixmap("plus", QColor(palette::kColorSky), kIconSize));
     newRow.text->setObjectName("navActionText");
     newCategory_ = newCategory;
@@ -485,19 +486,19 @@ Sidebar::Sidebar(QWidget* parent) : QWidget(parent) {
     nav->addSpacing(10);
 
     // The Password Generator page: chosen like a filter (one row is chosen at a time).
-    generator_ = new NavItem("zap", "Password Generator", 0, content);
+    generator_ = new NavItem("zap", Text::tr("Password Generator"), 0, content);
     filters_->addButton(generator_);
     connect(generator_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Generator, 0}); });
     nav->addWidget(generator_);
 
     // The Security page (R4): weak, reused, old passwords. Chosen like the generator.
-    security_ = new NavItem("shield", "Security", 0, content);
+    security_ = new NavItem("shield", Text::tr("Security"), 0, content);
     filters_->addButton(security_);
     connect(security_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Security, 0}); });
     nav->addWidget(security_);
 
     // The Settings page: chosen like the generator.
-    settings_ = new NavItem("settings", "Settings", 0, content);
+    settings_ = new NavItem("settings", Text::tr("Settings"), 0, content);
     filters_->addButton(settings_);
     connect(settings_, &QPushButton::clicked, this, [this] { choose({SidebarSelection::Kind::Settings, 0}); });
     nav->addWidget(settings_);
@@ -582,7 +583,7 @@ void Sidebar::setData(const std::vector<core::Category>& categories, const core:
                                  0, categoryBox_);
         item->setCount(counts.in_category(category.id));
         item->setContextMenuPolicy(Qt::CustomContextMenu);  // right-click or the Menu key
-        QToolButton* menuButton = item->addMenuButton("Edit or delete");
+        QToolButton* menuButton = item->addMenuButton(Text::tr("Edit or delete"));
         item->installEventFilter(this);
         const qlonglong id = category.id;
         connect(item, &QPushButton::clicked, this, [this, id] { choose({SidebarSelection::Kind::Category, id}); });
@@ -984,19 +985,19 @@ void Sidebar::showCategoryMenu(NavItem* item, qlonglong categoryId, const QPoint
     QMenu menu(this);
     menu.installEventFilter(this);  // so F2 / Delete work while the menu is open
     menuKeyChoice_ = 0;
-    QAction* rename = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Edit name or icon…");
+    QAction* rename = menu.addAction(icon("pencil", QColor(palette::kTextSecondary), 16), Text::tr("Edit name or icon…"));
     rename->setShortcut(QKeySequence(Qt::Key_F2));  // shown in the menu as a hint
     menu.addSeparator();
     const int position = categoryPosition(categoryId);
     const int last = static_cast<int>(categoryItems_.size()) - 1;
-    QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), "Move up");
+    QAction* up = menu.addAction(icon("arrow-up", QColor(palette::kTextSecondary), 16), Text::tr("Move up"));
     up->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Up));
     up->setEnabled(position > 0);
-    QAction* down = menu.addAction(icon("arrow-down", QColor(palette::kTextSecondary), 16), "Move down");
+    QAction* down = menu.addAction(icon("arrow-down", QColor(palette::kTextSecondary), 16), Text::tr("Move down"));
     down->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Down));
     down->setEnabled(position >= 0 && position < last);
     menu.addSeparator();
-    QAction* remove = menu.addAction(icon("trash", QColor(palette::kDanger), 16), "Delete…");
+    QAction* remove = menu.addAction(icon("trash", QColor(palette::kDanger), 16), Text::tr("Delete…"));
     remove->setShortcut(QKeySequence(QKeySequence::Delete));
     item->setMenuOpen(true);
     const QAction* picked = menu.exec(item->mapToGlobal(pos));  // waits until the menu closes

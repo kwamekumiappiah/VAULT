@@ -1,4 +1,5 @@
 #include "ui/screens/generator_page.h"
+#include "ui/text.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -200,25 +201,25 @@ QToolButton* fieldButton(const QString& iconName, const QString& tip, QWidget* p
 QString problemText(core::GeneratorError error) {
     switch (error) {
     case core::GeneratorError::RequirementsTooLong:
-        return "too many required characters for this length. Make it longer, or lower a minimum.";
+        return Text::tr("too many required characters for this length. Make it longer, or lower a minimum.");
     case core::GeneratorError::RulesTooStrict:
-        return "the rules are too strict, nothing fits them. Loosen one (a length limit, a \"no repeats\" rule, "
-               "or the characters left out).";
+        return Text::tr("the rules are too strict, nothing fits them. Loosen one (a length limit, a \"no repeats\" rule, "
+               "or the characters left out).");
     case core::GeneratorError::NoWords:
-        return "no words have that many letters. Widen the word length.";
+        return Text::tr("no words have that many letters. Widen the word length.");
     case core::GeneratorError::NoCharacterSet:
-        return "every character is left out. Allow some more.";
+        return Text::tr("every character is left out. Allow some more.");
     default:
-        return "these options don't work together.";
+        return Text::tr("these options don't work together.");
     }
 }
 
 QString ageText(std::int64_t seconds) {
     if (seconds < 60) {
-        return "Just now";
+        return Text::tr("Just now");
     }
     const std::int64_t minutes = seconds / 60;
-    return QString("%1 minute%2 ago").arg(minutes).arg(minutes == 1 ? "" : "s");
+    return Text::tr("%n minute(s) ago", nullptr, static_cast<int>(minutes));
 }
 
 }  // namespace
@@ -466,7 +467,7 @@ QFrame* GeneratorPage::buildOptionsCard() {
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(16, 22, 14, 22);  // thinner sides: more room for the options
     layout->setSpacing(18);
-    layout->addLayout(cardHeading("settings", "Generator Options", card));
+    layout->addLayout(cardHeading("settings", Text::tr("Generator Options"), card));
 
     // Length (characters, words or digits): the number with - and +, then a slider.
     lengthTitle_ = new QLabel(card);
@@ -476,7 +477,7 @@ QFrame* GeneratorPage::buildOptionsCard() {
     lengthValue_->onValue = [this](int value) { setLength(value); };
     lessButton_ = new QToolButton(card);
     moreButton_ = new QToolButton(card);
-    for (auto [button, name, tip] : {std::tuple{lessButton_, "minus", "Shorter"}, std::tuple{moreButton_, "plus", "Longer"}}) {
+    for (auto [button, name, tip] : {std::tuple{lessButton_, "minus", Text::tr("Shorter")}, std::tuple{moreButton_, "plus", Text::tr("Longer")}}) {
         button->setObjectName("generatorStepButton");
         button->setIcon(icon(name, QColor(palette::kColorSky), 18));
         button->setFixedSize(36, 36);
@@ -520,38 +521,38 @@ QFrame* GeneratorPage::buildOptionsCard() {
             return !(on == 1 && *kind);
         };
     };
-    upper_ = addToggle(charLayout, characters, "Uppercase Letters (A – Z)", {}, options_.uppercase, true,
+    upper_ = addToggle(charLayout, characters, Text::tr("Uppercase Letters (A – Z)"), {}, options_.uppercase, true,
                        notLastKind(&options_.uppercase));
-    lower_ = addToggle(charLayout, characters, "Lowercase Letters (a – z)", {}, options_.lowercase, true,
+    lower_ = addToggle(charLayout, characters, Text::tr("Lowercase Letters (a – z)"), {}, options_.lowercase, true,
                        notLastKind(&options_.lowercase));
-    digits_ = addToggle(charLayout, characters, "Numbers (0 – 9)", {}, options_.digits, true, notLastKind(&options_.digits));
+    digits_ = addToggle(charLayout, characters, Text::tr("Numbers (0 – 9)"), {}, options_.digits, true, notLastKind(&options_.digits));
     symbols_ = addToggle(charLayout, characters, "Symbols (! @ # $ % ^ & *)", {}, options_.symbols, true,
                          notLastKind(&options_.symbols));
-    addToggle(charLayout, characters, "Exclude Similar Characters", "(i, l, I, 1, o, O, 0)", options_.exclude_similar, true)
-        ->setToolTip("Characters that are easy to mix up when you read or type the password by hand");
-    addToggle(charLayout, characters, "Avoid Ambiguous Symbols", "( ( ) [ ] { } / ; : , . ~ )", options_.avoid_ambiguous, true)
-        ->setToolTip("Symbols that some websites refuse or that are hard to tell apart");
+    addToggle(charLayout, characters, Text::tr("Exclude Similar Characters"), Text::tr("(i, l, I, 1, o, O, 0)"), options_.exclude_similar, true)
+        ->setToolTip(Text::tr("Characters that are easy to mix up when you read or type the password by hand"));
+    addToggle(charLayout, characters, Text::tr("Avoid Ambiguous Symbols"), "( ( ) [ ] { } / ; : , . ~ )", options_.avoid_ambiguous, true)
+        ->setToolTip(Text::tr("Symbols that some websites refuse or that are hard to tell apart"));
 
-    addSection(charLayout, characters, "Minimums");
-    addStepper(charLayout, characters, "Uppercase Letters", options_.min_uppercase, 0, core::kMaxMinimum, true,
+    addSection(charLayout, characters, Text::tr("Minimums"));
+    addStepper(charLayout, characters, Text::tr("Uppercase Letters"), options_.min_uppercase, 0, core::kMaxMinimum, true,
                [this] { return options_.uppercase; });
-    addStepper(charLayout, characters, "Lowercase Letters", options_.min_lowercase, 0, core::kMaxMinimum, true,
+    addStepper(charLayout, characters, Text::tr("Lowercase Letters"), options_.min_lowercase, 0, core::kMaxMinimum, true,
                [this] { return options_.lowercase; });
-    addStepper(charLayout, characters, "Numbers", options_.min_digits, 0, core::kMaxMinimum, true,
+    addStepper(charLayout, characters, Text::tr("Numbers"), options_.min_digits, 0, core::kMaxMinimum, true,
                [this] { return options_.digits; });
-    addStepper(charLayout, characters, "Symbols", options_.min_symbols, 0, core::kMaxMinimum, true, noSymbolsOrOff);
+    addStepper(charLayout, characters, Text::tr("Symbols"), options_.min_symbols, 0, core::kMaxMinimum, true, noSymbolsOrOff);
 
-    addSection(charLayout, characters, "Character Rules");
-    addToggle(charLayout, characters, "Start with a Letter", "(some websites require it)", options_.start_with_letter, true);
-    addToggle(charLayout, characters, "No Symbol at the Start or End", {}, options_.no_symbol_at_ends, true);
-    auto* excludeLabel = new QLabel("Never Use These Characters", characters);
+    addSection(charLayout, characters, Text::tr("Character Rules"));
+    addToggle(charLayout, characters, Text::tr("Start with a Letter"), Text::tr("(some websites require it)"), options_.start_with_letter, true);
+    addToggle(charLayout, characters, Text::tr("No Symbol at the Start or End"), {}, options_.no_symbol_at_ends, true);
+    auto* excludeLabel = new QLabel(Text::tr("Never Use These Characters"), characters);
     excludeLabel->setObjectName("generatorRule");
     excludeChars_ = new QLineEdit(characters);
     excludeChars_->setObjectName("generatorSymbols");
-    excludeChars_->setPlaceholderText("e.g. 0O#");
+    excludeChars_->setPlaceholderText(Text::tr("e.g. 0O#"));
     excludeChars_->setMaxLength(40);
     excludeChars_->setValidator(new QRegularExpressionValidator(QRegularExpression("[!-~]*"), excludeChars_));
-    excludeChars_->setToolTip("Any letters, numbers or symbols to leave out (no spaces)");
+    excludeChars_->setToolTip(Text::tr("Any letters, numbers or symbols to leave out (no spaces)"));
     charLayout->addWidget(excludeLabel);
     charLayout->addWidget(excludeChars_);
     connect(excludeChars_, &QLineEdit::textEdited, this, [this](const QString& text) {
@@ -559,20 +560,20 @@ QFrame* GeneratorPage::buildOptionsCard() {
         ruleChanged(true);
     });
 
-    addSection(charLayout, characters, "Patterns");
-    addToggle(charLayout, characters, "No Repeated Characters", "(every character at most once)",
+    addSection(charLayout, characters, Text::tr("Patterns"));
+    addToggle(charLayout, characters, Text::tr("No Repeated Characters"), Text::tr("(every character at most once)"),
               options_.no_repeated_characters, true);
-    addToggle(charLayout, characters, "No Identical Characters in a Row", "(never aa or 11)", options_.no_identical_neighbours, true);
-    addToggle(charLayout, characters, "No Sequences", "(abc, 321, qwe)", options_.no_sequences, true);
+    addToggle(charLayout, characters, Text::tr("No Identical Characters in a Row"), Text::tr("(never aa or 11)"), options_.no_identical_neighbours, true);
+    addToggle(charLayout, characters, Text::tr("No Sequences"), Text::tr("(abc, 321, qwe)"), options_.no_sequences, true);
 
-    addSection(charLayout, characters, "Website Rules");
+    addSection(charLayout, characters, Text::tr("Website Rules"));
     allowedRow_ = new QWidget(characters);
-    auto* allowedLabel = new QLabel("Allowed Symbols", allowedRow_);
+    auto* allowedLabel = new QLabel(Text::tr("Allowed Symbols"), allowedRow_);
     allowedLabel->setObjectName("generatorRule");
-    allowedReset_ = new QPushButton("Reset", allowedRow_);
+    allowedReset_ = new QPushButton(Text::tr("Reset"), allowedRow_);
     allowedReset_->setObjectName("clearHistory");
     allowedReset_->setCursor(Qt::PointingHandCursor);
-    allowedReset_->setToolTip("Back to all the usual symbols");
+    allowedReset_->setToolTip(Text::tr("Back to all the usual symbols"));
     allowedSymbols_ = new QLineEdit(allowedRow_);
     allowedSymbols_->setObjectName("generatorSymbols");
     allowedSymbols_->setPlaceholderText(QString::fromLatin1(core::kDefaultSymbols.data(),
@@ -610,24 +611,24 @@ QFrame* GeneratorPage::buildOptionsCard() {
     shapePreview_ = new QLabel(words);
     shapePreview_->setObjectName("shapePreview");
     shapePreview_->setWordWrap(true);
-    shapePreview_->setToolTip("The shape your options make (# = a digit, ! = a symbol, ? = a random separator)");
+    shapePreview_->setToolTip(Text::tr("The shape your options make (# = a digit, ! = a symbol, ? = a random separator)"));
     wordLayout->addWidget(shapePreview_);
 
-    addChoice(wordLayout, words, "Word List", {"Large (7,776 words)", "Short (1,296 words)"},
+    addChoice(wordLayout, words, Text::tr("Word List"), {Text::tr("Large (7,776 words)"), Text::tr("Short (1,296 words)")},
               [this] { return wordList_; }, [this](int value) { wordList_ = value; });
-    addSection(wordLayout, words, "Words");
-    addStepper(wordLayout, words, "Shortest Word (letters)", passphrase_.min_word_length, 3, 9, false);
-    addStepper(wordLayout, words, "Longest Word (letters)", passphrase_.max_word_length, 3, 9, false);
-    addToggle(wordLayout, words, "No Repeated Words", {}, passphrase_.no_repeated_words, false);
-    addToggle(wordLayout, words, "Each Word Starts with a Different Letter", {}, passphrase_.unique_first_letters, false);
+    addSection(wordLayout, words, Text::tr("Words"));
+    addStepper(wordLayout, words, Text::tr("Shortest Word (letters)"), passphrase_.min_word_length, 3, 9, false);
+    addStepper(wordLayout, words, Text::tr("Longest Word (letters)"), passphrase_.max_word_length, 3, 9, false);
+    addToggle(wordLayout, words, Text::tr("No Repeated Words"), {}, passphrase_.no_repeated_words, false);
+    addToggle(wordLayout, words, Text::tr("Each Word Starts with a Different Letter"), {}, passphrase_.unique_first_letters, false);
 
-    addChoice(wordLayout, words, "Capitals",
-              {"None", "First Letter", "ALL CAPS", "Alternate Words", "One Word", "Random Letters"},
+    addChoice(wordLayout, words, Text::tr("Capitals"),
+              {Text::tr("None"), Text::tr("First Letter"), Text::tr("ALL CAPS"), Text::tr("Alternate Words"), Text::tr("One Word"), Text::tr("Random Letters")},
               [this] { return static_cast<int>(passphrase_.capitalization); },
               [this](int value) { passphrase_.capitalization = static_cast<core::Capitalization>(value); });
 
     const std::vector<std::string> separatorValues = {"-", ".", "_", " ", ""};
-    addChoice(wordLayout, words, "Separator", {"Hyphen  -", "Dot  .", "Underscore  _", "Space", "None", "Random", "Custom"},
+    addChoice(wordLayout, words, Text::tr("Separator"), {Text::tr("Hyphen  -"), Text::tr("Dot  ."), Text::tr("Underscore  _"), Text::tr("Space"), Text::tr("None"), Text::tr("Random"), Text::tr("Custom")},
               [this, separatorValues] {
                   if (passphrase_.random_separator) {
                       return 5;
@@ -650,7 +651,7 @@ QFrame* GeneratorPage::buildOptionsCard() {
               });
     customSeparator_ = new QLineEdit(words);
     customSeparator_->setObjectName("generatorSymbols");
-    customSeparator_->setPlaceholderText("Your separator, e.g. +");
+    customSeparator_->setPlaceholderText(Text::tr("Your separator, e.g. +"));
     customSeparator_->setMaxLength(core::kMaxSeparatorLength);
     customSeparator_->setValidator(new QRegularExpressionValidator(QRegularExpression("[ -~]*"), customSeparator_));
     wordLayout->addWidget(customSeparator_);
@@ -659,13 +660,13 @@ QFrame* GeneratorPage::buildOptionsCard() {
         ruleChanged(false);
     });
 
-    const std::vector<QString> places = {"End", "Start", "Between Words", "Attached to a Word", "Spread"};
-    addSection(wordLayout, words, "Numbers");
-    addStepper(wordLayout, words, "Digits", passphrase_.digits, 0, core::kMaxPassphraseDigits, false);
+    const std::vector<QString> places = {Text::tr("End"), Text::tr("Start"), Text::tr("Between Words"), Text::tr("Attached to a Word"), Text::tr("Spread")};
+    addSection(wordLayout, words, Text::tr("Numbers"));
+    addStepper(wordLayout, words, Text::tr("Digits"), passphrase_.digits, 0, core::kMaxPassphraseDigits, false);
     addChoice(wordLayout, words, {}, places, [this] { return static_cast<int>(passphrase_.digit_placement); },
               [this](int value) { passphrase_.digit_placement = static_cast<core::Placement>(value); });
-    addSection(wordLayout, words, "Symbols");
-    addStepper(wordLayout, words, "Symbols", passphrase_.symbols, 0, core::kMaxPassphraseSymbols, false);
+    addSection(wordLayout, words, Text::tr("Symbols"));
+    addStepper(wordLayout, words, Text::tr("Symbols"), passphrase_.symbols, 0, core::kMaxPassphraseSymbols, false);
     addChoice(wordLayout, words, {}, places, [this] { return static_cast<int>(passphrase_.symbol_placement); },
               [this](int value) { passphrase_.symbol_placement = static_cast<core::Placement>(value); });
     phraseSymbols_ = new QLineEdit(words);
@@ -674,20 +675,20 @@ QFrame* GeneratorPage::buildOptionsCard() {
                                                            static_cast<qsizetype>(core::kDefaultSymbols.size())));
     phraseSymbols_->setMaxLength(40);
     phraseSymbols_->setValidator(new QRegularExpressionValidator(QRegularExpression(R"([!-/:-@\[-`{-~]*)"), phraseSymbols_));
-    phraseSymbols_->setToolTip("The symbols it may use (also for a random separator and padding). Empty = all the usual ones.");
+    phraseSymbols_->setToolTip(Text::tr("The symbols it may use (also for a random separator and padding). Empty = all the usual ones."));
     wordLayout->addWidget(phraseSymbols_);
     connect(phraseSymbols_, &QLineEdit::textEdited, this, [this](const QString& text) {
         passphrase_.symbol_set = text.toStdString();
         ruleChanged(false);
     });
 
-    addSection(wordLayout, words, "Total Length");
-    addStepper(wordLayout, words, "At Least (0 = any)", passphrase_.min_total_length, 0, core::kMaxPassphraseLength, false);
-    addStepper(wordLayout, words, "At Most (0 = any)", passphrase_.max_total_length, 0, core::kMaxPassphraseLength, false);
-    addStepper(wordLayout, words, "Pad with a Symbol to (0 = off)", passphrase_.pad_to_length, 0,
+    addSection(wordLayout, words, Text::tr("Total Length"));
+    addStepper(wordLayout, words, Text::tr("At Least (0 = any)"), passphrase_.min_total_length, 0, core::kMaxPassphraseLength, false);
+    addStepper(wordLayout, words, Text::tr("At Most (0 = any)"), passphrase_.max_total_length, 0, core::kMaxPassphraseLength, false);
+    addStepper(wordLayout, words, Text::tr("Pad with a Symbol to (0 = off)"), passphrase_.pad_to_length, 0,
                core::kMaxPassphraseLength, false);
-    auto* wordNote = new QLabel("Words from the EFF word lists. Each word adds about 13 bits of strength "
-                                "(about 10 with the Short list).", words);
+    auto* wordNote = new QLabel(Text::tr("Words from the EFF word lists. Each word adds about 13 bits of strength "
+                                "(about 10 with the Short list)."), words);
     wordNote->setObjectName("generatorCaption");
     wordNote->setWordWrap(true);
     wordLayout->addWidget(wordNote);
@@ -699,13 +700,13 @@ QFrame* GeneratorPage::buildOptionsCard() {
     auto* pinLayout = new QVBoxLayout(pin);
     pinLayout->setContentsMargins(4, 4, 8, 4);
     pinLayout->setSpacing(16);
-    auto* pinNote = new QLabel("Numbers only, for bank cards, phones and door codes. PINs are short, so they are "
-                               "weak on their own: use them only where a PIN is asked for.", pin);
+    auto* pinNote = new QLabel(Text::tr("Numbers only, for bank cards, phones and door codes. PINs are short, so they are "
+                               "weak on their own: use them only where a PIN is asked for."), pin);
     pinNote->setObjectName("generatorCaption");
     pinNote->setWordWrap(true);
     pinLayout->addWidget(pinNote);
-    addToggle(pinLayout, pin, "No Digit Twice in a Row", "(never 11)", pin_.no_repeats_in_a_row, false);
-    addToggle(pinLayout, pin, "No Easy Patterns", "(1234, 4321, 1111, 1212)", pin_.no_patterns, false);
+    addToggle(pinLayout, pin, Text::tr("No Digit Twice in a Row"), Text::tr("(never 11)"), pin_.no_repeats_in_a_row, false);
+    addToggle(pinLayout, pin, Text::tr("No Easy Patterns"), "(1234, 4321, 1111, 1212)", pin_.no_patterns, false);
     pinLayout->addStretch();
     modeOptions_->addWidget(pin);
 
@@ -823,7 +824,7 @@ QFrame* GeneratorPage::buildPasswordCard() {
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(22, 22, 22, 22);
     layout->setSpacing(16);
-    layout->addLayout(cardHeading("key", "Generated Password", card));
+    layout->addLayout(cardHeading("key", Text::tr("Generated Password"), card));
     QVBoxLayout* cardLayout = layout;
     layout = scrollingBody(card, cardLayout, 92, 16, 1);  // the password, strength and checks scroll when short
                                                           // (at least the password stays in view)
@@ -836,13 +837,13 @@ QFrame* GeneratorPage::buildPasswordCard() {
     passwordText_->setTextFormat(Qt::RichText);
     passwordText_->setWordWrap(true);
     passwordText_->setMinimumWidth(80);
-    revealButton_ = fieldButton("eye-off", "Hide the password", field);
-    auto* copy = fieldButton("copy", "Copy (it clears from the clipboard after a while)", field);
-    auto* again = fieldButton("refresh-cw", "Generate another (Ctrl+R)", field);
+    revealButton_ = fieldButton("eye-off", Text::tr("Hide the password"), field);
+    auto* copy = fieldButton("copy", Text::tr("Copy (it clears from the clipboard after a while)"), field);
+    auto* again = fieldButton("refresh-cw", Text::tr("Generate another (Ctrl+R)"), field);
     connect(revealButton_, &QToolButton::clicked, this, [this] {
         revealed_ = !revealed_;
         revealButton_->setIcon(icon(revealed_ ? "eye-off" : "eye", QColor(palette::kTextSecondary), 20));
-        revealButton_->setToolTip(revealed_ ? "Hide the password" : "Show the password");
+        revealButton_->setToolTip(revealed_ ? Text::tr("Hide the password") : Text::tr("Show the password"));
         scramble_->stop();
         showPassword();
     });
@@ -863,7 +864,7 @@ QFrame* GeneratorPage::buildPasswordCard() {
     layout->addWidget(divider(card));
 
     // Strength: label and verdict, the five-segment bar, then the checklist.
-    auto* strengthLabel = new QLabel("Password Strength", card);
+    auto* strengthLabel = new QLabel(Text::tr("Password Strength"), card);
     strengthLabel->setObjectName("generatorLabel");
     strengthIcon_ = new QLabel(card);
     strengthText_ = new QLabel(card);
@@ -882,8 +883,8 @@ QFrame* GeneratorPage::buildPasswordCard() {
     rulesGrid_ = rules;
     rules->setHorizontalSpacing(24);
     rules->setVerticalSpacing(12);
-    const char* ruleTexts[] = {"At least 12 characters", "Includes lowercase letters", "Includes uppercase letters",
-                               "Includes numbers and symbols"};
+    const QString ruleTexts[] = {Text::tr("At least 12 characters"), Text::tr("Includes lowercase letters"), Text::tr("Includes uppercase letters"),
+                               Text::tr("Includes numbers and symbols")};
     for (int i = 0; i < 4; ++i) {
         auto* ruleIcon = new QLabel(card);
         auto* ruleText = new QLabel(ruleTexts[i], card);
@@ -902,31 +903,31 @@ QFrame* GeneratorPage::buildPasswordCard() {
     key->setObjectName("generatorCaption");
     key->setWordWrap(true);
     key->setTextFormat(Qt::RichText);
-    key->setText(QString("Colours in the password: <span style=\"color:%1\">Aa</span> letters \u00b7 "
-                         "<span style=\"color:%2\">123</span> numbers \u00b7 <span style=\"color:%3\">#$%</span> symbols")
+    key->setText(QString(Text::tr("Colours in the password: <span style=\"color:%1\">Aa</span> letters \u00b7 "
+                         "<span style=\"color:%2\">123</span> numbers \u00b7 <span style=\"color:%3\">#$%</span> symbols"))
                      .arg(palette::kTextPrimary, palette::kColorSky, palette::kColorCyan));
-    key->setToolTip("Coloured so look-alike characters are easier to tell apart when you type the password by hand.");
+    key->setToolTip(Text::tr("Coloured so look-alike characters are easier to tell apart when you type the password by hand."));
     layout->addWidget(key);
     layout->addStretch(1);
     layout = cardLayout;  // the buttons stay in view below the scrolling part
     layout->addWidget(divider(card));
 
     // Generate | Copy | Save to Vault
-    auto* generateButton = new QPushButton("Generate Password", card);
+    auto* generateButton = new QPushButton(Text::tr("Generate Password"), card);
     generateButton_ = generateButton;
     generateButton->setObjectName("primaryButton");
     generateButton->setIcon(icon("zap", QColor(palette::kTextOnAccent), 20));
-    auto* copyButton = new QPushButton("Copy", card);
+    auto* copyButton = new QPushButton(Text::tr("Copy"), card);
     copyButton_ = copyButton;
     copyButton->setIcon(icon("copy", QColor(palette::kTextPrimary), 20));
     // Save to Vault ▾: the icon, text and chevron are laid out inside the button (a menu opens).
     auto* saveButton = new QPushButton(card);
     saveButton_ = saveButton;
-    saveButton->setAccessibleName("Save to Vault");
-    saveButton->setToolTip("A new credential with this password (Ctrl+S), or put it into a credential you have");
+    saveButton->setAccessibleName(Text::tr("Save to Vault"));
+    saveButton->setToolTip(Text::tr("A new credential with this password (Ctrl+S), or put it into a credential you have"));
     auto* saveIcon = new QLabel(saveButton);
     saveIcon->setPixmap(iconPixmap("bookmark", QColor(palette::kTextPrimary), 20));
-    auto* saveText = new QLabel("Save to Vault", saveButton);
+    auto* saveText = new QLabel(Text::tr("Save to Vault"), saveButton);
     saveText->setObjectName("buttonText");
     auto* chevron = new QLabel(saveButton);
     chevron->setPixmap(iconPixmap("chevron-down", QColor(palette::kTextSecondary), 16));
@@ -982,18 +983,18 @@ QWidget* GeneratorPage::buildPickStrip() {
     pickText_ = new QLabel(strip);
     pickText_->setObjectName("pickText");
     pickText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    auto* back = new QPushButton("Back", strip);
+    auto* back = new QPushButton(Text::tr("Back"), strip);
     back->setIcon(icon("chevron-left", QColor(palette::kTextPrimary), 16));
     back->setCursor(Qt::PointingHandCursor);
     back->setAutoDefault(false);
-    back->setToolTip("Back to the credential without a new password");
+    back->setToolTip(Text::tr("Back to the credential without a new password"));
     connect(back, &QPushButton::clicked, this, [this] { emit pickCancelled(); });
-    auto* use = new QPushButton("Use Password", strip);
+    auto* use = new QPushButton(Text::tr("Use Password"), strip);
     use->setObjectName("primaryButton");
     use->setIcon(icon("check", QColor(palette::kTextOnAccent), 16));
     use->setCursor(Qt::PointingHandCursor);
     use->setAutoDefault(false);
-    use->setToolTip("Put the generated password into the credential (Ctrl+S)");
+    use->setToolTip(Text::tr("Put the generated password into the credential (Ctrl+S)"));
     connect(use, &QPushButton::clicked, this, &GeneratorPage::usePicked);
     auto* layout = new QHBoxLayout(strip);
     layout->setContentsMargins(16, 10, 10, 10);
@@ -1024,9 +1025,9 @@ QWidget* GeneratorPage::buildPickStrip() {
 void GeneratorPage::startPicking(const QString& title) {
     picking_ = true;
     pickTitle_ = title;
-    const QString name = title.isEmpty() ? QString("the new credential")
-                                         : QString::fromUtf8("\u201C%1\u201D").arg(title);
-    pickText_->setText(QString("Making a password for %1 (not saved yet)").arg(name));
+    const QString name = title.isEmpty() ? QString(Text::tr("the new credential"))
+                                         : Text::tr("\u201C%1\u201D").arg(title);
+    pickText_->setText(QString(Text::tr("Making a password for %1 (not saved yet)")).arg(name));
     setSaveButtonForPicking(true);
     pickSlide_->stop();
     pickHolder_->show();
@@ -1060,11 +1061,11 @@ void GeneratorPage::stopPicking() {
 
 void GeneratorPage::setSaveButtonForPicking(bool picking) {
     saveIcon_->setPixmap(iconPixmap(picking ? "check" : "bookmark", QColor(palette::kTextPrimary), 20));
-    saveText_->setText(picking ? "Use Password" : "Save to Vault");
+    saveText_->setText(picking ? Text::tr("Use Password") : Text::tr("Save to Vault"));
     saveChevron_->setVisible(!picking);
     saveButton_->setAccessibleName(saveText_->text());
-    saveButton_->setToolTip(picking ? "Put this password into the credential you're editing (Ctrl+S)"
-                                    : "A new credential with this password (Ctrl+S), or put it into a credential you have");
+    saveButton_->setToolTip(picking ? Text::tr("Put this password into the credential you're editing (Ctrl+S)")
+                                    : Text::tr("A new credential with this password (Ctrl+S), or put it into a credential you have"));
     saveButton_->setMinimumWidth(saveButton_->layout()->sizeHint().width() + 8);
     fitMiddleToWidth(middleColumn_->width(), true);
 }
@@ -1075,8 +1076,8 @@ void GeneratorPage::usePicked() {
     }
     handOverBefore_ = actionOfCurrent();
     handOverId_ = remember(pickTitle_.isEmpty()
-                               ? QString("In a new credential, not saved yet")
-                               : QString::fromUtf8("In \u201C%1\u201D, not saved yet").arg(pickTitle_));
+                               ? QString(Text::tr("In a new credential, not saved yet"))
+                               : Text::tr("In \u201C%1\u201D, not saved yet").arg(pickTitle_));
     emit pickUsed(QString::fromStdString(current_));
 }
 
@@ -1199,12 +1200,12 @@ QFrame* GeneratorPage::buildPresetsCard() {
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(22, 20, 22, 20);
     layout->setSpacing(16);
-    QHBoxLayout* heading = cardHeading("layers", "Generation Presets", card);
-    saveRulesButton_ = new QPushButton("Save Rules", card);
+    QHBoxLayout* heading = cardHeading("layers", Text::tr("Generation Presets"), card);
+    saveRulesButton_ = new QPushButton(Text::tr("Save Rules"), card);
     saveRulesButton_->setObjectName("clearHistory");
     saveRulesButton_->setIcon(icon("plus", QColor(palette::kColorSky), 16));
     saveRulesButton_->setCursor(Qt::PointingHandCursor);
-    saveRulesButton_->setToolTip("Keep the current options as your own preset (rules only, never a password)");
+    saveRulesButton_->setToolTip(Text::tr("Keep the current options as your own preset (rules only, never a password)"));
     heading->addWidget(saveRulesButton_);
     layout->addLayout(heading);
     connect(saveRulesButton_, &QPushButton::clicked, this, [this] { startNaming(-1); });
@@ -1215,13 +1216,13 @@ QFrame* GeneratorPage::buildPresetsCard() {
     struct Tile {
         Preset preset;
         const char* icon;
-        const char* name;
-        const char* line;
+        QString name;
+        QString line;
     };
-    for (const Tile& tile : {Tile{Preset::Strong, "shield-check", "Strong", "Balanced & secure"},
-                             Tile{Preset::Memorable, "brain", "Memorable", "Easier to remember"},
-                             Tile{Preset::Pin, "grip", "PIN", "Numbers only"},
-                             Tile{Preset::Custom, "sliders-horizontal", "Custom", "Your own rules"}}) {
+    for (const Tile& tile : {Tile{Preset::Strong, "shield-check", Text::tr("Strong"), Text::tr("Balanced & secure")},
+                             Tile{Preset::Memorable, "brain", Text::tr("Memorable"), Text::tr("Easier to remember")},
+                             Tile{Preset::Pin, "grip", Text::tr("PIN"), Text::tr("Numbers only")},
+                             Tile{Preset::Custom, "sliders-horizontal", Text::tr("Custom"), Text::tr("Your own rules")}}) {
         auto* button = new PresetTile(card);
         button->setObjectName("presetTile");
         button->setCheckable(true);
@@ -1260,9 +1261,9 @@ QFrame* GeneratorPage::buildPresetsCard() {
     presetName_ = new NameEdit(nameRow_, [this] { cancelNaming(); });
     presetName_->setObjectName("generatorSymbols");
     presetName_->setMaxLength(kMaxPresetName);
-    auto* nameSave = new QPushButton("Save", nameRow_);
+    auto* nameSave = new QPushButton(Text::tr("Save"), nameRow_);
     nameSave->setObjectName("primaryButton");
-    auto* nameCancel = new QPushButton("Cancel", nameRow_);
+    auto* nameCancel = new QPushButton(Text::tr("Cancel"), nameRow_);
     nameCancel->setObjectName("clearHistory");
     for (QPushButton* button : {nameSave, nameCancel}) {
         button->setCursor(Qt::PointingHandCursor);
@@ -1282,7 +1283,7 @@ QFrame* GeneratorPage::buildPresetsCard() {
     connect(nameSave, &QPushButton::clicked, this, [this] { finishNaming(); });
     connect(nameCancel, &QPushButton::clicked, this, [this] { cancelNaming(); });
     savedRow_ = new FlowBox(card, 8);
-    savedEmpty_ = new QLabel("Your own presets appear here. Set the options, then press Save Rules.", card);
+    savedEmpty_ = new QLabel(Text::tr("Your own presets appear here. Set the options, then press Save Rules."), card);
     savedEmpty_->setObjectName("generatorCaption");
     savedEmpty_->setWordWrap(true);
     layout->addWidget(nameRow_);
@@ -1296,9 +1297,9 @@ QFrame* GeneratorPage::buildPresetsCard() {
 void GeneratorPage::startNaming(int index) {
     renaming_ = index;
     presetName_->setText(index >= 0 ? saved_[static_cast<std::size_t>(index)].name : QString());
-    presetName_->setPlaceholderText(index >= 0 ? "New name" : "Name, e.g. My Bank");
-    presetNote_->setText(index >= 0 ? QString("Rename \"%1\"").arg(saved_[static_cast<std::size_t>(index)].name)
-                                    : QString("Name your preset. It keeps the options shown now."));
+    presetName_->setPlaceholderText(index >= 0 ? Text::tr("New name") : Text::tr("Name, e.g. My Bank"));
+    presetNote_->setText(index >= 0 ? QString(Text::tr("Rename \"%1\"")).arg(saved_[static_cast<std::size_t>(index)].name)
+                                    : QString(Text::tr("Name your preset. It keeps the options shown now.")));
     presetNote_->setProperty("warning", false);
     presetNote_->style()->unpolish(presetNote_);
     presetNote_->style()->polish(presetNote_);
@@ -1323,13 +1324,13 @@ void GeneratorPage::finishNaming() {
     }
     QString problem;
     if (name.isEmpty()) {
-        problem = "Type a name first.";
+        problem = Text::tr("Type a name first.");
     } else if (!name.contains(QRegularExpression("[\\p{L}\\p{N}]"))) {
-        problem = "Use at least one letter or number.";
+        problem = Text::tr("Use at least one letter or number.");
     }
     for (std::size_t i = 0; i < saved_.size() && problem.isEmpty(); ++i) {
         if (static_cast<int>(i) != renaming_ && saved_[i].name.compare(name, Qt::CaseInsensitive) == 0) {
-            problem = QString("You already have a preset called \"%1\".").arg(saved_[i].name);
+            problem = QString(Text::tr("You already have a preset called \"%1\".")).arg(saved_[i].name);
         }
     }
     if (!problem.isEmpty()) {
@@ -1420,14 +1421,14 @@ void GeneratorPage::rebuildSaved(int appeared) {
         name->setFixedHeight(28);
         name->setCursor(Qt::PointingHandCursor);
         name->setFocusPolicy(Qt::TabFocus);
-        const char* kinds[] = {"Random characters", "Words", "PIN"};
-        name->setToolTip(QString("%1 · click to use these rules").arg(kinds[static_cast<int>(saved_[i].mode)]));
+        const QString kinds[] = {Text::tr("Random characters"), Text::tr("Words"), Text::tr("PIN")};
+        name->setToolTip(QString(Text::tr("%1 · click to use these rules")).arg(kinds[static_cast<int>(saved_[i].mode)]));
         auto* more = new QToolButton(chip);
         more->setObjectName("rowMenuButton");
         more->setIcon(icon("ellipsis", QColor(palette::kColorSky), 16));
         more->setFixedSize(26, 26);
         more->setCursor(Qt::PointingHandCursor);
-        more->setToolTip("Rename or delete");
+        more->setToolTip(Text::tr("Rename or delete"));
         auto* row = new QHBoxLayout(chip);
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(8);
@@ -1436,8 +1437,8 @@ void GeneratorPage::rebuildSaved(int appeared) {
         connect(name, &QPushButton::clicked, this, [this, index] { applySaved(index); });
         connect(more, &QToolButton::clicked, this, [this, index, more] {
             QMenu menu(more);
-            menu.addAction(icon("pencil", QColor(palette::kColorSky), 16), "Rename", this, [this, index] { startNaming(index); });
-            menu.addAction(icon("trash", QColor(palette::kDanger), 16), "Delete", this, [this, index] { deleteSaved(index); });
+            menu.addAction(icon("pencil", QColor(palette::kColorSky), 16), Text::tr("Rename"), this, [this, index] { startNaming(index); });
+            menu.addAction(icon("trash", QColor(palette::kDanger), 16), Text::tr("Delete"), this, [this, index] { deleteSaved(index); });
             menu.exec(more->mapToGlobal(QPoint(0, more->height() + 4)));
         });
         savedRow_->add(chip);
@@ -1458,8 +1459,8 @@ void GeneratorPage::rebuildSaved(int appeared) {
     savedRow_->setVisible(!saved_.empty());
     const bool full = static_cast<int>(saved_.size()) >= kMaxSavedPresets;
     saveRulesButton_->setEnabled(!full);
-    saveRulesButton_->setToolTip(full ? QString("You can keep up to %1 presets. Delete one to save another.").arg(kMaxSavedPresets)
-                                      : QString("Keep the current options as your own preset (rules only, never a password)"));
+    saveRulesButton_->setToolTip(full ? QString(Text::tr("You can keep up to %1 presets. Delete one to save another.")).arg(kMaxSavedPresets)
+                                      : QString(Text::tr("Keep the current options as your own preset (rules only, never a password)")));
 }
 
 QFrame* GeneratorPage::buildAnalysisCard() {
@@ -1467,9 +1468,9 @@ QFrame* GeneratorPage::buildAnalysisCard() {
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(20, 20, 20, 20);
     layout->setSpacing(14);
-    layout->addLayout(cardHeading("chart-column-big", "Password Analysis", card));
+    layout->addLayout(cardHeading("chart-column-big", Text::tr("Password Analysis"), card));
     layout->addWidget(divider(card));
-    const char* names[] = {"Length", "Character Types", "Entropy", "Crack Time (est.)"};
+    const QString names[] = {Text::tr("Length"), Text::tr("Character Types"), Text::tr("Entropy"), Text::tr("Crack Time (est.)")};
     for (int i = 0; i < 4; ++i) {
         auto* name = new QLabel(names[i], card);
         name->setObjectName("analysisName");
@@ -1493,13 +1494,13 @@ QFrame* GeneratorPage::buildAnalysisCard() {
         analysisValues_.push_back(value);
         analysisIcons_.push_back(mark);
         if (i == 3) {
-            const QString tip = "An estimate: an attacker who has stolen a copy and tries 10 billion guesses a second "
-                                "would, on average, need this long.";
+            const QString tip = Text::tr("An estimate: an attacker who has stolen a copy and tries 10 billion guesses a second "
+                                "would, on average, need this long.");
             name->setToolTip(tip);
             value->setToolTip(tip);
         }
         if (i == 2) {
-            name->setToolTip("How unpredictable it is: each bit doubles the number of guesses needed.");
+            name->setToolTip(Text::tr("How unpredictable it is: each bit doubles the number of guesses needed."));
         }
     }
     return card;
@@ -1510,7 +1511,7 @@ QFrame* GeneratorPage::buildHistoryCard() {
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(20, 20, 20, 16);
     layout->setSpacing(14);
-    layout->addLayout(cardHeading("clock", "Recent Generations", card));
+    layout->addLayout(cardHeading("clock", Text::tr("Recent Generations"), card));
     // The rows scroll inside the card, so a revealed long password always shows in full.
     auto* rowsHost = new QWidget;
     historyRows_ = new QVBoxLayout(rowsHost);
@@ -1526,13 +1527,13 @@ QFrame* GeneratorPage::buildHistoryCard() {
     roundScrollCorners(historyScroll_, QMargins(0, 0, 0, 0), 10);
     new OverlayScrollBar(historyScroll_, card);
     layout->addWidget(historyScroll_, 1);
-    historyEmpty_ = new QLabel("Passwords you copy or save appear here for 5 minutes, hidden until you show them.",
+    historyEmpty_ = new QLabel(Text::tr("Passwords you copy or save appear here for 5 minutes, hidden until you show them."),
                                card);
     historyEmpty_->setObjectName("generatorCaption");
     historyEmpty_->setWordWrap(true);
     layout->addWidget(historyEmpty_, 1, Qt::AlignTop);  // at the top, under the heading
     layout->addWidget(divider(card));
-    clearHistory_ = new QPushButton("Clear History", card);
+    clearHistory_ = new QPushButton(Text::tr("Clear History"), card);
     clearHistory_->setObjectName("clearHistory");
     clearHistory_->setIcon(icon("trash", QColor(palette::kColorSky), 20));
     clearHistory_->setIconSize(QSize(20, 20));
@@ -1550,7 +1551,7 @@ QFrame* GeneratorPage::buildSessionCard() {
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(10);
-    layout->addLayout(cardHeading("activity", "This Session", card));
+    layout->addLayout(cardHeading("activity", Text::tr("This Session"), card));
 
     // Counts of what was done (never passwords).
     summarySection_ = new QWidget(card);
@@ -1582,8 +1583,10 @@ QFrame* GeneratorPage::buildSessionCard() {
 
     // Keyboard shortcuts.
     keysSection_ = new FlowBox(card, 8);
-    const std::pair<const char*, const char*> keys[] = {
-        {"Ctrl+R", "generate"}, {"Ctrl+C", "copy"}, {"Ctrl+S", "save"}, {"Ctrl+K", "jump anywhere"}};
+    const std::pair<QString, QString> keys[] = {{Text::tr("Ctrl+R"), Text::tr("generate")},
+                                                {Text::tr("Ctrl+C"), Text::tr("copy")},
+                                                {Text::tr("Ctrl+S"), Text::tr("save")},
+                                                {Text::tr("Ctrl+K"), Text::tr("jump anywhere")}};
     for (const auto& [combo, what] : keys) {
         auto* tip = new QWidget;
         auto* cap = new QLabel(combo, tip);
@@ -1609,28 +1612,27 @@ void GeneratorPage::updateSummary() {
     }
     // Past the cap it shows "9999+" and stops counting.
     auto count = [](int n) { return n > kMaxSessionCount ? QString("%1+").arg(kMaxSessionCount) : QString::number(n); };
-    auto many = [&count](int n, const char* one, const char* more) { return QString("%1 %2").arg(count(n), n == 1 ? one : more); };
-    summaryText_->setText(QString("%1 · %2 copied · %3 saved")
-                              .arg(many(generatedCount_, "generated", "generated"))
+    summaryText_->setText(QString(Text::tr("%1 generated · %2 copied · %3 saved"))
+                              .arg(count(generatedCount_))
                               .arg(count(copiedCount_))
                               .arg(count(savedCount_)));
-    summaryText_->setToolTip("Since VAULT was unlocked. Only counts: no passwords are kept for this.");
+    summaryText_->setToolTip(Text::tr("Since VAULT was unlocked. Only counts: no passwords are kept for this."));
 }
 
 void GeneratorPage::updateTip() {
     QString tip;
     if (mode_ == Mode::Pin) {
-        tip = "PINs are only safe where wrong guesses are limited, like a bank card or a phone.";
+        tip = Text::tr("PINs are only safe where wrong guesses are limited, like a bank card or a phone.");
     } else if (mode_ == Mode::Passphrase) {
-        tip = "Passphrases are easy to type on a phone and to read out. Use at least 5 words for important accounts.";
+        tip = Text::tr("Passphrases are easy to type on a phone and to read out. Use at least 5 words for important accounts.");
     } else if (options_.length > 32) {
-        tip = "Some websites cut passwords at 32 or 64 characters. Check the site's limit, or signing in may fail.";
+        tip = Text::tr("Some websites cut passwords at 32 or 64 characters. Check the site's limit, or signing in may fail.");
     } else if (!options_.symbols) {
-        tip = "Symbols make every character harder to guess. Turn them on unless the website refuses them.";
+        tip = Text::tr("Symbols make every character harder to guess. Turn them on unless the website refuses them.");
     } else if (options_.exclude_similar) {
-        tip = "Leaving out look-alike characters helps when you'll type the password by hand.";
+        tip = Text::tr("Leaving out look-alike characters helps when you'll type the password by hand.");
     } else {
-        tip = "Use a different password for every website. If one site leaks, your other accounts stay safe.";
+        tip = Text::tr("Use a different password for every website. If one site leaks, your other accounts stay safe.");
     }
     tipText_->setText(tip);
     fitRightColumn();
@@ -1731,13 +1733,13 @@ void GeneratorPage::syncControls() {
         toggle.row->setEnabled(on);
     }
     for (CheckRow* kind : {upper_, lower_, digits_, symbols_}) {
-        kind->setToolTip(kind->isEnabled() ? QString() : "At least one kind of character must stay on");
+        kind->setToolTip(kind->isEnabled() ? QString() : Text::tr("At least one kind of character must stay on"));
     }
     for (Stepper& stepper : steppers_) {
         const bool on = !stepper.enabled || stepper.enabled();
         stepper.value->setValue(*stepper.target);
         stepper.row->setEnabled(on);
-        stepper.row->setToolTip(on ? QString() : "Switch this kind of character on first");
+        stepper.row->setToolTip(on ? QString() : Text::tr("Switch this kind of character on first"));
         stepper.less->setEnabled(on && *stepper.target > stepper.low);
         stepper.more->setEnabled(on && *stepper.target < stepper.high);
     }
@@ -1759,7 +1761,7 @@ void GeneratorPage::syncControls() {
         keepFocusHere(customSeparator_);
     }
     customSeparator_->setVisible(custom);
-    shapePreview_->setText("Shape:  " + shapeOfPassphrase());
+    shapePreview_->setText(Text::tr("Shape:  ") + shapeOfPassphrase());
     if (tipText_ != nullptr) {
         updateTip();
     }
@@ -1768,20 +1770,20 @@ void GeneratorPage::syncControls() {
     int low = core::kMinPasswordLength;
     int high = core::kMaxPasswordLength;
     int value = options_.length;
-    QString title = "Password Length";
-    QString caption = "Length: %1 characters";
+    QString title = Text::tr("Password Length");
+    QString caption = Text::tr("Length: %1 characters");
     if (mode_ == Mode::Passphrase) {
         low = core::kMinWords;
         high = core::kMaxWords;
         value = passphrase_.words;
-        title = "Number of Words";
-        caption = "%1 words";
+        title = Text::tr("Number of Words");
+        caption = Text::tr("%1 words");
     } else if (mode_ == Mode::Pin) {
         low = core::kMinPinLength;
         high = core::kMaxPinLength;
         value = pin_.digits;
-        title = "PIN Length";
-        caption = "%1 digits";
+        title = Text::tr("PIN Length");
+        caption = Text::tr("%1 digits");
     }
     lengthSlider_->setRange(low, high);
     lengthSlider_->setValue(value);
@@ -1802,7 +1804,7 @@ QString GeneratorPage::shapeOfPassphrase() const {
         QString word;
         switch (passphrase_.capitalization) {
         case Capitalization::None: word = "word"; break;
-        case Capitalization::FirstLetter: word = "Word"; break;
+        case Capitalization::FirstLetter: word = Text::tr("Word"); break;
         case Capitalization::AllCaps: word = "WORD"; break;
         case Capitalization::Alternate: word = i % 2 == 1 ? "WORD" : "word"; break;
         case Capitalization::OneWord: word = i == 1 ? "WORD" : "word"; break;
@@ -1837,7 +1839,7 @@ QString GeneratorPage::shapeOfPassphrase() const {
         shape += pieces[i];
     }
     if (passphrase_.pad_to_length > shape.size()) {
-        shape += QString("!…  (padded to %1)").arg(passphrase_.pad_to_length);
+        shape += QString(Text::tr("!…  (padded to %1)")).arg(passphrase_.pad_to_length);
     }
     return shape;
 }
@@ -1870,7 +1872,7 @@ void GeneratorPage::generate(bool animate) {
     core::GeneratedPassword result = make();
     wipeCurrent();
     if (result.error != core::GeneratorError::None) {
-        passwordText_->setText("Couldn't make a password: " + problemText(result.error));
+        passwordText_->setText(Text::tr("Couldn't make a password: ") + problemText(result.error));
         updateAnalysis();
         return;
     }
@@ -1882,13 +1884,13 @@ void GeneratorPage::generate(bool animate) {
     // Its description for Recent Generations (nothing secret): the size, and the preset it came from.
     const int size = static_cast<int>(current_.size());
     QString source = savedActive_ >= 0 ? saved_[static_cast<std::size_t>(savedActive_)].name
-                                       : QString(preset_ == Preset::Strong      ? "Strong"
-                                                 : preset_ == Preset::Memorable ? "Memorable"
+                                       : QString(preset_ == Preset::Strong      ? Text::tr("Strong")
+                                                 : preset_ == Preset::Memorable ? Text::tr("Memorable")
                                                  : preset_ == Preset::Pin       ? "PIN"
-                                                                                : "Custom");
-    currentShape_ = mode_ == Mode::Passphrase ? QString("%1 words").arg(passphrase_.words)
-                    : mode_ == Mode::Pin      ? QString("%1 digits").arg(size)
-                                              : QString("%1 characters").arg(size);
+                                                                                : Text::tr("Custom"));
+    currentShape_ = mode_ == Mode::Passphrase ? QString(Text::tr("%1 words")).arg(passphrase_.words)
+                    : mode_ == Mode::Pin      ? QString(Text::tr("%1 digits")).arg(size)
+                                              : QString(Text::tr("%1 characters")).arg(size);
     currentShape_ += QString::fromUtf8(" · ") + source;
     currentStrength_ = core::strength_for(entropy_);
     scramble_->stop();
@@ -1926,8 +1928,8 @@ void GeneratorPage::updateAnalysis() {
 
     const bool strong = a.strength >= core::Strength::Strong;
     const QString values[] = {QString::number(a.length), QString("%1 / 4").arg(a.character_types),
-                              QString(approximate_ ? "~ %1 bits" : "%1 bits").arg(std::lround(a.entropy_bits)),
-                              "~ " + QString::fromStdString(core::describe_duration(a.crack_seconds))};
+                              QString(approximate_ ? Text::tr("~ %1 bits") : Text::tr("%1 bits")).arg(std::lround(a.entropy_bits)),
+                              QStringLiteral("~ ") + describeDuration(a.crack_seconds)};
     const bool good[] = {a.length >= 12, a.character_types >= 3, strong, strong};
     for (int i = 0; i < 4; ++i) {
         analysisValues_[i]->setText(current_.empty() ? QString() : values[i]);
@@ -1944,7 +1946,7 @@ void GeneratorPage::copyCurrent() {
     if (current_.empty()) {
         return;
     }
-    remember("Copied");
+    remember(Text::tr("Copied"));
     copiedCount_ = std::min(copiedCount_ + 1, kMaxSessionCount + 1);  // stops just past the cap
     updateSummary();
     emit copyRequested(QString::fromStdString(current_));
@@ -1955,7 +1957,7 @@ void GeneratorPage::saveCurrent() {
         return;
     }
     handOverBefore_ = actionOfCurrent();
-    handOverId_ = remember("In a new credential, not saved yet");
+    handOverId_ = remember(Text::tr("In a new credential, not saved yet"));
     emit saveRequested(QString::fromStdString(current_));
 }
 
@@ -1965,16 +1967,16 @@ void GeneratorPage::showSaveMenu() {
     }
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    QAction* asNew = menu->addAction(icon("plus", QColor(palette::kTextSecondary), 16), "Save as a new credential");
+    QAction* asNew = menu->addAction(icon("plus", QColor(palette::kTextSecondary), 16), Text::tr("Save as a new credential"));
     asNew->setShortcut(QKeySequence::Save);
-    QAction* update = menu->addAction(icon("pencil", QColor(palette::kTextSecondary), 16), "Update an existing credential\u2026");
+    QAction* update = menu->addAction(icon("pencil", QColor(palette::kTextSecondary), 16), Text::tr("Update an existing credential\u2026"));
     connect(asNew, &QAction::triggered, this, &GeneratorPage::saveCurrent);
     connect(update, &QAction::triggered, this, [this] {
         if (current_.empty()) {
             return;
         }
         handOverBefore_ = actionOfCurrent();
-        handOverId_ = remember("Choosing a credential\u2026");
+        handOverId_ = remember(Text::tr("Choosing a credential\u2026"));
         emit updateRequested(QString::fromStdString(current_));
     });
     menu->setMinimumWidth(saveButton_->width());
@@ -1988,11 +1990,11 @@ void GeneratorPage::optionsTouched() {
     core::wipe_secret(trial.password);
     QString note;
     if (problem) {
-        note = "These options can't make a password: " + problemText(trial.error);
+        note = Text::tr("These options can't make a password: ") + problemText(trial.error);
     } else if (!current_.empty()) {
-        note = "Options changed. Press Generate Password to use them.";
+        note = Text::tr("Options changed. Press Generate Password to use them.");
     } else {
-        note = "Press Generate Password to make one.";
+        note = Text::tr("Press Generate Password to make one.");
     }
     staleNote_->setText(note);
     staleNote_->setProperty("warning", problem);
@@ -2012,7 +2014,7 @@ std::uint64_t GeneratorPage::remember(const QString& action) {
 
 void GeneratorPage::noteHandOver(const QString& action) {
     // Not saved after all: it goes back to what it said before (e.g. "Copied"), if anything.
-    const bool notSaved = action == "Not saved";
+    const bool notSaved = action == Text::tr("Not saved");
     const QString text = notSaved && !handOverBefore_.isEmpty() ? handOverBefore_ : action;
     if (action.startsWith("Saved to")) {
         savedCount_ = std::min(savedCount_ + 1, kMaxSessionCount + 1);  // stops just past the cap
@@ -2034,15 +2036,15 @@ QString GeneratorPage::actionOfCurrent() const {
 
 namespace {
 QString inCredential(const QString& title) {
-    return title.isEmpty() ? QString("In a new credential, not saved yet")
-                           : QString::fromUtf8("In \u201c%1\u201d, not saved yet").arg(title);
+    return title.isEmpty() ? QString(Text::tr("In a new credential, not saved yet"))
+                           : Text::tr("In \u201c%1\u201d, not saved yet").arg(title);
 }
 }  // namespace
 
 void GeneratorPage::handOverMade(const std::string& password, const QString& shape, core::Strength strength,
                                  const QString& title) {
     if (handOverId_ != 0) {
-        history_.set_action(handOverId_, (handOverBefore_.isEmpty() ? QString("Not saved") : handOverBefore_).toStdString());
+        history_.set_action(handOverId_, (handOverBefore_.isEmpty() ? QString(Text::tr("Not saved")) : handOverBefore_).toStdString());
     }
     handOverBefore_.clear();
     if (!keepHistory_) {
@@ -2080,7 +2082,7 @@ void GeneratorPage::refreshHistory() {
         auto* row = new QFrame(historyScroll_->widget());
         row->setObjectName("historyRow");
         const std::int64_t left = std::max<std::int64_t>(0, history_.lifetime() - (now - item.created_at));
-        row->setToolTip(QString("Clears in %1:%2").arg(left / 60).arg(left % 60, 2, 10, QChar('0')));
+        row->setToolTip(QString(Text::tr("Clears in %1:%2")).arg(left / 60).arg(left % 60, 2, 10, QChar('0')));
 
         // The password: dots, or all of it, wrapping over as many lines as it needs.
         auto* text = new QLabel(row);
@@ -2140,9 +2142,9 @@ void GeneratorPage::refreshHistory() {
             drain->start(QAbstractAnimation::DeleteWhenStopped);
         }
 
-        auto* eye = fieldButton(shown ? "eye-off" : "eye", shown ? "Hide" : "Show", row);
+        auto* eye = fieldButton(shown ? "eye-off" : "eye", shown ? Text::tr("Hide") : Text::tr("Show"), row);
         eye->setFixedSize(34, 34);
-        auto* copy = fieldButton("copy", "Copy", row);
+        auto* copy = fieldButton("copy", Text::tr("Copy"), row);
         copy->setFixedSize(34, 34);
         connect(eye, &QToolButton::clicked, this, [this, id, row] {
             growId_ = id;
@@ -2227,9 +2229,9 @@ void GeneratorPage::setHistoryOptions(bool keep, int minutes) {
         revealedId_ = 0;
         handOverId_ = 0;
     }
-    historyEmpty_->setText(keep ? QString("Passwords you copy or save appear here for %1, hidden until you show them.")
-                                      .arg(minutes == 1 ? QString("1 minute") : QString("%1 minutes").arg(minutes))
-                                : QString("Recent Generations is off in Settings > Security & Privacy."));
+    historyEmpty_->setText(keep ? QString(Text::tr("Passwords you copy or save appear here for %1, hidden until you show them."))
+                                      .arg(minutesCount(minutes))
+                                : QString(Text::tr("Recent Generations is off in Settings > Security & Privacy.")));
     refreshHistory();
 }
 
@@ -2250,7 +2252,7 @@ void GeneratorPage::applyDefaults() {
             return;
         }
     }
-    choosePreset(defaultPreset_ == "Memorable" ? Preset::Memorable
+    choosePreset(defaultPreset_ == Text::tr("Memorable") ? Preset::Memorable
                  : defaultPreset_ == "PIN"     ? Preset::Pin
                                                : Preset::Strong);
 }

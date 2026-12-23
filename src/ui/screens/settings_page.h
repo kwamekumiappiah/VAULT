@@ -133,6 +133,7 @@ private:
     std::vector<QPushButton*> themeTiles_;  // Light, System, Dark (the right column)
     QComboBox* themeMode_ = nullptr;        // the same choice, in the Appearance section
     QComboBox* animations_ = nullptr;
+    QComboBox* language_ = nullptr;  // L3: "system" or a code from core::kLanguages
     ToggleSwitch* startWithWindows_ = nullptr;  // Application (M17)
     ToggleSwitch* startMinimized_ = nullptr;
     ToggleSwitch* notifications_ = nullptr;

@@ -22,7 +22,7 @@ int main() {
         }
     }
     CHECK(format_preferences(Preferences{ThemeChoice::Light, MotionChoice::Off}) ==
-          "theme=light\nanimations=off\nstart_minimized=no\nclose_to_tray=no\nnotifications=yes\n");
+          "theme=light\nanimations=off\nstart_minimized=no\nclose_to_tray=no\nnotifications=yes\nlanguage=system\n");
 
     // The tray choices: each one round-trips, and the other words for yes and no are read too.
     Preferences tray;
@@ -55,5 +55,26 @@ int main() {
     CHECK(!backup_reminder_due(now - 30 * day, now, true));
     CHECK(backup_reminder_due(now - 30 * day - 1, now, true));
     CHECK(!backup_reminder_due(now - 2 * day, now, true));
+    // --- L3: the language ---
+    {
+        Preferences chosen;
+        CHECK(chosen.language == "system");
+        chosen.language = "fr";
+        CHECK(parse_preferences(format_preferences(chosen)).language == "fr");
+        CHECK(parse_preferences("language=DE\n").language == "de");
+        CHECK(parse_preferences("language=klingon\n").language == "system");  // unknown: the default
+        chosen.language = "xx";
+        CHECK(format_preferences(chosen).find("language=system") != std::string::npos);
+
+        CHECK(pick_language("es", {"fr-FR"}) == "es");
+        CHECK(pick_language("system", {"fr-CA", "en-US"}) == "fr");
+        CHECK(pick_language("system", {"ja-JP", "de-DE"}) == "de");  // the first VAULT has
+        CHECK(pick_language("system", {"pt-PT"}) == "pt");
+        CHECK(pick_language("system", {"pt_BR"}) == "pt");
+        CHECK(pick_language("system", {"ja-JP"}) == "en");
+        CHECK(pick_language("system", {}) == "en");
+        CHECK(pick_language("xx", {"es-MX"}) == "es");
+    }
+
     return vault::test::result();
 }

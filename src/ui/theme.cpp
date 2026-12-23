@@ -376,7 +376,6 @@ QLabel#editorCheck           { color: @text-muted; font-size: @size-caption; fon
 QLabel#editorCheck[met="true"] { color: @text-secondary; }
 QLabel#editorCounter         { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#editorCounter[over="true"] { color: @danger; }
-QLabel#editorFootnote        { color: @text-muted; font-size: @size-caption; font-weight: @weight-caption; }
 QLabel#fieldError[state="hint"] { color: @warning; }
 QListView#completerPopup     { background-color: @bg-elevated; border: 1px solid @border-default; padding: 4px;
                                color: @text-primary; font-size: @size-body; outline: none; }

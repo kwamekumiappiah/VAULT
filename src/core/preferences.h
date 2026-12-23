@@ -10,11 +10,13 @@
 //   start_minimized=no  yes: when Windows starts VAULT (Start with Windows), it waits in the tray
 //   close_to_tray=no    yes: the window's close button hides VAULT to the tray instead of quitting
 //   notifications=yes   small Windows pop-ups from the tray (never a password, name or website)
+//   language=system     system (Windows' display language, if VAULT has it), en, fr, es, de or pt (L3)
 // Unknown lines and values are ignored, so a damaged or older file only gives the defaults.
 
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace vault::core {
 
@@ -27,7 +29,17 @@ struct Preferences {
     bool start_minimized = false;
     bool close_to_tray = false;
     bool notifications = true;
+    std::string language = "system";  // "system" or one of kLanguages
 };
+
+// The languages VAULT speaks (L3): English, French, Spanish, German, Portuguese (Brazil).
+inline constexpr const char* kLanguages[] = {"en", "fr", "es", "de", "pt"};
+[[nodiscard]] bool is_language(const std::string& code);
+
+// The language to show: `choice` if it is one of kLanguages; for "system", the first of
+// Windows' display languages (`windows`, most preferred first, e.g. "fr-CA", "en-US") that VAULT
+// has, by its main part ("fr-CA" -> "fr", "pt-PT" -> "pt"); otherwise English.
+[[nodiscard]] std::string pick_language(const std::string& choice, const std::vector<std::string>& windows);
 
 [[nodiscard]] std::string format_preferences(const Preferences& preferences);
 [[nodiscard]] Preferences parse_preferences(std::string_view text);

@@ -80,6 +80,13 @@ int main() {
 
     // Time in plain words.
     const std::int64_t now = 1'000'000'000;
+    // L3: the parts the UI words in its language.
+    using Unit = vault::core::TimeAgo::Unit;
+    CHECK(vault::core::time_ago_parts(now, now).unit == Unit::JustNow);
+    CHECK(vault::core::time_ago_parts(now - 5 * 60, now).unit == Unit::Minutes && vault::core::time_ago_parts(now - 5 * 60, now).count == 5);
+    CHECK(vault::core::time_ago_parts(now - 30 * 60 * 60, now).unit == Unit::Yesterday);
+    CHECK(vault::core::time_ago_parts(now - 3 * 24 * 60 * 60, now).count == 3);
+    CHECK(vault::core::time_ago_parts(now - 800LL * 24 * 60 * 60, now).unit == Unit::Years);
     CHECK(time_ago(now, now) == "just now");
     CHECK(time_ago(now + 50, now) == "just now");  // the future
     CHECK(time_ago(now - 59, now) == "just now");
