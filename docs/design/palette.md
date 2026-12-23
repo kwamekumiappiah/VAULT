@@ -25,6 +25,7 @@ Defined by the project owner (2026-12-15). Change colours here first, then in co
     --text-secondary: #B8C7DA;
     --text-muted: #7E91AA;
     --text-disabled: #52647A;
+    --text-on-accent: #FFFFFF;   /* M17: text and icons on a blue or red fill, in both themes */
 
     /* Status */
     --success: #22C55E;
@@ -42,6 +43,33 @@ Defined by the project owner (2026-12-15). Change colours here first, then in co
     --glow-cyan: #16C8FF;
 }
 ```
+
+## Light theme (M17)
+Settings → Appearance → Theme: Dark (the set above, VAULT's own look), Light, or Follow Windows.
+The same names, with these values in the light theme (`src/ui/palette.cpp` holds both sets).
+Blue stays the same; the status colours are darker so they read on white. Names that share a
+colour in the dark set (primary and glow-blue, sky and info, cyan and glow-cyan) share it here too.
+
+| Name | Light | Name | Light |
+|---|---|---|---|
+| color-primary | #0865F5 | text-primary | #0B1728 |
+| color-blue | #2563EB | text-secondary | #334155 |
+| color-cyan | #0891B2 | text-muted | #64748B |
+| color-sky | #0284C7 | text-disabled | #A0AEC0 |
+| color-deep-blue | #DBEAFE | text-on-accent | #FFFFFF |
+| bg-main | #F3F6FB | success | #16A34A |
+| bg-deep | #E9EFF7 | warning | #D97706 |
+| bg-secondary | #FFFFFF | danger | #DC2626 |
+| bg-panel | #FFFFFF | info | #0284C7 |
+| bg-elevated | #EEF3FA | favorite | #EAB308 |
+| bg-card | #E4ECF6 | border-default | #CBD5E1 |
+| glow-blue | #0865F5 | border-subtle | #E2E8F0 |
+| glow-cyan | #0891B2 | | |
+
+- **Light is white light in both themes:** the glass's sheen and the banners' streaks use
+  `text-on-accent` (white), never `text-primary`, which is near-black in the light theme.
+- **Text on blue or red** (primary and danger buttons, the chosen page, badges) uses
+  `text-on-accent`, so it stays white in both themes.
 
 ## Rules for using it
 - **No other colours.** No hex values outside this list in `src/ui/`.

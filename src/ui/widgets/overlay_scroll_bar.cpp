@@ -76,6 +76,12 @@ void OverlayScrollBar::reveal() {
     if (maximum() <= minimum()) {
         return;  // nothing to scroll
     }
+    if (!area_->isVisible()) {
+        // Its list isn't on screen (e.g. another Settings section, which shares the card): its
+        // size there is meaningless, and it once showed as a tiny stray box over the text.
+        hide();
+        return;
+    }
     place();
     show();
     hideTimer_->start();

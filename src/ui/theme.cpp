@@ -229,7 +229,7 @@ QLabel#tabBadge[active="true"] { background-color: @glass-accent-bottom; }
 QLineEdit#listSearch         { padding-left: 44px; padding-right: 10px; background-color: @glass-raised;
                                border-color: @glass-line; font-size: @size-subtitle; font-weight: @weight-subtitle; }
 QLineEdit#listSearch:focus   { border-color: @color-cyan; background-color: @glass-hover; }
-QLabel#keycap                { background-color: @bg-elevated; border-radius: 7px; padding: 3px 9px;
+QLabel#keycap                { background-color: @bg-elevated; border: 1px solid @glass-line; border-radius: 7px; padding: 3px 9px;
                                color: @text-secondary; font-size: @size-label; font-weight: @weight-caption; }
 QToolButton#listTool         { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }  /* like the search box */
 QToolButton#listTool:hover   { background-color: @glass-hover; }
@@ -254,7 +254,7 @@ QLabel#listFooter            { color: @text-secondary; font-size: @size-subtitle
 QFrame#detailHeader          { background: transparent; border: none; }  /* W3: straight on the item's banner */
 QFrame#detailHeader QLabel   { background: transparent; }
 QLabel#detailSubtitle        { color: @text-secondary; font-size: @size-secondary; font-weight: @weight-secondary; }
-QFrame#actionBar             { background-color: @glass-raised; border: 1px solid @glass-line; border-radius: 10px; }
+QFrame#actionBar             { background-color: @glass-solid; border: 1px solid @glass-line; border-radius: 10px; }  /* over the banner: darker, less see-through */
 QToolButton#actionButton, QToolButton#fieldButton { background: transparent; border: none; border-radius: 8px; outline: none; }
 QToolButton#actionButton:hover:enabled, QToolButton#fieldButton:hover:enabled { background-color: @bg-card; }
 QToolButton#actionButton:focus, QToolButton#fieldButton:focus { border: 1px solid @color-cyan; }
@@ -321,7 +321,7 @@ QPushButton#securityAction:pressed  { background-color: @bg-card; }
 QPushButton#securityAction:focus    { outline: none; border-color: @color-cyan; }
 QPushButton#securityAction[primary="true"]       { background-color: @color-primary; border-color: @color-primary; color: @text-on-accent; }
 QPushButton#securityAction[primary="true"]:hover { background-color: @color-blue; border-color: @color-cyan; }
-QPushButton#securityAction[primary="true"]:disabled { background-color: @color-deep-blue; border-color: @color-deep-blue;
+QPushButton#securityAction[primary="true"]:disabled { background-color: @color-deep-blue; border-color: @color-blue;
                                                       color: @text-secondary; }
 QPushButton#securityLink     { background: transparent; border: none; padding: 0; color: @color-sky;
                                font-size: @size-secondary; font-weight: @weight-secondary; }

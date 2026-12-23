@@ -327,7 +327,9 @@ private:
     void auditStep();
     void updateHealth();                        // queue what changed, then refresh the cards and page
     void openSecurity();                        // the Security Center (R5)
-    void showSecurityState();                   // the Security Center shows report_ and the settings
+    void showSecurityState();
+    // The score shown (core::overall_score): at most 99 while any check or credential needs a look.
+    [[nodiscard]] std::optional<int> overallScore() const;                   // the Security Center shows report_ and the settings
     // Review (Security Center, Insights): All Items, narrowed down by this search, e.g. "is:weak".
     void review(const QString& filter);
     class VaultHealthCard* healthCard_ = nullptr;

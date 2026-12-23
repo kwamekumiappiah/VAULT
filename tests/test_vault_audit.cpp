@@ -283,6 +283,34 @@ int main() {
         }
     }
 
+    // --- M17: the overall score is 100 only when nothing needs a look ---
+    {
+        AuditReport fine;
+        fine.score = 100;
+        SecurityChecks good;
+        good.master = CheckState::Pass;
+        good.uniqueness = CheckState::Pass;
+        good.recovery = CheckState::Pass;
+        CHECK(overall_score(fine, good, CheckState::Pass) == 100);
+        CHECK(overall_score(AuditReport{}, good, CheckState::Pass) == std::nullopt);  // nothing checked yet
+        SecurityChecks noLock = good;
+        noLock.auto_lock = CheckState::Warn;
+        CHECK(overall_score(fine, noLock, CheckState::Pass) == 99);   // auto-lock off
+        SecurityChecks weakMaster = good;
+        weakMaster.master = CheckState::Warn;
+        CHECK(overall_score(fine, weakMaster, CheckState::Pass) == 99);
+        CHECK(overall_score(fine, good, CheckState::Warn) == 99);     // no recent backup
+        SecurityChecks unknown = good;
+        unknown.master = CheckState::Pending;                         // not known is not a problem
+        CHECK(overall_score(fine, unknown, CheckState::Pass) == 100);
+        AuditReport oldOne = fine;
+        oldOne.old.push_back(7);                                      // an old password: an issue
+        CHECK(overall_score(oldOne, good, CheckState::Pass) == 99);
+        AuditReport lower = fine;
+        lower.score = 80;
+        CHECK(overall_score(lower, noLock, CheckState::Pass) == 80);  // below 99 it stays as it is
+    }
+
     // --- R5: percentages, health words ---
     {
         CHECK(percent_tenths(24, 28) == 857);  // 85.7%

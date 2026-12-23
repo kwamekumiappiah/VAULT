@@ -282,10 +282,12 @@ SecurityChecksCard::SecurityChecksCard(QWidget* parent) : QWidget(parent) {
     static_assert(std::size(icons) == std::tuple_size_v<decltype(rows_)>);
     static_assert(std::size(tips) == std::tuple_size_v<decltype(rows_)>);
     for (std::size_t i = 0; i < rows_.size(); ++i) {
-        auto* line = new QFrame(this);
-        line->setObjectName("divider");
-        line->setFixedHeight(1);
-        layout->addWidget(line);
+        if (i > 0) {  // lines between the rows only, none under the title
+            auto* line = new QFrame(this);
+            line->setObjectName("divider");
+            line->setFixedHeight(1);
+            layout->addWidget(line);
+        }
 
         Row& row = rows_[i];
         auto* host = new QWidget(this);

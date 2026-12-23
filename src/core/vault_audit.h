@@ -145,6 +145,13 @@ struct SecurityChecks {
 inline constexpr int kBackupDueDays = 30;
 [[nodiscard]] CheckState backup_check(std::int64_t last_backup_at, std::int64_t now);
 
+// The score Vault Health and the Security Center show: the passwords' score, but 100 only when
+// nothing needs a look. Any credential with an issue, or any check that warns or fails (master
+// password, auto-lock, reuse, data integrity, recovery key, `backup`), keeps it at 99 at most.
+// Empty while nothing is checked (like AuditReport::score).
+[[nodiscard]] std::optional<int> overall_score(const AuditReport& report, const SecurityChecks& checks,
+                                               CheckState backup);
+
 // The ids for is:weak, is:fair and is:reused (see core/search.h).
 [[nodiscard]] PasswordFlags password_flags(const AuditReport& report);
 

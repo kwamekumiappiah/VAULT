@@ -303,8 +303,17 @@ void VaultHealthCard::setState(const HealthState& state) {
     issuesRow_->setProperty("link", !fine);
     issuesRow_->setCursor(fine ? Qt::ArrowCursor : Qt::PointingHandCursor);
     issuesRow_->setFocusPolicy(fine ? Qt::NoFocus : Qt::TabFocus);
-    issuesRow_->style()->unpolish(issuesRow_);
-    issuesRow_->style()->polish(issuesRow_);
+    if (fine && issuesRow_->hasFocus()) {
+        issuesRow_->clearFocus();
+    }
+    // The text's colour hangs on the row's state ("link", hover, focus): Qt works it out again
+    // only for the widget that is re-polished, so the text is re-polished too, or it could stay
+    // in the link's blue after the last issue is fixed.
+    for (QWidget* part : {static_cast<QWidget*>(issuesRow_), static_cast<QWidget*>(issuesText_)}) {
+        part->style()->unpolish(part);
+        part->style()->polish(part);
+        part->update();
+    }
     issuesRow_->setToolTip(fine ? QString() : QString("Open the Security page"));
 }
 

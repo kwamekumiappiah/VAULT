@@ -84,6 +84,10 @@ opened); they never decorate or slow a task down.
 | Imported (B2) | "Imported N items" with Undo, like a delete's Undo message | the toast's own |
 | Recovery key dialog (R6) | The master-password step cross-fades into the new code (`crossFade`) | `kFast` |
 
+## Animations setting (M17)
+Settings → Appearance → Animations: Follow Windows (its "Animation effects" switch, read each time), On or Off.
+Every animation checks `motion::enabled()` first and, when it is off, jumps straight to its end.
+
 ## Ideas for later (suggest these when working on the area)
 - **Toast:** slides up and fades in; fades out when done.
 - **Unlock → Vault:** short fade or slide between the screens; a gentle shake on a wrong password (M16).

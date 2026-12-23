@@ -187,9 +187,10 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     header->setObjectName("detailHeader");
     header_ = header;
     monogram_ = new EntryIconLabel(kMonogramSide, header);
-    title_ = new QLabel(header);
+    // Shortened with "..." as it is painted, at the width it has then: never at a width it had a
+    // moment ago (which once left a long title as "S..." until another item was chosen).
+    title_ = new ElidedLabel(QString(), header);
     title_->setObjectName("detailTitle");
-    title_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     subtitle_ = new ElidedLabel(QString(), header);
     subtitle_->setObjectName("detailSubtitle");
     auto* names = new QVBoxLayout;
@@ -494,7 +495,14 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     openUrl_->setToolTip(openable ? QString("Open in your browser")
                                   : QString("Only web addresses (http:// or https://) can be opened"));
     copyUrl_->setEnabled(!entry.url.empty());
-    username_->setText(QString::fromStdString(entry.username));
+    // No username: says so, in the muted colour (QLabel#fieldValue[empty="true"]).
+    const bool noUsername = entry.username.empty();
+    username_->setText(noUsername ? QString("(no username)") : QString::fromStdString(entry.username));
+    if (username_->property("empty").toBool() != noUsername) {
+        username_->setProperty("empty", noUsername);
+        username_->style()->unpolish(username_);
+        username_->style()->polish(username_);
+    }
     copyUsername_->setEnabled(!entry.username.empty());
     copyPassword_->setEnabled(hasPassword_);
     showPassword_->setEnabled(hasPassword_);
@@ -582,11 +590,7 @@ void EntryDetail::moveUnderline(bool animate) {
 }
 
 void EntryDetail::fitTitle() {
-    const QFontMetrics metrics(title_->font());
-    const int room = std::max(40, title_->width());
-    const QString shown = metrics.elidedText(fullTitle_, Qt::ElideRight, room);
-    title_->setText(shown);
-    title_->setToolTip(shown == fullTitle_ ? QString() : fullTitle_);
+    title_->setText(fullTitle_);  // the label shortens it itself, as it paints (ElidedLabel)
 }
 
 void EntryDetail::showEvent(QShowEvent* event) {

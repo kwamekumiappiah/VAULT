@@ -209,6 +209,17 @@ CheckState backup_check(std::int64_t last_backup_at, std::int64_t now) {
     return last_backup_at > 0 && now - last_backup_at < kDue ? CheckState::Pass : CheckState::Warn;
 }
 
+std::optional<int> overall_score(const AuditReport& report, const SecurityChecks& checks, CheckState backup) {
+    if (!report.score) {
+        return std::nullopt;
+    }
+    const auto problem = [](CheckState state) { return state == CheckState::Warn || state == CheckState::Fail; };
+    const bool anything = report.issues() > 0 || !report.unreadable.empty() || problem(checks.master) ||
+                          problem(checks.encryption) || problem(checks.auto_lock) || problem(checks.uniqueness) ||
+                          problem(checks.integrity) || problem(checks.recovery) || problem(backup);
+    return anything ? std::min(*report.score, 99) : *report.score;
+}
+
 PasswordFlags password_flags(const AuditReport& report) {
     PasswordFlags flags;
     flags.weak.insert(report.weak.begin(), report.weak.end());

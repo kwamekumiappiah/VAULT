@@ -2827,7 +2827,7 @@ void VaultScreen::updateHealth() {
     }
 
     HealthState state;
-    state.score = report_.score;
+    state.score = overallScore();  // 100 only when nothing at all needs a look (M17)
     state.checking = checking;
     state.issues = report_.issues();
     state.master = masterStrength_;
@@ -2845,11 +2845,20 @@ void VaultScreen::showSecurityState() {
     }
     SecurityState state;
     state.report = report_;
+    state.report.score = overallScore();
     state.master = masterStrength_;
     state.autoLockMinutes = autoLockMinutes_;
     state.recoveryKey = session_ != nullptr && session_->has_recovery_key();
     state.lastBackupAt = session_ != nullptr && session_->is_unlocked() ? session_->settings().last_backup_at : 0;
     security_->setState(state);
+}
+
+std::optional<int> VaultScreen::overallScore() const {
+    const bool open = session_ != nullptr && session_->is_unlocked();
+    const core::SecurityChecks checks = core::security_checks(report_, masterStrength_, autoLockMinutes_,
+                                                              open && session_->has_recovery_key());
+    const std::int64_t lastBackup = open ? session_->settings().last_backup_at : 0;
+    return core::overall_score(report_, checks, core::backup_check(lastBackup, QDateTime::currentSecsSinceEpoch()));
 }
 
 void VaultScreen::recoveryKeyChanged() {

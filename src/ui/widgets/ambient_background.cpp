@@ -253,17 +253,15 @@ QPixmap AmbientBackground::bannerPicture(const QSize& size) const {
     down.setColorAt(1.0, Qt::transparent);
     painter.fillRect(QRectF(QPointF(0, 0), area), down);
 
-    // Darken the left a little, where "My Vault" sits, so the text reads clearly.
-    painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-    QLinearGradient shade(0, 0, area.width() * 0.50, 0);
-    shade.setColorAt(0.0, glass::tint(palette::kBgMain, 0.75));
-    shade.setColorAt(0.55, glass::tint(palette::kBgMain, 0.45));
-    shade.setColorAt(1.0, Qt::transparent);
-    painter.fillRect(QRectF(QPointF(0, 0), area), shade);
-    if (palette::theme() == palette::Theme::Light) {
-        // The picture is a night sky: in the light theme a pale veil over it keeps it a soft,
-        // light picture, so no dark patch shows through the top of the panels (M17).
-        painter.fillRect(QRectF(QPointF(0, 0), area), glass::tint(palette::kBgMain, 0.78));
+    // Darken the left a little, where "My Vault" sits, so the text reads clearly. Only in the dark
+    // theme: in the light one the picture is shown as it is, with no shade over it (M17).
+    if (palette::theme() == palette::Theme::Dark) {
+        painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        QLinearGradient shade(0, 0, area.width() * 0.50, 0);
+        shade.setColorAt(0.0, glass::tint(palette::kBgMain, 0.75));
+        shade.setColorAt(0.55, glass::tint(palette::kBgMain, 0.45));
+        shade.setColorAt(1.0, Qt::transparent);
+        painter.fillRect(QRectF(QPointF(0, 0), area), shade);
     }
     painter.end();
     return QPixmap::fromImage(picture);
