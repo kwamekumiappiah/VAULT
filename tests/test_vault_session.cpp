@@ -164,7 +164,7 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.remember_searches == b.remember_searches && a.recent_generations == b.recent_generations &&
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
            a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
-           a.show_tooltips == b.show_tooltips;
+           a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons;
 }
 
 GeneratorPreset preset(const std::string& name, GeneratorPreset::Kind kind, int length) {
@@ -483,6 +483,7 @@ int main() {
         custom.password_length = 32;
         custom.passphrase_words = 7;
         custom.show_tooltips = false;
+        custom.show_website_icons = false;
         CHECK(same_settings(sanitized(custom), custom));  // every value is a real choice
         CHECK(s.save_settings(custom).ok());
         CHECK(same_settings(s.settings(), custom));
@@ -512,6 +513,41 @@ int main() {
         CHECK(s.save_presets({}).ok());
         CHECK(reopen(s, path));
         CHECK(s.presets().empty());
+
+        // Website icons (W2): kept encrypted, one per site, replaced in place, all deleted at once.
+        CHECK(s.site_icons().empty());
+        site_icon::SiteIcon github;
+        github.host = "github.com";
+        github.checked_at = 1'800'000'000;
+        github.png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 7, 7};
+        site_icon::SiteIcon none;
+        none.host = "example.org";
+        none.checked_at = 1'800'000'100;  // asked; it had no icon
+        CHECK(s.save_site_icon(github).ok());
+        CHECK(s.save_site_icon(none).ok());
+        CHECK(reopen(s, path));
+        CHECK(s.site_icons().size() == 2);
+        CHECK(s.site_icons().count("github.com") == 1 && s.site_icons().at("github.com").png == github.png);
+        CHECK(s.site_icons().count("example.org") == 1 && s.site_icons().at("example.org").png.empty());
+        github.checked_at += 60;
+        github.png.push_back(8);
+        CHECK(s.save_site_icon(github).ok());  // the same site again: replaced, not added
+        CHECK(reopen(s, path));
+        CHECK(s.site_icons().size() == 2 && s.site_icons().at("github.com").png == github.png);
+        site_icon::SiteIcon local;
+        local.host = "printer.local";
+        CHECK(s.save_site_icon(local).code() == ErrorCode::Invalid);
+        CHECK(s.site_icons().size() == 2);
+        CHECK(s.delete_site_icons().ok());
+        CHECK(s.site_icons().empty());
+        CHECK(reopen(s, path));
+        CHECK(s.site_icons().empty());
+        CHECK(s.save_site_icon(none).ok());
+        s.lock();
+        CHECK(s.site_icons().empty());  // nothing kept while locked
+        CHECK(s.save_site_icon(none).code() == ErrorCode::NotUnlocked);
+        CHECK(reopen(s, path));
+        CHECK(s.site_icons().size() == 1);
         s.lock();
     }
 

@@ -129,7 +129,7 @@ void CommandPalette::showEntries(std::vector<PaletteEntry> entries, const QStrin
         picture->setFixedSize(kIconBox, kIconBox);
         picture->setAlignment(Qt::AlignCenter);
         if (entry.kind == PaletteEntry::Kind::Item) {
-            picture->setPixmap(monogramPixmap(entry.title, kIconBox, devicePixelRatioF()));
+            picture->setPixmap(entryIconPixmap(entry.title, entry.website, kIconBox, devicePixelRatioF()));
         } else {
             picture->setObjectName("paletteIcon");
             picture->setPixmap(iconPixmap(entry.icon, QColor(palette::kColorSky), 16));

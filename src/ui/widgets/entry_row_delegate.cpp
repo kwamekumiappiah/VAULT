@@ -309,7 +309,7 @@ void EntryRowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         }
     }
 
-    paintMonogram(*painter, parts.monogram, title);
+    paintEntryIcon(*painter, parts.monogram, title, index.data(EntryListModel::WebsiteRole).toString());
 
     // Title over the website, each cut with "…" if it doesn't fit.
     const QFont titleFont = uiFont(type::kItem);

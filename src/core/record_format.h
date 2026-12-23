@@ -13,6 +13,7 @@
 #include "core/password_generator.h"
 #include "core/secret_bytes.h"
 #include "core/settings.h"
+#include "core/site_icon.h"
 
 // The record format (M14): how one record (a credential's details, its password, a category, the
 // settings, a generator preset) becomes the bytes of a `body` in the database, and back.
@@ -34,6 +35,7 @@
 //   text     n bytes of UTF-8 (checked: invalid UTF-8 and the zero character U+0000 are refused),
 //            no terminating zero
 //   list     (tags) a run of items, each 4 bytes length + that many bytes of UTF-8 text
+//   blob     n raw bytes (W2: a site icon's PNG)
 //
 // Rules a body must keep (the parser refuses anything else; the encoders only write such bodies):
 //   - tags appear in strictly increasing order. This makes each record's bytes unique (one value,
@@ -103,6 +105,7 @@ enum class Kind : std::uint8_t {
     Category = 3,
     Settings = 4,
     GeneratorPreset = 5,
+    SiteIcon = 6,  // W2: one site's icon (or "this site has none"), see site_icon.h
 };
 
 // A credential's details and its place in "My order" (0 = top). `entry.password` is never part of
@@ -131,6 +134,8 @@ struct CategoryRecord {
 // Stores sanitized(settings). Nothing if a number is outside [0, kMaxSmallNumber].
 [[nodiscard]] std::optional<Bytes> encode_settings(const Settings& settings);
 [[nodiscard]] std::optional<Bytes> encode_generator_preset(const GeneratorPreset& preset);
+// Nothing if the host isn't in icon_host()'s form or the PNG isn't one VAULT would keep.
+[[nodiscard]] std::optional<Bytes> encode_site_icon(const site_icon::SiteIcon& icon);
 
 // --- Decoding: nothing (or false) for anything that isn't a well-formed body of that kind. ---
 
@@ -149,6 +154,7 @@ struct CategoryRecord {
 // Returns sanitized() settings, so values read from disk are always in range.
 [[nodiscard]] std::optional<Settings> decode_settings(const Bytes& body);
 [[nodiscard]] std::optional<GeneratorPreset> decode_generator_preset(const Bytes& body);
+[[nodiscard]] std::optional<site_icon::SiteIcon> decode_site_icon(const Bytes& body);
 
 // --- Padding (exposed for tests and for M15, which encrypts the padded body) ---
 

@@ -35,6 +35,7 @@
 #include "ui/motion.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
+#include "ui/widgets/entry_icon_label.h"
 #include "ui/widgets/flow_box.h"
 #include "ui/widgets/tag_input.h"
 
@@ -142,8 +143,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
     headingRow->addWidget(heading_, 1);
     headingRow->addWidget(unsavedDot_);
 
-    previewIcon_ = new QLabel(header);
-    previewIcon_->setFixedSize(44, 44);
+    previewIcon_ = new EntryIconLabel(44, header);
     previewTitle_ = new QLabel(header);
     previewTitle_->setObjectName("editorPreviewTitle");
     previewTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -435,6 +435,7 @@ EntryEditor::EntryEditor(QWidget* parent) : QWidget(parent) {
         });
     }
     connect(url_, &QLineEdit::textEdited, urlTimer_, qOverload<>(&QTimer::start));
+    connect(url_, &QLineEdit::textChanged, this, [this] { updatePreview(); });  // W2: the site's icon, if VAULT has it
     connect(urlTimer_, &QTimer::timeout, this, &EntryEditor::checkWebsite);
     connect(notes_, &QPlainTextEdit::textChanged, this, &EntryEditor::updateNotesCounter);
     connect(favoriteButton_, &QToolButton::clicked, this, [this] {
@@ -711,7 +712,7 @@ void EntryEditor::updatePreview() {
     }
     previewLetter_ = letter;
     previewCategory_ = category;
-    previewIcon_->setPixmap(monogramPixmap(title.isEmpty() ? QString("?") : title, 44, devicePixelRatioF()));
+    previewIcon_->setEntry(title.isEmpty() ? QString("?") : title, url_->text());  // the site's icon if VAULT has it
     previewTitle_->setText(shownTitle);
     previewTitle_->setProperty("placeholder", title.isEmpty());
     previewTitle_->style()->unpolish(previewTitle_);

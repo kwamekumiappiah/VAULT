@@ -31,6 +31,10 @@ struct Settings {
 
     // Appearance
     bool show_tooltips = true;  // explanations when pointing at buttons and rows (R5)
+
+    // Website icons (W2): on by default. While off, VAULT never goes online (the saved icons are
+    // kept, just not shown).
+    bool show_website_icons = true;
 };
 
 // The choices the Settings page offers.

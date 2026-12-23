@@ -30,6 +30,7 @@ int main() {
         CHECK(defaults.password_length == 20);
         CHECK(defaults.passphrase_words == 5);
         CHECK(defaults.show_tooltips);  // explanations on until switched off
+        CHECK(defaults.show_website_icons);  // W2: on; the letter tile stays where no icon is found
 
         Settings privacy;
         privacy.reveal_hide_seconds = 0;  // never stays never

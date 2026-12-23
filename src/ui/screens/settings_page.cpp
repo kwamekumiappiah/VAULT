@@ -492,6 +492,7 @@ QWidget* SettingsPage::buildSecurity() {
     }
     rememberSearches_ = new ToggleSwitch;
     recentGenerations_ = new ToggleSwitch;
+    websiteIcons_ = new ToggleSwitch;
     recentMinutes_ = combo(body, 140);
     for (const int minutes : core::kRecentMinutesChoices) {
         recentMinutes_->addItem(minutes == 1 ? QString("1 minute") : QString("%1 minutes").arg(minutes), minutes);
@@ -506,10 +507,15 @@ QWidget* SettingsPage::buildSecurity() {
                             "The generator page keeps your last copied or saved passwords, hidden as dots.",
                             recentGenerations_, privacy));
     privacy->add(settingRow("clock", "Keep each one for", "Then it is wiped from memory.", recentMinutes_, privacy));
+    privacy->add(settingRow("globe", "Show website icons",
+                            "VAULT asks each site for its own icon (the site learns it was asked from this "
+                            "PC), and checks for a new logo once a day. Off: letters, and VAULT stays offline.",
+                            websiteIcons_, privacy));
     layout->addWidget(privacy);
     connect(revealHide_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
     connect(rememberSearches_, &ToggleSwitch::toggled, this, [this] { changed(); });
     connect(recentGenerations_, &ToggleSwitch::toggled, this, [this] { changed(); });
+    connect(websiteIcons_, &ToggleSwitch::toggled, this, [this] { changed(); });
     connect(recentMinutes_, &QComboBox::currentIndexChanged, this, [this] { changed(); });
 
     layout->addSpacing(8);
@@ -961,6 +967,7 @@ void SettingsPage::setSettings(const core::Settings& settings) {
     lockOnMinimize_->setCheckedNow(settings_.lock_on_minimize);
     rememberSearches_->setCheckedNow(settings_.remember_searches);
     showTooltips_->setCheckedNow(settings_.show_tooltips);
+    websiteIcons_->setCheckedNow(settings_.show_website_icons);
     recentGenerations_->setCheckedNow(settings_.recent_generations);
     recentMinutes_->setCurrentIndex(std::max(0, recentMinutes_->findData(settings_.recent_minutes)));
     {
@@ -1020,6 +1027,7 @@ void SettingsPage::changed() {
     next.lock_on_minimize = lockOnMinimize_->isChecked();
     next.remember_searches = rememberSearches_->isChecked();
     next.show_tooltips = showTooltips_->isChecked();
+    next.show_website_icons = websiteIcons_->isChecked();
     next.recent_generations = recentGenerations_->isChecked();
     next.recent_minutes = recentMinutes_->currentData().toInt();
     next.generator_preset = generatorPreset_->currentData().toString().toStdString();

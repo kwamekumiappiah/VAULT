@@ -527,6 +527,16 @@ Status VaultSession::load(std::vector<storage::StoredRecord>& records) {
             presets_.push_back(std::move(*decoded));
             break;
         }
+        case record::Kind::SiteIcon: {
+            std::optional<site_icon::SiteIcon> decoded = record::decode_site_icon(stored.body);
+            if (!decoded || site_icons_.count(decoded->host) != 0) {
+                return damaged("A website icon in the vault file is damaged");
+            }
+            site_icon_records_[decoded->host] = stored.id;
+            const std::string host = decoded->host;
+            site_icons_[host] = std::move(*decoded);
+            break;
+        }
         case record::Kind::Password:  // passwords belong in the secrets table, never here
             return damaged("A record in the vault file is damaged");
         }
@@ -580,6 +590,14 @@ void VaultSession::clear_contents() {
     category_slots_.clear();
     settings_record_.reset();
     preset_records_.clear();
+    // Which sites the vault holds is private too: wipe the names and images, not just forget them.
+    // (The map's own copies of the names, its keys, can't be wiped in place; they are freed.)
+    for (auto& [host, icon] : site_icons_) {
+        wipe_secret(icon.host);
+        wipe_bytes(icon.png);
+    }
+    site_icons_.clear();
+    site_icon_records_.clear();
     has_recovery_ = false;
     pending_recovery_.reset();
 }
@@ -602,6 +620,9 @@ storage::RecordId VaultSession::fresh_record_id() const {
         }
         for (const auto& [app_id, slot] : category_slots_) {
             taken = taken || slot.record == id;
+        }
+        for (const auto& [host, record] : site_icon_records_) {
+            taken = taken || record == id;
         }
         if (!taken) {
             return id;
@@ -1164,6 +1185,74 @@ Status VaultSession::save_presets(const std::vector<GeneratorPreset>& presets) {
     std::stable_sort(presets_.begin(), presets_.end(),
                      [](const GeneratorPreset& a, const GeneratorPreset& b) { return a.name < b.name; });
     preset_records_ = std::move(records);
+    return Status();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website icons (W2)
+// ---------------------------------------------------------------------------------------------
+
+Status VaultSession::save_site_icon(const site_icon::SiteIcon& icon) {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    std::optional<storage::Bytes> body = record::encode_site_icon(icon);
+    if (!body) {
+        return invalid("A website icon can't be stored");
+    }
+    const auto known = site_icon_records_.find(icon.host);
+    const storage::RecordId record = known != site_icon_records_.end() ? known->second : fresh_record_id();
+    Status status;
+    {
+        storage::Transaction transaction;
+        if (storage::Status begun = storage::Transaction::begin(db_, transaction); !begun.ok()) {
+            status = from_storage(begun, "Could not start saving");
+        }
+        if (status.ok()) {
+            status = from_crypto(vault_file::put_record(db_, key_, record, *body), "Could not save a website icon");
+        }
+        if (status.ok()) {
+            status = from_storage(transaction.commit(), "Could not save a website icon");
+        }
+    }
+    wipe_bytes(*body);
+    if (!status.ok()) {
+        return status;
+    }
+    site_icons_[icon.host] = icon;
+    site_icon_records_[icon.host] = record;
+    return Status();
+}
+
+Status VaultSession::delete_site_icons() {
+    if (Status status = require_unlocked(); !status.ok()) {
+        return status;
+    }
+    Status status;
+    {
+        storage::Transaction transaction;
+        if (storage::Status begun = storage::Transaction::begin(db_, transaction); !begun.ok()) {
+            status = from_storage(begun, "Could not start saving");
+        }
+        for (const auto& [host, record] : site_icon_records_) {
+            if (!status.ok()) {
+                break;
+            }
+            status = from_storage(db_.delete_record(record), "Could not delete a website icon");
+        }
+        if (status.ok()) {
+            status = from_storage(transaction.commit(), "Could not delete the website icons");
+        }
+    }
+    if (!status.ok()) {
+        return status;
+    }
+    for (auto& [host, icon] : site_icons_) {
+        wipe_secret(icon.host);
+        wipe_bytes(icon.png);
+    }
+    site_icons_.clear();
+    site_icon_records_.clear();
     return Status();
 }
 

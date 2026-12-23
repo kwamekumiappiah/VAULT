@@ -28,6 +28,7 @@
 #include "core/password_generator.h"
 #include "ui/dialogs/change_master_dialog.h"
 #include "ui/dialogs/recovery_key_dialog.h"
+#include "ui/services/site_icon_service.h"
 #include "ui/native_window.h"
 #include "ui/screens/setup_screen.h"
 #include "ui/screens/unlock_screen.h"
@@ -80,6 +81,9 @@ AppWindow::AppWindow(QWidget* parent)
     // First, before any screen builds its menus: tooltips and menus get rounded corners, which
     // must be set up before Qt first prepares a menu (see native_window.cpp).
     roundAllPopups(this);
+    // Website icons (W2): made before the screens, which find it through instance(). Off until
+    // the vault's settings say otherwise.
+    new SiteIconService(this);
 
     // The window's background: deep navy with soft blue light, the banner and the panels'
     // glow. The glass panels are see-through, so this shows through them.

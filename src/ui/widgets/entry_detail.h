@@ -23,6 +23,7 @@ namespace vault::ui {
 class FooterDates;  // the footer's "Created: … | Updated: …" (entry_detail.cpp)
 
 class CountdownBar;
+class EntryIconLabel;
 class DetailWelcome;
 
 // The selected entry, like docs/design/reference/vault-main.png:
@@ -81,7 +82,7 @@ private:
     QWidget* content_ = nullptr;
 
     // Header
-    QLabel* monogram_ = nullptr;
+    EntryIconLabel* monogram_ = nullptr;
     QLabel* title_ = nullptr;
     QString fullTitle_;
     QLabel* subtitle_ = nullptr;

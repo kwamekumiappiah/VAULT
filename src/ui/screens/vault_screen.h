@@ -141,6 +141,7 @@ private:
     // cross-fade (tab, sort, filter and sidebar changes; not while typing a search).
     void applyFilter(bool fade = true);
     void refreshVault();     // after a change: sidebar counts, list and filter
+    void requestSiteIcons(); // W2: asks for the icons of sites not asked yet (only while switched on)
     void reloadEntries();    // the entries changed (favourite, last used): list + detail, same selection
     void updateListChrome(); // tab counts, filter chips, footer, empty message
     void refreshListTabs();  // the chosen tab's pill look (text colour, icon colour, glow)

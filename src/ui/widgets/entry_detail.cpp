@@ -31,6 +31,7 @@
 #include "ui/widgets/countdown_bar.h"
 #include "ui/widgets/detail_welcome.h"
 #include "ui/widgets/elided_label.h"
+#include "ui/widgets/entry_icon_label.h"
 
 namespace vault::ui {
 
@@ -183,8 +184,7 @@ EntryDetail::EntryDetail(QWidget* parent) : QWidget(parent) {
     // --- Header card: monogram, title, description, actions ---
     auto* header = new QFrame(content_);
     header->setObjectName("detailHeader");
-    monogram_ = new QLabel(header);
-    monogram_->setFixedSize(kMonogramSide, kMonogramSide);
+    monogram_ = new EntryIconLabel(kMonogramSide, header);
     title_ = new QLabel(header);
     title_->setObjectName("detailTitle");
     title_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -472,7 +472,7 @@ void EntryDetail::showEntry(const core::Entry& entry, const QString& categoryNam
     }
 
     const QString title = QString::fromStdString(entry.title);
-    monogram_->setPixmap(monogramPixmap(title, kMonogramSide, devicePixelRatioF()));
+    monogram_->setEntry(title, QString::fromStdString(entry.url));  // the site's icon, or the letter tile
     fullTitle_ = title;
     fitTitle();
     subtitle_->setText(QString::fromStdString(entry.subtitle));
@@ -625,7 +625,7 @@ void EntryDetail::clear() {
     hasPassword_ = false;
     hidePassword();  // stops any pending reveal
     password_->clear();
-    monogram_->clear();
+    monogram_->clearEntry();
     title_->clear();
     subtitle_->clear();
     url_->clear();

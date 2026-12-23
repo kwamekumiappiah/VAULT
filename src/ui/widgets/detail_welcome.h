@@ -18,8 +18,9 @@ struct WelcomeItem {
     std::int64_t id = 0;
     QString title;
     QString detail;  // "Used 5 min ago", "Edited yesterday"
+    QString website;  // for its icon (W2)
     bool operator==(const WelcomeItem& other) const {
-        return id == other.id && title == other.title && detail == other.detail;
+        return id == other.id && title == other.title && detail == other.detail && website == other.website;
     }
 };
 

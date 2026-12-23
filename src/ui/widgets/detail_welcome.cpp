@@ -16,6 +16,7 @@
 #include "ui/painting.h"
 #include "ui/palette.h"
 #include "ui/widgets/elided_label.h"
+#include "ui/widgets/entry_icon_label.h"
 #include "ui/widgets/flow_box.h"
 
 namespace vault::ui {
@@ -313,9 +314,8 @@ QWidget* DetailWelcome::makeItemList(const QVector<WelcomeItem>& items, const QS
         row->setObjectName("welcomeRow");
         row->setCursor(Qt::PointingHandCursor);
         row->setToolTip(QString("Open \"%1\"").arg(item.title));
-        auto* monogram = new QLabel(row);
-        monogram->setPixmap(monogramPixmap(item.title, kRowMonogram, devicePixelRatioF()));
-        monogram->setFixedSize(kRowMonogram, kRowMonogram);
+        auto* monogram = new EntryIconLabel(kRowMonogram, row);
+        monogram->setEntry(item.title, item.website);
         auto* title = new ElidedLabel(item.title, row);
         title->setObjectName("welcomeRowTitle");
         auto* detail = new ElidedLabel(item.detail, row);

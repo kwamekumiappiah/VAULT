@@ -117,7 +117,7 @@ bool same_settings(const Settings& a, const Settings& b) {
            a.remember_searches == b.remember_searches && a.recent_generations == b.recent_generations &&
            a.recent_minutes == b.recent_minutes && a.generator_preset == b.generator_preset &&
            a.password_length == b.password_length && a.passphrase_words == b.passphrase_words &&
-           a.show_tooltips == b.show_tooltips;
+           a.show_tooltips == b.show_tooltips && a.show_website_icons == b.show_website_icons;
 }
 
 bool same_preset(const GeneratorPreset& a, const GeneratorPreset& b) {
@@ -153,7 +153,8 @@ bool nothing_accepts(const Bytes& body) {
     }
     std::string password;
     return !decode_credential(body) && !decode_password(secret, password) && password.empty() &&
-           !decode_category(body) && !decode_settings(body) && !decode_generator_preset(body);
+           !decode_category(body) && !decode_settings(body) && !decode_generator_preset(body) &&
+           !decode_site_icon(body);
 }
 
 // Every cut of a valid body's content (re-padded so the padding itself is fine) and every cut
@@ -440,6 +441,7 @@ int main() {
         custom.password_length = 64;
         custom.passphrase_words = 3;
         custom.show_tooltips = false;
+        custom.show_website_icons = false;
         const auto custom_back = decode_settings(encode_settings(custom).value_or(Bytes{}));
         CHECK(custom_back.has_value() && same_settings(*custom_back, custom));
 
@@ -475,6 +477,12 @@ int main() {
         field_bool(with_tooltips_off, 15, 0);
         const auto quiet = decode_settings(padded(with_tooltips_off));
         CHECK(quiet.has_value() && !quiet->show_tooltips);
+        // Saved before W2, so it has no website icons field (tag 16): icons are on.
+        CHECK(handmade.has_value() && handmade->show_website_icons);
+        Bytes with_icons_off = with_tooltips_off;
+        field_bool(with_icons_off, 16, 0);
+        const auto icons_off = decode_settings(padded(with_icons_off));
+        CHECK(icons_off.has_value() && !icons_off->show_website_icons);
 
         // Numbers outside [0, kMaxSmallNumber] are refused (they could overflow sums later).
         Bytes neg = b;
@@ -650,7 +658,7 @@ int main() {
                 CHECK(nothing_accepts(changed));
                 CHECK(!kind_of(changed));
             }
-            for (const unsigned char kind : {0, 6, 255}) {
+            for (const unsigned char kind : {0, 7, 255}) {  // 6 is a site icon since W2
                 Bytes changed = body;
                 changed[1] = kind;
                 CHECK(nothing_accepts(changed));
@@ -828,6 +836,58 @@ int main() {
             }
             static_cast<void>(nothing_accepts(padded(mutated)));
         }
+    }
+
+    // --- Site icons (W2) ---
+    {
+        const Bytes png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4};
+        site_icon::SiteIcon icon;
+        icon.host = "example.com";
+        icon.checked_at = 1'800'000'000;
+        icon.png = png;
+        const std::optional<Bytes> body = encode_site_icon(icon);
+        CHECK(body.has_value() && kind_of(*body) == Kind::SiteIcon);
+        const auto back = decode_site_icon(body.value_or(Bytes{}));
+        CHECK(back.has_value() && back->host == icon.host && back->checked_at == icon.checked_at && back->png == png);
+        CHECK(body.has_value() && every_truncation_refused(*body));
+        // Nothing else reads it as its own kind, and it reads nothing else.
+        CHECK(body.has_value() && !decode_settings(*body) && !decode_credential(*body));
+
+        // "This site has no icon": an empty image.
+        site_icon::SiteIcon none = icon;
+        none.png.clear();
+        const auto none_back = decode_site_icon(encode_site_icon(none).value_or(Bytes{}));
+        CHECK(none_back.has_value() && none_back->png.empty());
+
+        // Only what VAULT itself would write.
+        site_icon::SiteIcon bad = icon;
+        bad.host = "www.example.com";  // not in icon_host()'s form
+        CHECK(!encode_site_icon(bad));
+        bad.host = "192.168.1.1";
+        CHECK(!encode_site_icon(bad));
+        bad = icon;
+        bad.png = {'G', 'I', 'F', '8', '9', 'a'};  // VAULT only keeps the PNGs it makes
+        CHECK(!encode_site_icon(bad));
+        bad.png = png;
+        bad.png.resize(site_icon::kMaxStoredBytes + 1);
+        CHECK(!encode_site_icon(bad));
+        bad = icon;
+        bad.checked_at = -1;
+        CHECK(!encode_site_icon(bad));
+
+        // A hand-made body that breaks the same rules is refused when read.
+        const auto hand_made = [](const std::string& host, const std::string& image) {
+            Bytes hand = start(Kind::SiteIcon);
+            field_text(hand, 1, host);
+            field_int(hand, 2, 5);
+            field_text(hand, 3, image);  // raw bytes, written the same way as text
+            return decode_site_icon(padded(hand));
+        };
+        CHECK(hand_made("example.com", "").has_value());
+        CHECK(!hand_made("localhost", "").has_value());
+        CHECK(!hand_made("Example.com", "").has_value());
+        CHECK(!hand_made("example.com", "GIF89a").has_value());
+        CHECK(hand_made("example.com", std::string("\x89PNG\r\n\x1A\n", 8)).has_value());
     }
 
     return vault::test::result();

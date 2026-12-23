@@ -94,6 +94,7 @@ private:
     ToggleSwitch* lockOnMinimize_ = nullptr;
     ToggleSwitch* rememberSearches_ = nullptr;
     ToggleSwitch* showTooltips_ = nullptr;
+    ToggleSwitch* websiteIcons_ = nullptr;  // W2
     ToggleSwitch* recentGenerations_ = nullptr;
     QComboBox* recentMinutes_ = nullptr;
     QComboBox* generatorPreset_ = nullptr;

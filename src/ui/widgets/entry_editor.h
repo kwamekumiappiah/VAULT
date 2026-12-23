@@ -23,6 +23,7 @@ class QToolButton;
 
 namespace vault::ui {
 
+class EntryIconLabel;
 class GeneratorPopover;
 class StrengthBar;
 struct SavedRules;
@@ -105,7 +106,7 @@ private:
 
     QLabel* heading_ = nullptr;
     QLabel* unsavedDot_ = nullptr;
-    QLabel* previewIcon_ = nullptr;
+    EntryIconLabel* previewIcon_ = nullptr;
     QLabel* previewTitle_ = nullptr;
     QLabel* previewSubtitle_ = nullptr;
     QFrame* previewChip_ = nullptr;

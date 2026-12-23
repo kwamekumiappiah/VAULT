@@ -15,6 +15,7 @@
 #include "core/password_generator.h"
 #include "core/secret_bytes.h"
 #include "core/settings.h"
+#include "core/site_icon.h"
 #include "core/storage.h"
 
 // An open, unlocked vault (M16): the one object the app talks to for everything that is stored.
@@ -236,6 +237,16 @@ public:
     // Replaces the whole set of saved generator rules with `presets`.
     [[nodiscard]] session::Status save_presets(const std::vector<GeneratorPreset>& presets);
 
+    // --- Website icons (W2) ---
+
+    // The icons kept in the vault, by host (site_icon::icon_host's form). An entry with an empty
+    // png means "that site had no usable icon when last asked".
+    [[nodiscard]] const std::map<std::string, site_icon::SiteIcon>& site_icons() const { return site_icons_; }
+    // Adds or replaces the icon for icon.host. Invalid if the record format refuses it (a host
+    // not in icon_host()'s form, a PNG that isn't one VAULT would keep).
+    [[nodiscard]] session::Status save_site_icon(const site_icon::SiteIcon& icon);
+    // Deletes every stored icon (the "Show website icons" switch turned off).
+    [[nodiscard]] session::Status delete_site_icons();
     // --- Master password ---
 
     // Checks `current` by unwrapping the vault key with it (WrongPasswordOrDamaged if wrong), then
@@ -312,6 +323,8 @@ private:
     std::map<std::int64_t, Slot> category_slots_;    // by Category::id
     std::optional<storage::RecordId> settings_record_;
     std::vector<storage::RecordId> preset_records_;
+    std::map<std::string, site_icon::SiteIcon> site_icons_;      // by host
+    std::map<std::string, storage::RecordId> site_icon_records_;  // by host
     bool has_recovery_ = false;
     // A recovery key made but not saved yet (make_recovery_key). Its wrapped key is ciphertext:
     // nothing secret is kept here; the code itself was handed to the caller.

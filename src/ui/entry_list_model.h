@@ -25,6 +25,7 @@ public:
         IdRole = Qt::UserRole + 1,
         TitleRole,         // QString
         DomainRole,        // QString: the website's host, e.g. "mail.example.com"
+    WebsiteRole,       // QString: the Website field as typed (W2: for its icon)
         CategoryNameRole,  // QString, empty = no category
         CategoryIconRole,  // QString: Lucide icon name
         FavoriteRole,      // bool

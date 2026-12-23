@@ -67,6 +67,7 @@
 #include "ui/motion.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
+#include "ui/services/site_icon_service.h"
 #include "ui/theme.h"
 #include "ui/widgets/entry_detail.h"
 #include "ui/widgets/selection_panel.h"
@@ -425,6 +426,25 @@ VaultScreen::VaultScreen(QWidget* parent) : QWidget(parent) {
     auditTimer_ = new QTimer(this);
     auditTimer_->setInterval(10);
     connect(auditTimer_, &QTimer::timeout, this, &VaultScreen::auditStep);
+    // Website icons (W2): the list redraws as they arrive; each one is saved in the vault.
+    if (SiteIconService* icons = SiteIconService::instance()) {
+        connect(icons, &SiteIconService::iconsChanged, this, [this] { list_->viewport()->update(); });
+        connect(icons, &SiteIconService::iconFetched, this, [this](const core::site_icon::SiteIcon& icon) {
+            if (session_ == nullptr || !session_->is_unlocked() || !applied_ || !applied_->show_website_icons) {
+                return;
+            }
+            core::site_icon::SiteIcon keep = icon;
+            if (keep.png.empty()) {
+                // A daily check found nothing usable: the icon VAULT already has stays.
+                const auto& stored = session_->site_icons();
+                const auto old = stored.find(keep.host);
+                if (old != stored.end()) {
+                    keep.png = old->second.png;
+                }
+            }
+            static_cast<void>(session_->save_site_icon(keep));  // replaces the old one; not saved = asked again next time
+        });
+    }
 
     // --- Assemble: the "My Vault" strip across the top, then list | detail | dashboard, all
     // with the same top and bottom (the sidebar is placed beside this screen by AppWindow) ---
@@ -568,6 +588,9 @@ void VaultScreen::loadVault(core::VaultData* vault, core::VaultSession* session)
         search_->clear();
     }
     sidebarFilter_ = core::EntryFilter{};
+    if (SiteIconService* icons = SiteIconService::instance()) {
+        icons->load(session_->site_icons());  // the ones kept in the vault (refreshVault asks for the rest)
+    }
     refreshVault();
     startAudit();
 }
@@ -595,6 +618,9 @@ void VaultScreen::clearSensitiveData() {
     report_ = core::AuditReport{};
     masterStrength_.reset();
     healthCard_->clear();
+    if (SiteIconService* icons = SiteIconService::instance()) {
+        icons->clear();  // every download stops; no icon or site name stays in memory
+    }
     insightsCard_->clear();
     security_->clear();
     forgetUndo();                  // a deleted item is not kept past a lock
@@ -660,6 +686,7 @@ std::vector<PaletteEntry> VaultScreen::paletteEntries(const QString& text) {
             line.title = QString::fromStdString(entry.title);
             line.marks = marksIn(entry.title);
             line.detail = EntryListModel::secondLineOf(entry);
+            line.website = QString::fromStdString(entry.url);
             line.note = EntryListModel::foundInOf(entry, ranked[i].result);
             const std::int64_t id = entry.id;  // a copy: the entry may be gone when this runs
             line.run = [this, id] {
@@ -1186,6 +1213,13 @@ void VaultScreen::setMasterStrength(std::optional<core::Strength> strength) {
 
 void VaultScreen::applySettings(const core::Settings& settings) {
     autoLockMinutes_ = settings.auto_lock_minutes;
+    if (SiteIconService* icons = SiteIconService::instance(); icons != nullptr && icons->enabled() != settings.show_website_icons) {
+        const bool unlocked = session_ != nullptr && session_->is_unlocked();
+        icons->setEnabled(settings.show_website_icons);  // off: hidden, nothing downloaded; the saved ones are kept
+        if (settings.show_website_icons && unlocked) {
+            icons->load(session_->site_icons());
+        }
+    }
     if (vault_ != nullptr) {
         updateHealth();
     }
@@ -1210,6 +1244,7 @@ void VaultScreen::applySettings(const core::Settings& settings) {
     }
     settings_->setPresetNames(generator_->savedPresetNames());
     applied_ = settings;
+    requestSiteIcons();  // switched on: ask now (does nothing while off)
 }
 
 void VaultScreen::rememberSearch() {
@@ -1562,6 +1597,22 @@ void VaultScreen::refreshVault() {
     }
     applySelection(sidebar_->selection());  // re-filters (and falls back to All Items if needed)
     updateHealth();
+    requestSiteIcons();  // a new or changed website: its icon (only sites not asked yet)
+}
+
+void VaultScreen::requestSiteIcons() {
+    SiteIconService* icons = SiteIconService::instance();
+    if (icons == nullptr || !icons->enabled() || vault_ == nullptr || session_ == nullptr || !session_->is_unlocked()) {
+        return;
+    }
+    std::vector<std::string> websites;
+    websites.reserve(vault_->entries.size());
+    for (const core::Entry& entry : vault_->entries) {
+        if (!entry.url.empty()) {
+            websites.push_back(entry.url);
+        }
+    }
+    icons->request(websites, session_->site_icons());
 }
 
 bool VaultScreen::handleListKey(QKeyEvent* event) {
@@ -2062,6 +2113,7 @@ void VaultScreen::updateItemWith(const QString& password) {
             item.line.kind = PaletteEntry::Kind::Item;
             item.line.title = QString::fromStdString(entry.title);
             item.line.detail = EntryListModel::secondLineOf(entry);
+            item.line.website = QString::fromStdString(entry.url);
             item.line.note = note;
             item.id = entry.id;
             items.push_back(std::move(item));
@@ -2442,14 +2494,16 @@ void VaultScreen::updateWelcome() {
     for (const std::int64_t id : overview.recently_used) {
         if (const core::Entry* entry = entryById(id)) {
             data.recentlyUsed.push_back({id, QString::fromStdString(entry->title),
-                                         "Used " + QString::fromStdString(core::time_ago(entry->last_used_at, now))});
+                                         "Used " + QString::fromStdString(core::time_ago(entry->last_used_at, now)),
+                                         QString::fromStdString(entry->url)});
         }
     }
     for (const std::int64_t id : overview.recently_changed) {
         if (const core::Entry* entry = entryById(id)) {
             const QString verb = entry->created_at == entry->updated_at ? "Added " : "Edited ";
             data.recentlyChanged.push_back({id, QString::fromStdString(entry->title),
-                                            verb + QString::fromStdString(core::time_ago(entry->updated_at, now))});
+                                            verb + QString::fromStdString(core::time_ago(entry->updated_at, now)),
+                                            QString::fromStdString(entry->url)});
         }
     }
     for (const core::TagCount& tag : overview.top_tags) {
@@ -2609,7 +2663,11 @@ bool VaultScreen::saveCredential(std::int64_t id, std::optional<std::string_view
         checks_.erase(id);  // a new password: checked again (updateHealth queues it)
         checkedDate_.erase(id);
     }
-    return saved(session_->save_credential(*entry, password, position));
+    if (!saved(session_->save_credential(*entry, password, position))) {
+        return false;
+    }
+    requestSiteIcons();  // a new or changed website gets its icon at once
+    return true;
 }
 
 void VaultScreen::saveCredentialOrder() {

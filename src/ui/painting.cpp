@@ -2,6 +2,7 @@
 
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
+#include <QPaintDevice>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
@@ -14,6 +15,7 @@
 #include "core/entry_list.h"
 #include "ui/motion.h"
 #include "ui/palette.h"
+#include "ui/services/site_icon_service.h"
 #include "ui/theme.h"
 
 namespace vault::ui {
@@ -73,6 +75,40 @@ QPixmap monogramPixmap(const QString& title, int side, qreal devicePixelRatio) {
     return pixmap;
 }
 
+void paintEntryIcon(QPainter& painter, const QRectF& rect, const QString& title, const QString& website) {
+    qreal opacity = 1.0;
+    const SiteIconService* icons = SiteIconService::instance();
+    const qreal ratio = painter.device() != nullptr ? painter.device()->devicePixelRatioF() : 1.0;
+    const qreal inset = rect.width() * 0.04;
+    const QRectF place = rect.adjusted(inset, inset, -inset, -inset);
+    const int side = qRound(place.width() * ratio);  // the exact size on screen, in device pixels
+    const QPixmap icon = icons != nullptr ? icons->iconFor(website, side, &opacity) : QPixmap();
+    if (icon.isNull() || opacity < 1.0) {
+        paintMonogram(painter, rect, title);
+    }
+    if (icon.isNull() || opacity <= 0.0) {
+        return;
+    }
+    painter.save();
+    painter.setOpacity(painter.opacity() * opacity);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    // The logo on its own, as large as the square allows (no tile behind it), like the design.
+    // The stored icon is square with the logo centred, so this keeps its proportions.
+    // Centred at its own size: no more scaling while drawing, so it stays sharp.
+    const QSizeF shown = QSizeF(icon.size()) / ratio;
+    painter.drawPixmap(QRectF(place.center() - QPointF(shown.width() / 2, shown.height() / 2), shown), icon,
+                       QRectF(icon.rect()));
+    painter.restore();
+}
+
+QPixmap entryIconPixmap(const QString& title, const QString& website, int side, qreal devicePixelRatio) {
+    QPixmap pixmap(QSize(side, side) * devicePixelRatio);
+    pixmap.setDevicePixelRatio(devicePixelRatio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    paintEntryIcon(painter, QRectF(0, 0, side, side), title, website);
+    return pixmap;
+}
 void paintStar(QPainter& painter, const QRectF& rect, bool filled, const QColor& colour) {
     // Five outer points and five inner points, alternating, starting at the top.
     const QPointF centre = rect.center();

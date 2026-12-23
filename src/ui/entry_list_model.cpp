@@ -148,6 +148,8 @@ QVariant EntryListModel::data(const QModelIndex& index, int role) const {
         return QString::fromStdString(entry->title);
     case IdRole:
         return QVariant::fromValue<qlonglong>(entry->id);
+    case WebsiteRole:
+        return QString::fromStdString(entry->url);
     case DomainRole:
         return QString::fromStdString(secondLine(*entry).first);
     case IsHeaderRole:

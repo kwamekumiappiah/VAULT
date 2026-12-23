@@ -28,6 +28,11 @@ void paintMonogram(QPainter& painter, const QRectF& rect, const QString& title);
 // The same monogram as a pixmap `side` px square (for a QLabel).
 QPixmap monogramPixmap(const QString& title, int side, qreal devicePixelRatio);
 
+// An item's picture (W2): its website's icon, on its own and fitted to the square, when VAULT has one (the
+// "Show website icons" setting, SiteIconService), otherwise its monogram. A newly downloaded
+// icon fades in over the monogram.
+void paintEntryIcon(QPainter& painter, const QRectF& rect, const QString& title, const QString& website);
+QPixmap entryIconPixmap(const QString& title, const QString& website, int side, qreal devicePixelRatio);
 // A five-pointed star in `rect`: filled when `filled`, otherwise just its outline. Drawn
 // with rounded corners in the same weight as the Lucide icons.
 void paintStar(QPainter& painter, const QRectF& rect, bool filled, const QColor& colour);

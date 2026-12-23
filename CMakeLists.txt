@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(VAULT_WARNING_FLAGS -Wall -Wextra -Wpedantic)
 
 # --- Dependencies ---
-find_package(Qt6 COMPONENTS Widgets Svg)
+find_package(Qt6 COMPONENTS Widgets Svg Network)
 if(NOT Qt6Widgets_FOUND)
   message(FATAL_ERROR "Qt 6 Widgets not found. Install it with: pacman -S mingw-w64-ucrt-x86_64-qt6-base")
 endif()
@@ -83,6 +83,8 @@ add_library(vault_core STATIC
   src/core/vault_audit.cpp
   src/core/recovery_code.h
   src/core/recovery_code.cpp
+  src/core/site_icon.h
+  src/core/site_icon.cpp
 )
 target_include_directories(vault_core PUBLIC src)
 target_compile_options(vault_core PRIVATE ${VAULT_WARNING_FLAGS})
@@ -165,6 +167,10 @@ add_executable(vault
   src/ui/widgets/ambient_background.cpp
   src/ui/services/clipboard_guard.h
   src/ui/services/clipboard_guard.cpp
+  src/ui/services/site_icon_service.h
+  src/ui/services/site_icon_service.cpp
+  src/ui/widgets/entry_icon_label.h
+  src/ui/widgets/entry_icon_label.cpp
   src/ui/screens/unlock_screen.h
   src/ui/screens/unlock_screen.cpp
   src/ui/screens/setup_screen.h
@@ -202,7 +208,7 @@ target_include_directories(vault PRIVATE src)
 # The version from project() above, shown on Settings > About.
 target_compile_definitions(vault PRIVATE VAULT_VERSION="${PROJECT_VERSION}")
 target_compile_options(vault PRIVATE ${VAULT_WARNING_FLAGS})
-target_link_libraries(vault PRIVATE Qt6::Widgets Qt6::Svg vault_core)
+target_link_libraries(vault PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network vault_core)
 if(WIN32)
   # dwmapi is part of Windows (nothing to install); used to round the frameless window's corners.
   target_link_libraries(vault PRIVATE dwmapi)

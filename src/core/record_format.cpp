@@ -24,6 +24,7 @@ enum class Type : std::uint8_t {
     Bool,  // 1 byte, 0 or 1
     Text,  // UTF-8, at most max_bytes bytes
     List,  // up to `max` items, each: 4-byte length + UTF-8 text of at most max_bytes bytes
+    Blob,  // raw bytes, at most max_bytes (W2: a site icon's PNG)
 };
 
 struct Spec {
@@ -50,6 +51,7 @@ constexpr Spec boolean(std::uint8_t tag) { return {tag, Type::Bool, true, 1, 0, 
 // the default.
 constexpr Spec optional_boolean(std::uint8_t tag) { return {tag, Type::Bool, false, 1, 0, 1}; }
 constexpr Spec text(std::uint8_t tag, std::size_t max_bytes) { return {tag, Type::Text, true, max_bytes, 0, 0}; }
+constexpr Spec blob(std::uint8_t tag, std::size_t max_bytes) { return {tag, Type::Blob, true, max_bytes, 0, 0}; }
 constexpr Spec list(std::uint8_t tag, std::size_t item_bytes, std::size_t max_items) {
     return {tag, Type::List, true, item_bytes, 0, static_cast<std::int64_t>(max_items)};
 }
@@ -150,7 +152,9 @@ constexpr std::uint8_t kPasswordLength = 13;
 constexpr std::uint8_t kPassphraseWords = 14;
 // R5: show tooltips. Optional: settings saved before R5 don't have it (tooltips stay on).
 constexpr std::uint8_t kShowTooltips = 15;
-constexpr std::array<Spec, 15> kSpecs = {{
+// W2: show website icons. Optional: left out while on (the default), like settings saved before W2.
+constexpr std::uint8_t kShowWebsiteIcons = 16;
+constexpr std::array<Spec, 16> kSpecs = {{
     small_int(kAutoLockMinutes),
     small_int(kLockWarningSeconds),
     boolean(kLockFromUnlock),
@@ -166,6 +170,7 @@ constexpr std::array<Spec, 15> kSpecs = {{
     small_int(kPasswordLength),
     small_int(kPassphraseWords),
     optional_boolean(kShowTooltips),
+    optional_boolean(kShowWebsiteIcons),
 }};
 }  // namespace settings
 
@@ -265,6 +270,18 @@ constexpr std::array<Spec, 40> kSpecs = {{
 }};
 }  // namespace preset
 
+// --- Site icon (Kind::SiteIcon, W2) ---
+namespace icon {
+constexpr std::uint8_t kHost = 1;       // site_icon::icon_host's form, e.g. "github.com"
+constexpr std::uint8_t kCheckedAt = 2;  // when the site was last asked, seconds since 1970
+constexpr std::uint8_t kPng = 3;        // empty = the site had no usable icon (always written, so a cut-off body is refused)
+constexpr std::array<Spec, 3> kSpecs = {{
+    text(kHost, site_icon::kMaxHostLength),
+    position_int(kCheckedAt),
+    blob(kPng, site_icon::kMaxStoredBytes),
+}};
+}  // namespace icon
+
 constexpr std::size_t kHeaderSize = 2;     // version byte + kind byte
 constexpr std::size_t kFieldOverhead = 5;  // tag byte + 4-byte length
 constexpr std::size_t kListItemOverhead = 4;
@@ -272,7 +289,7 @@ constexpr std::size_t kInt64Size = 8;
 
 bool is_known_kind(std::uint8_t value) {
     return value >= static_cast<std::uint8_t>(Kind::Credential) &&
-           value <= static_cast<std::uint8_t>(Kind::GeneratorPreset);
+           value <= static_cast<std::uint8_t>(Kind::SiteIcon);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -377,6 +394,9 @@ public:
     [[nodiscard]] std::string text(std::uint8_t tag) const {
         return std::string(reinterpret_cast<const char*>(views[tag].data), views[tag].size);
     }
+    [[nodiscard]] Bytes blob(std::uint8_t tag) const {
+        return Bytes(views[tag].data, views[tag].data + views[tag].size);
+    }
     [[nodiscard]] std::vector<std::string> list(const Spec& spec) const {
         std::vector<std::string> items;
         const FieldView& view = views[spec.tag];
@@ -447,6 +467,11 @@ bool parse_fields(const unsigned char* data, std::size_t size, Kind kind, Table 
             break;
         case Type::Text:
             if (length > spec->max_bytes || !is_valid_text(value, length)) {
+                return false;
+            }
+            break;
+        case Type::Blob:
+            if (length > spec->max_bytes) {
                 return false;
             }
             break;
@@ -531,6 +556,16 @@ public:
             append_u32(out_, static_cast<std::uint32_t>(item.size()));
             out_.insert(out_.end(), item.begin(), item.end());
         }
+    }
+
+    void blob(std::uint8_t tag, const Bytes& value) {
+        const Spec* spec = begin(tag, Type::Blob);
+        if (spec == nullptr || value.size() > spec->max_bytes) {
+            ok_ = false;
+            return;
+        }
+        header(tag, value.size());
+        out_.insert(out_.end(), value.begin(), value.end());
     }
 
     // True if every value was valid and every required field was written.
@@ -759,6 +794,9 @@ std::optional<Bytes> encode_settings(const Settings& value) {
     if (!clean.show_tooltips) {
         w.flag(s::kShowTooltips, false);  // left out while on (the default), like records saved before R5
     }
+    if (!clean.show_website_icons) {
+        w.flag(s::kShowWebsiteIcons, false);  // left out while on (the default), like records saved before W2
+    }
     return finish(std::move(body), w);
 }
 
@@ -920,6 +958,7 @@ std::optional<Settings> decode_settings(const Bytes& body) {
     value.password_length = f.small(s::kPasswordLength);
     value.passphrase_words = f.small(s::kPassphraseWords);
     value.show_tooltips = !f.has(s::kShowTooltips) || f.flag(s::kShowTooltips);  // left out: on
+    value.show_website_icons = !f.has(s::kShowWebsiteIcons) || f.flag(s::kShowWebsiteIcons);  // left out: on
     return sanitized(value);  // values from disk are always brought into range
 }
 
@@ -972,6 +1011,41 @@ std::optional<GeneratorPreset> decode_generator_preset(const Bytes& body) {
     value.pin.digits = f.small(p::kPinDigits);
     value.pin.no_repeats_in_a_row = f.flag(p::kNoRepeatsInARow);
     value.pin.no_patterns = f.flag(p::kNoPatterns);
+    return value;
+}
+
+std::optional<Bytes> encode_site_icon(const site_icon::SiteIcon& value) {
+    namespace i = icon;
+    // Only what VAULT itself would have made: a host icon_host() gives back unchanged, and a PNG
+    // that looks like the ones VAULT draws (or none).
+    const std::optional<std::string> host = site_icon::icon_host(value.host);
+    if (!host || *host != value.host || (!value.png.empty() && !site_icon::is_stored_png(value.png))) {
+        return std::nullopt;
+    }
+    Bytes body;
+    body.reserve(padded_size(kHeaderSize + 3 * kFieldOverhead + value.host.size() + kInt64Size + value.png.size()));
+    Writer w(body, Kind::SiteIcon, table_of(i::kSpecs));
+    w.text(i::kHost, value.host);
+    w.integer(i::kCheckedAt, value.checked_at);
+    w.blob(i::kPng, value.png);
+    return finish(std::move(body), w);
+}
+
+std::optional<site_icon::SiteIcon> decode_site_icon(const Bytes& body) {
+    namespace i = icon;
+    Fields f;
+    if (!parse_fields(body.data(), body.size(), Kind::SiteIcon, table_of(i::kSpecs), f)) {
+        return std::nullopt;
+    }
+    site_icon::SiteIcon value;
+    value.host = f.text(i::kHost);
+    value.checked_at = f.integer(i::kCheckedAt);
+    value.png = f.blob(i::kPng);
+    // The same checks as when writing: a record someone else made is refused.
+    const std::optional<std::string> host = site_icon::icon_host(value.host);
+    if (!host || *host != value.host || (!value.png.empty() && !site_icon::is_stored_png(value.png))) {
+        return std::nullopt;
+    }
     return value;
 }
 
