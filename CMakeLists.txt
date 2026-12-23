@@ -289,5 +289,5 @@ add_subdirectory(tests)
 # L3: every finished language translates every text (add a language here once it is translated).
 add_test(NAME translations_complete
   COMMAND ${CMAKE_COMMAND}
-    "-DTS_FILES=${CMAKE_SOURCE_DIR}/translations/vault_en.ts;${CMAKE_SOURCE_DIR}/translations/vault_fr.ts"
+    "-DTS_FILES=${CMAKE_SOURCE_DIR}/translations/vault_en.ts;${CMAKE_SOURCE_DIR}/translations/vault_fr.ts;${CMAKE_SOURCE_DIR}/translations/vault_es.ts;${CMAKE_SOURCE_DIR}/translations/vault_de.ts;${CMAKE_SOURCE_DIR}/translations/vault_pt.ts"
     -P ${CMAKE_SOURCE_DIR}/tests/check_translations.cmake)

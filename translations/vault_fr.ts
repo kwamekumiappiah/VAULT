@@ -7056,6 +7056,10 @@ Cliquez sur l'étoile d'un identifiant pour l'ajouter.</translation>
         <translation>Suivre Windows</translation>
     </message>
     <message>
+        <source>The language VAULT uses. Choosing one starts VAULT again in it.</source>
+        <translation>La langue qu'utilise VAULT. En choisir une redémarre VAULT dans cette langue.</translation>
+    </message>
+    <message>
         <source>Application language</source>
         <translation>Langue de l'application</translation>
     </message>

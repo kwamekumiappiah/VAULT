@@ -1,6 +1,9 @@
 #include "ui/screens/setup_screen.h"
 #include "ui/text.h"
 
+#include <QComboBox>
+#include <algorithm>
+
 #include <QAction>
 #include <QColor>
 #include <QEvent>
@@ -23,6 +26,7 @@
 #include "ui/master_input.h"
 #include "ui/generator_support.h"
 #include "ui/glass.h"
+#include "ui/language.h"
 #include "ui/icons.h"
 #include "ui/painting.h"
 #include "ui/palette.h"
@@ -160,6 +164,15 @@ SetupScreen::SetupScreen(QWidget* parent) : QWidget(parent) {
     connect(restore, &QPushButton::clicked, this, [this] {
         if (!busy_) {
             emit restoreRequested();
+        }
+    });
+    // L3: the language, chosen before there is a vault (Settings has the same list).
+    language_ = makeLanguagePicker(card);
+    column->addSpacing(6);
+    column->addWidget(language_, 0, Qt::AlignHCenter);
+    connect(language_, &QComboBox::activated, this, [this] {
+        if (!busy_) {
+            emit languageChosen(language_->currentData().toString());
         }
     });
 
@@ -351,11 +364,16 @@ std::string SetupScreen::takePassword() {
     return password;
 }
 
+void SetupScreen::setLanguage(const QString& code) {
+    language_->setCurrentIndex(std::max(0, language_->findData(code)));
+}
+
 void SetupScreen::setBusy(bool busy) {
     busy_ = busy;
     password_->setEnabled(!busy);
     confirm_->setEnabled(!busy);
     understood_->setEnabled(!busy);
+    language_->setEnabled(!busy);
     if (busy) {
         createButton_->setText(Text::tr("Creating your vault…"));
         createButton_->setEnabled(false);

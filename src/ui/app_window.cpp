@@ -268,6 +268,8 @@ AppWindow::AppWindow(QWidget* parent)
     connect(vaultScreen_->settingsPage(), &SettingsPage::importRequested, this, &AppWindow::importData);
     connect(unlockScreen_, &UnlockScreen::restoreRequested, this, &AppWindow::restoreBackup);
     connect(setupScreen_, &SetupScreen::restoreRequested, this, &AppWindow::restoreBackup);
+    connect(setupScreen_, &SetupScreen::languageChosen, this, &AppWindow::chooseLanguageLocked);
+    connect(unlockScreen_, &UnlockScreen::languageChosen, this, &AppWindow::chooseLanguageLocked);
     connect(lockWarning_, &Toast::actionTriggered, this, [this] {
         autoLock_.restart(core::AutoLock::Clock::now());  // "Stay unlocked": starts over in either mode
         updateAutoLock();
@@ -764,6 +766,9 @@ void AppWindow::loadAppearance() {
         appearance_ = core::parse_preferences(std::string_view(text.constData(), static_cast<std::size_t>(text.size())));
     }
     vaultScreen_->settingsPage()->setAppearance(appearance_);
+    const QString language = QString::fromStdString(appearance_.language);
+    setupScreen_->setLanguage(language);
+    unlockScreen_->setLanguage(language);
     applyAppearance();
 }
 
@@ -774,7 +779,7 @@ void AppWindow::applyAppearance() {
                                                                                    : palette::Theme::Dark);
 }
 
-void AppWindow::changeAppearance(const core::Preferences& appearance) {
+bool AppWindow::changeAppearance(const core::Preferences& appearance) {
     const bool newLanguage = appearance.language != appearance_.language;
     appearance_ = appearance;
     applyAppearance();  // at once
@@ -784,11 +789,23 @@ void AppWindow::changeAppearance(const core::Preferences& appearance) {
     const std::string text = core::format_preferences(appearance_);
     if (!out.open(QIODevice::WriteOnly) || out.write(text.data(), static_cast<qint64>(text.size())) < 0 || !out.commit()) {
         toast_->showMessage(Text::tr("Couldn't save the theme choice: it applies until VAULT closes."), 5000);
-        return;
+        return false;
     }
-    if (newLanguage) {  // L3: the language is loaded at start
+    if (newLanguage && unlocked()) {  // L3: the language is loaded at start
         toastUndo_ = ToastUndo::Restart;
         toast_->showAction(Text::tr("The new language applies when VAULT starts again."), Text::tr("Restart now"), 12000);
+    }
+    return true;
+}
+
+void AppWindow::chooseLanguageLocked(const QString& code) {
+    if (code.toStdString() == appearance_.language) {
+        return;
+    }
+    core::Preferences next = appearance_;
+    next.language = code.toStdString();
+    if (changeAppearance(next)) {
+        restartApp();
     }
 }
 

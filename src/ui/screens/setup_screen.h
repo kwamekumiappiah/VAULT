@@ -5,6 +5,7 @@
 #include <string>
 
 class QAction;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -31,10 +32,14 @@ public:
     [[nodiscard]] std::string takePassword();
     void setBusy(bool busy);                // "Creating your vault…" while the key is derived
     void showProblem(const QString& text);  // creating failed (the boxes are empty again)
+    // L3: the language list at the bottom of the card ("system" or a code), set from the
+    // preferences without announcing it; choosing one sends languageChosen.
+    void setLanguage(const QString& code);
 
 signals:
     void createRequested();
     void restoreRequested();  // B1: "Restore from a backup" (a new PC, or a lost vault file)
+    void languageChosen(const QString& code);  // L3: VAULT saves it and starts again in it
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -60,6 +65,7 @@ private:
     void create();
 
     QWidget* card_ = nullptr;
+    QComboBox* language_ = nullptr;
     QLineEdit* password_ = nullptr;
     QLineEdit* confirm_ = nullptr;
     QAction* passwordEye_ = nullptr;

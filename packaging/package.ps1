@@ -36,8 +36,9 @@ $stage = Join-Path $root 'build\package\VAULT'
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item (Join-Path $release 'vault.exe') $stage
+# Qt's own words (its Yes / No / Cancel buttons) in VAULT's languages only (L3), in translations\.
 Invoke-Step 'Gather Qt' {
-    windeployqt6 --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-quick-import `
+    windeployqt6 --release --translations fr,es,de,pt_BR --no-system-d3d-compiler --no-opengl-sw --no-quick-import `
         (Join-Path $stage 'vault.exe')
 }
 

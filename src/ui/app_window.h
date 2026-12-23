@@ -134,7 +134,11 @@ private:
     [[nodiscard]] std::filesystem::path preferencesPath() const;
     void loadAppearance();
     void applyAppearance();  // the colours and motion as chosen (and as Windows is, for Follow Windows)
-    void changeAppearance(const core::Preferences& appearance);  // chosen in Settings: applied and saved
+    // Chosen in Settings: applied and saved (false if it couldn't be saved).
+    bool changeAppearance(const core::Preferences& appearance);
+    // L3: a language chosen on the Setup or Unlock screen: saved, then VAULT starts again in it
+    // (nothing is open there to lose).
+    void chooseLanguageLocked(const QString& code);
     void updateTray();    // the icon shows while VAULT can hide there, or is hidden; Lock now if unlocked
     void showFromTray();  // the tray icon (or its pop-up) was clicked
     void hideToTray();    // the close button, with "Minimize to tray on close"

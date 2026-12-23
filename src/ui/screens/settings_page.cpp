@@ -1,5 +1,6 @@
 #include "ui/screens/settings_page.h"
 #include "ui/text.h"
+#include "ui/language.h"
 
 #include <QAbstractItemView>
 #include <QButtonGroup>
@@ -519,11 +520,7 @@ QWidget* SettingsPage::buildGeneral() {
     layout->addWidget(groupTitle(Text::tr("Language"), body));
     // L3: each language in its own name, so anyone can find theirs whatever VAULT shows now.
     language_ = combo(body, 180);
-    language_->addItem(icon("globe", QColor(palette::kTextSecondary), 16), Text::tr("Follow Windows"), QStringLiteral("system"));
-    for (const auto& [code, name] : {std::pair{"en", "English"}, std::pair{"fr", "Français"}, std::pair{"es", "Español"},
-                                     std::pair{"de", "Deutsch"}, std::pair{"pt", "Português (Brasil)"}}) {
-        language_->addItem(QString::fromUtf8(name), QString::fromLatin1(code));
-    }
+    addLanguageChoices(*language_);
     connect(language_, &QComboBox::currentIndexChanged, this, [this] {
         if (fillingAppearance_) {
             return;

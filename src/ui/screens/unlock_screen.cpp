@@ -1,6 +1,9 @@
 #include "ui/screens/unlock_screen.h"
 #include "ui/text.h"
 
+#include <QComboBox>
+#include <algorithm>
+
 #include <QColor>
 #include <QEvent>
 #include <QFrame>
@@ -13,6 +16,7 @@
 
 #include "ui/caps_lock.h"
 #include "ui/glass.h"
+#include "ui/language.h"
 #include "ui/icons.h"
 #include "ui/master_input.h"
 #include "ui/palette.h"
@@ -104,6 +108,15 @@ UnlockScreen::UnlockScreen(QWidget* parent) : QWidget(parent) {
     });
     column->addSpacing(6);
     column->addWidget(notice);
+    // L3: the language, also when the vault is locked (Settings has the same list).
+    language_ = makeLanguagePicker(card);
+    column->addSpacing(4);
+    column->addWidget(language_, 0, Qt::AlignHCenter);
+    connect(language_, &QComboBox::activated, this, [this] {
+        if (!busy_) {
+            emit languageChosen(language_->currentData().toString());
+        }
+    });
 
     auto* outer = new QVBoxLayout(this);
     outer->addStretch();
@@ -156,9 +169,14 @@ std::string UnlockScreen::takePassword() {
     return takeMasterPassword(passwordEdit_);
 }
 
+void UnlockScreen::setLanguage(const QString& code) {
+    language_->setCurrentIndex(std::max(0, language_->findData(code)));
+}
+
 void UnlockScreen::setBusy(bool busy) {
     busy_ = busy;
     passwordEdit_->setEnabled(!busy);
+    language_->setEnabled(!busy);
     if (busy) {
         message_->hide();
     } else {

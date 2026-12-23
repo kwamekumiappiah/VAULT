@@ -1,29 +1,38 @@
 #include "ui/language.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QTranslator>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/preferences.h"
+#include "ui/icons.h"
+#include "ui/palette.h"
+#include "ui/text.h"
 
 namespace vault::ui {
 
 namespace {
 
-// Qt's own translations (its standard buttons: Yes, No, Cancel...), next to the installed
-// program (windeployqt puts them in translations\), or in Qt's folder while developing.
+// Qt's own translations (its standard buttons: Yes, No, Cancel...): next to the installed
+// program, where windeployqt puts them as translations\qt_<language>.qm, or in Qt's folder
+// while developing (qtbase_<language>.qm, from MSYS2's qt6-translations).
 bool loadQtTranslations(QTranslator& translator, const QLocale& locale) {
     const QStringList folders = {QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations")),
                                  QLibraryInfo::path(QLibraryInfo::TranslationsPath)};
     for (const QString& folder : folders) {
-        if (translator.load(locale, QStringLiteral("qtbase"), QStringLiteral("_"), folder)) {
-            return true;
+        for (const QString& name : {QStringLiteral("qt"), QStringLiteral("qtbase")}) {
+            if (translator.load(locale, name, QStringLiteral("_"), folder)) {
+                return true;
+            }
         }
     }
     return false;
@@ -63,6 +72,26 @@ QString installLanguage(QApplication& app, const std::filesystem::path& preferen
         app.installTranslator(&qt);
     }
     return code;
+}
+
+void addLanguageChoices(QComboBox& box) {
+    // Each language in its own name, so anyone can find theirs whatever VAULT shows now.
+    box.addItem(icon("globe", QColor(palette::kTextSecondary), 16), Text::tr("Follow Windows"), QStringLiteral("system"));
+    for (const auto& [code, name] : {std::pair{"en", "English"}, std::pair{"fr", "Français"}, std::pair{"es", "Español"},
+                                     std::pair{"de", "Deutsch"}, std::pair{"pt", "Português (Brasil)"}}) {
+        box.addItem(QString::fromUtf8(name), QString::fromLatin1(code));
+    }
+}
+
+QComboBox* makeLanguagePicker(QWidget* parent) {
+    auto* box = new QComboBox(parent);
+    box->setObjectName("editorCombo");
+    box->setFixedSize(220, 36);
+    box->setCursor(Qt::PointingHandCursor);
+    box->view()->setCursor(Qt::PointingHandCursor);
+    box->setToolTip(Text::tr("The language VAULT uses. Choosing one starts VAULT again in it."));
+    addLanguageChoices(*box);
+    return box;
 }
 
 }  // namespace vault::ui

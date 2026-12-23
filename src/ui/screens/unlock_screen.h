@@ -4,6 +4,7 @@
 
 #include <string>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -33,6 +34,9 @@ public:
     void showProblem(const QString& text);     // anything else (file damaged, already open...)
     // Whether to offer "Forgot master password?" (R6: only if the vault has a recovery key).
     void setRecoveryAvailable(bool available);
+    // L3: the language list at the bottom of the card ("system" or a code), set from the
+    // preferences without announcing it; choosing one sends languageChosen.
+    void setLanguage(const QString& code);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -41,6 +45,7 @@ signals:
     void unlockRequested();
     void forgotPasswordRequested();  // "Forgot master password?"
     void restoreRequested();         // B1: "Restore from a backup"
+    void languageChosen(const QString& code);  // L3: VAULT saves it and starts again in it
 
 private:
     void onUnlockClicked();
@@ -53,6 +58,7 @@ private:
     QPushButton* forgotButton_ = nullptr;
     QLabel* capsNote_ = nullptr;
     QLabel* message_ = nullptr;
+    QComboBox* language_ = nullptr;
     QTimer* waitTimer_ = nullptr;
     int waitLeft_ = 0;
     bool busy_ = false;
